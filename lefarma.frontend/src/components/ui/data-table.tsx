@@ -220,6 +220,7 @@ interface CeldaColumnaCabecero<TData> {
   fila: number;
   rowSpan: number;
   header: Header<TData, unknown>;
+  primerSinGrupo?: boolean;
 }
 
 type CeldaCabeceroAgrupada<TData> =
@@ -902,6 +903,11 @@ function DataTableBase<TData>({
       const fila = ultimaFila + 1;
       const header = encabezados.get(columna.id);
       if (!header) return;
+      const columnaAnteriorAgrupada =
+        posicion > 0 &&
+        gruposResueltos.some(
+          (grupo) => posicion - 1 >= grupo.inicio && posicion - 1 <= grupo.fin
+        );
       filas[fila].push({
         tipo: 'columna',
         clave: columna.id,
@@ -909,6 +915,7 @@ function DataTableBase<TData>({
         fila,
         rowSpan: filaHoja - fila + 1,
         header,
+        primerSinGrupo: contenedores.length === 0 && columnaAnteriorAgrupada,
       });
     });
 
@@ -1199,6 +1206,11 @@ function DataTableBase<TData>({
                                 rowSpan={celda.rowSpan > 1 ? celda.rowSpan : undefined}
                                 className={cn(
                                   'whitespace-nowrap text-xs font-semibold text-foreground',
+                                  celda.fila === 0 &&
+                                    celda.rowSpan > 1 &&
+                                    'align-bottom pb-3',
+                                  celda.primerSinGrupo &&
+                                    'border-l border-border/70 dark:border-white/20',
                                   header.column.getCanSort() && 'cursor-pointer select-none'
                                 )}
                                 onClick={

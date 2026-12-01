@@ -442,6 +442,14 @@ describe('DataTable · cabeceras agrupadas', () => {
     );
 
     expectCabeceraCompleta(container, ['A', 'B', 'C', 'D', 'E', 'F'], 6);
+
+    const sinGrupoA = screen.getByText('A').closest('th');
+    expect(sinGrupoA).toHaveAttribute('rowspan', '2');
+    expect(sinGrupoA?.className).toContain('align-bottom');
+
+    const sinGrupoD = screen.getByText('D').closest('th');
+    expect(sinGrupoD?.className).toContain('border-l');
+    expect(sinGrupoD?.className).toContain('align-bottom');
   });
 
   it('reduce el span del grupo medio y del superior al ocultar una hoja', async () => {
