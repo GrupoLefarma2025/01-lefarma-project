@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
   Boxes,
   Braces,
   ChevronDown,
@@ -8,13 +7,8 @@ import {
   Copy,
   Database,
   Eye,
-  History,
   KeyRound,
-  MoreHorizontal,
-  Pencil,
   Plus,
-  Power,
-  PowerOff,
   RefreshCw,
   Search,
   Server,
@@ -49,8 +43,12 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { InlineLoader } from '@/components/ui/inline-loader';
 import { EmptyState } from '@/components/ui/EmptyState';
+import type {
+  FilaConsulta,
+  FiltroConsulta,
+  OrdenConsulta,
+} from '@/components/ui/data-table-source/types';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -80,17 +78,16 @@ import {
   esCancelado,
   esConflicto,
   esErrorReintentable,
-  etiquetaTipo,
   formatearFecha,
   mensajeError,
   namespaceDeClave,
   namespacesDeVariables,
   nuevoIdOperacion,
-  resumirValor,
   tienePermiso,
   tipoDatoBackend,
 } from '../utils';
 import { colorDeModulo, colorTextoContraste } from '../colores';
+import { variableDesdeFila } from '../variablesDesdeFila';
 import { VariableEditorDialog } from '../components/VariableEditorDialog';
 import { HistoryDialog } from '../components/HistoryDialog';
 import { IntegracionesPanel } from '../components/IntegracionesPanel';
@@ -111,6 +108,24 @@ import {
 
 type FiltroActivo = 'todos' | 'activas' | 'inactivas';
 type FiltroActualizado = 'todos' | 'hoy' | '7d' | '30d';
+
+const COLUMNAS_VISIBLES = ['nombre', 'modulo', 'namespace', 'valor', 'version'];
+const COLUMNAS_OCULTAS = [
+  'idVariable',
+  'clave',
+  'descripcion',
+  'tipoDato',
+  'activo',
+  'fechaModificacion',
+  'idModulo',
+  'valorJson',
+  'esquema',
+  'disponibleBackend',
+  'disponibleFrontend',
+  'disponibleSql',
+  'disponibleIntegraciones',
+];
+const ORDEN_INICIAL: OrdenConsulta[] = [{ campo: 'fechaModificacion', desc: true }];
 
 const ICONO_SNIPPET: Record<SnippetCodigo, typeof Code2> = {
   frontend: Code2,
@@ -137,7 +152,7 @@ interface SnippetVisible {
 
 export function ConfiguracionVariablesPage() {
   usePageTitle('Configuración');
-  usePermissionVersion(); 
+  usePermissionVersion();
 
   const puedeCrear = tienePermiso(PERMISOS_CONFIGURACION.crear);
   const puedeActualizar = tienePermiso(PERMISOS_CONFIGURACION.actualizar);
@@ -157,8 +172,6 @@ export function ConfiguracionVariablesPage() {
   const [tabActiva, setTabActiva] = useState('variables');
 
   const [variables, setVariables] = useState<VariableConfiguracion[]>([]);
-  const [cargando, setCargando] = useState(true);
-  const [error, setError] = useState<string | null>(null);
 
   const [modulos, setModulos] = useState<ModuloConfig[]>([]);
   const [cargandoModulos, setCargandoModulos] = useState(true);
@@ -179,27 +192,21 @@ export function ConfiguracionVariablesPage() {
   useEffect(() => {
     const controller = new AbortController();
 
-    (async () => {
-      setCargando(true);
-      setError(null);
-      try {
-        const datos = await listarVariables(
-          {
-            buscar: buscarDebounced,
-            tipo: tipo === 'todos' ? '' : tipoDatoBackend(tipo),
-            destino: destino === 'todos' ? '' : (destino as DestinoConfig),
-            activo: activo === 'todos' ? '' : activo === 'activas',
-          },
-          controller.signal,
-        );
-        setVariables(datos);
-      } catch (err) {
+    listarVariables(
+      {
+        buscar: buscarDebounced,
+        tipo: tipo === 'todos' ? '' : tipoDatoBackend(tipo),
+        destino: destino === 'todos' ? '' : (destino as DestinoConfig),
+        activo: activo === 'todos' ? '' : activo === 'activas',
+      },
+      controller.signal
+    )
+      .then((datos) => {
+        if (!controller.signal.aborted) setVariables(datos);
+      })
+      .catch((err: unknown) => {
         if (esCancelado(err)) return;
-        setError(mensajeError(err, 'No se pudieron cargar las variables.'));
-      } finally {
-        if (!controller.signal.aborted) setCargando(false);
-      }
-    })();
+      });
 
     return () => controller.abort();
   }, [buscarDebounced, tipo, destino, activo, refreshKey]);
@@ -245,38 +252,48 @@ export function ConfiguracionVariablesPage() {
   const modulosPorId = new Map(modulos.map((modulo) => [modulo.idModulo, modulo]));
 
   const moduloDeVariable = (variable: VariableConfiguracion): ModuloConfig | null =>
-    variable.idModulo != null
-      ? (modulosPorId.get(variable.idModulo) ?? null)
-      : moduloGlobal;
+    variable.idModulo != null ? (modulosPorId.get(variable.idModulo) ?? null) : moduloGlobal;
 
-  let desdeActualizado: number | null = null;
-  if (actualizadoFiltro !== 'todos') {
+  const desdeActualizado = useMemo(() => {
+    if (actualizadoFiltro === 'todos') return null;
     const limite = new Date();
     if (actualizadoFiltro === 'hoy') {
       limite.setHours(0, 0, 0, 0);
     } else {
       limite.setDate(limite.getDate() - (actualizadoFiltro === '7d' ? 7 : 30));
     }
-    desdeActualizado = limite.getTime();
+    return limite.toISOString();
+  }, [actualizadoFiltro]);
+
+  const filtrosVariables: FiltroConsulta[] = [];
+  if (tipo !== 'todos') {
+    filtrosVariables.push({ campo: 'tipoDato', op: 'eq', valor: tipoDatoBackend(tipo) });
   }
-
-  const fechaEnMs = (variable: VariableConfiguracion): number => {
-    const fecha = new Date(variable.fechaModificacion).getTime();
-    return Number.isNaN(fecha) ? 0 : fecha;
-  };
-
-  const variablesVisibles = variables.filter((variable) => {
-    if (namespaceFiltro !== 'todos' && namespaceDeClave(variable.clave) !== namespaceFiltro) {
-      return false;
+  if (destino !== 'todos') {
+    const destinoSeleccionado = DESTINOS.find((opcion) => opcion.clave === destino);
+    if (destinoSeleccionado) {
+      filtrosVariables.push({ campo: destinoSeleccionado.campo, op: 'eq', valor: true });
     }
-    if (moduloFiltro !== 'todos' && moduloDeVariable(variable)?.idModulo !== Number(moduloFiltro)) {
-      return false;
+  }
+  if (activo !== 'todos') {
+    filtrosVariables.push({ campo: 'activo', op: 'eq', valor: activo === 'activas' });
+  }
+  if (namespaceFiltro !== 'todos') {
+    filtrosVariables.push({ campo: 'namespace', op: 'eq', valor: namespaceFiltro });
+  }
+  if (moduloFiltro !== 'todos') {
+    const idModulo = Number(moduloFiltro);
+    if (Number.isFinite(idModulo)) {
+      filtrosVariables.push({ campo: 'idModulo', op: 'eq', valor: idModulo });
     }
-    if (desdeActualizado !== null && fechaEnMs(variable) < desdeActualizado) {
-      return false;
-    }
-    return true;
-  });
+  }
+  if (desdeActualizado) {
+    filtrosVariables.push({
+      campo: 'fechaModificacion',
+      op: 'gte',
+      valor: desdeActualizado,
+    });
+  }
 
   const limpiarFiltros = () => {
     setBuscar('');
@@ -326,7 +343,7 @@ export function ConfiguracionVariablesPage() {
     }
   };
 
-  const abrirSnippet = (variable: VariableConfiguracion, tipo: SnippetCodigo) => {
+  const abrirSnippet = useCallback((variable: VariableConfiguracion, tipo: SnippetCodigo) => {
     const lenguaje = tipo === 'api' ? lenguajeApiPredeterminado(variable) : undefined;
     setSnippetVisible({
       variable,
@@ -334,26 +351,29 @@ export function ConfiguracionVariablesPage() {
       codigo: generarSnippet(variable, tipo, lenguaje),
       lenguaje,
     });
-  };
+  }, []);
 
-  const copiarCodigo = async (variable: VariableConfiguracion, tipo: SnippetCodigo) => {
-    const lenguaje = tipo === 'api' ? lenguajeApiPredeterminado(variable) : undefined;
-    const codigo = generarSnippet(variable, tipo, lenguaje);
-    const copiado = await copiarAlPortapapeles(codigo);
+  const copiarCodigo = useCallback(
+    async (variable: VariableConfiguracion, tipo: SnippetCodigo) => {
+      const lenguaje = tipo === 'api' ? lenguajeApiPredeterminado(variable) : undefined;
+      const codigo = generarSnippet(variable, tipo, lenguaje);
+      const copiado = await copiarAlPortapapeles(codigo);
 
-    if (copiado) {
-      toast.success(`Código ${NOMBRE_SNIPPET[tipo]} copiado al portapapeles.`);
-      return;
-    }
+      if (copiado) {
+        toast.success(`Código ${NOMBRE_SNIPPET[tipo]} copiado al portapapeles.`);
+        return;
+      }
 
-    toast.error('El navegador bloqueó el portapapeles.', {
-      description: 'Puedes abrir el código y copiarlo manualmente.',
-      action: {
-        label: 'Ver código',
-        onClick: () => abrirSnippet(variable, tipo),
-      },
-    });
-  };
+      toast.error('El navegador bloqueó el portapapeles.', {
+        description: 'Puedes abrir el código y copiarlo manualmente.',
+        action: {
+          label: 'Ver código',
+          onClick: () => abrirSnippet(variable, tipo),
+        },
+      });
+    },
+    [abrirSnippet]
+  );
 
   const cerrarPorConflicto = () => {
     setEditor(null);
@@ -381,16 +401,11 @@ export function ConfiguracionVariablesPage() {
 
       delete operacionesRef.current[claveOperacion];
       setEstadoPendiente(null);
-      toast.success(
-        variable.activo
-          ? 'Variable desactivada.'
-          : 'Variable reactivada.',
-        {
-          description: variable.activo
-            ? 'Los consumidores dejarán de recibirla.'
-            : 'Volverá a entregarse a sus destinos.',
-        },
-      );
+      toast.success(variable.activo ? 'Variable desactivada.' : 'Variable reactivada.', {
+        description: variable.activo
+          ? 'Los consumidores dejarán de recibirla.'
+          : 'Volverá a entregarse a sus destinos.',
+      });
       recargar();
     } catch (err) {
       if (esCancelado(err)) return;
@@ -420,206 +435,127 @@ export function ConfiguracionVariablesPage() {
     }
   };
 
-  const accionesDisponibles = puedeActualizar || puedeHistorial;
-
-  const columnas: ColumnDef<VariableConfiguracion>[] = [
-    {
-      id: 'nombre',
-      header: 'Variable',
-      accessorFn: (variable) => variable.nombre,
-      cell: ({ row }) => {
-        const variable = row.original;
-        return (
-          <div className="flex min-w-[220px] flex-col gap-0.5">
-            <span className="text-sm font-medium">{variable.nombre}</span>
-            <code className="w-fit rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-              {variable.clave}
-            </code>
-            {variable.descripcion && (
-              <span className="line-clamp-1 max-w-[320px] text-[11px] text-muted-foreground">
-                {variable.descripcion}
-              </span>
-            )}
-          </div>
-        );
-      },
+  const renderersVariables = {
+    nombre: (fila: FilaConsulta) => {
+      const variable = variableDesdeFila(fila);
+      return (
+        <div className="flex min-w-[220px] flex-col gap-0.5">
+          <span className="text-sm font-medium">{variable.nombre}</span>
+          <code className="w-fit rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+            {variable.clave}
+          </code>
+          {variable.descripcion && (
+            <span className="line-clamp-1 max-w-[320px] text-[11px] text-muted-foreground">
+              {variable.descripcion}
+            </span>
+          )}
+        </div>
+      );
     },
-    {
-      id: 'modulo',
-      header: 'Módulo',
-      accessorFn: (variable) => moduloDeVariable(variable)?.clave ?? '',
-      cell: ({ row }) => {
-        const modulo = moduloDeVariable(row.original);
-        if (!modulo) {
-          return <span className="text-xs text-muted-foreground">—</span>;
-        }
-        const color = colorDeModulo(modulo.color, modulo.clave);
-        return (
-          <Badge
-            variant="outline"
-            className="whitespace-nowrap border-transparent font-mono text-[10px]"
-            style={{ backgroundColor: color, color: colorTextoContraste(color) }}
-            title={modulo.nombre}
-          >
-            {modulo.clave}
-          </Badge>
-        );
-      },
-    },
-    {
-      id: 'namespace',
-      header: 'Namespace',
-      accessorFn: (variable) => namespaceDeClave(variable.clave),
-      cell: ({ row }) => (
-        <Badge variant="outline" className="whitespace-nowrap font-mono text-[10px]">
-          {namespaceDeClave(row.original.clave)}
-        </Badge>
-      ),
-    },
-    {
-      id: 'tipo',
-      header: 'Tipo',
-      accessorFn: (variable) => etiquetaTipo(variable.tipoDato),
-      cell: ({ row }) => (
-        <TipoVariable tipo={row.original.tipoDato} esquema={row.original.esquema} />
-      ),
-    },
-    {
-      id: 'valor',
-      header: 'Valor',
-      enableSorting: false,
-      accessorFn: (variable) => resumirValor(variable.valor),
-      cell: ({ row }) => <ValorVariable variable={row.original} />,
-    },
-    {
-      id: 'destinos',
-      header: 'Destinos',
-      enableSorting: false,
-      accessorFn: (variable) =>
-        DESTINOS.filter((destino) => variable[destino.campo])
-          .map((destino) => destino.etiqueta)
-          .join(' '),
-      cell: ({ row }) => <DestinosVariable variable={row.original} />,
-    },
-    {
-      id: 'estado',
-      header: 'Estado',
-      accessorFn: (variable) => (variable.activo ? 'Activa' : 'Inactiva'),
-      sortingFn: (a, b) => Number(a.original.activo) - Number(b.original.activo),
-      cell: ({ row }) => (
+    modulo: (fila: FilaConsulta) => {
+      const modulo = moduloDeVariable(variableDesdeFila(fila));
+      if (!modulo) {
+        return <span className="text-xs text-muted-foreground">—</span>;
+      }
+      const color = colorDeModulo(modulo.color, modulo.clave);
+      return (
         <Badge
           variant="outline"
-          className={
-            row.original.activo
-              ? 'border-emerald-500/40 text-emerald-600 dark:text-emerald-400'
-              : 'border-border text-muted-foreground'
-          }
+          className="whitespace-nowrap border-transparent font-mono text-[10px]"
+          style={{ backgroundColor: color, color: colorTextoContraste(color) }}
+          title={modulo.nombre}
         >
-          {row.original.activo ? 'Activa' : 'Inactiva'}
+          {modulo.clave}
         </Badge>
-      ),
+      );
     },
-    {
-      id: 'version',
-      header: 'Versión',
-      accessorFn: (variable) => variable.version,
-      filterFn: (row, columnId, filterValue) =>
-        String(row.getValue(columnId) ?? '').includes(String(filterValue).trim()),
-      cell: ({ row }) => (
-        <span className="font-mono text-[11px] text-muted-foreground">
-          v{row.original.version}
-        </span>
-      ),
-    },
-    {
-      id: 'actualizado',
-      header: 'Actualizado',
-      accessorFn: (variable) => formatearFecha(variable.fechaModificacion, true),
-      sortingFn: (a, b) => fechaEnMs(a.original) - fechaEnMs(b.original),
-      cell: ({ row }) => (
-        <span className="whitespace-nowrap text-xs text-muted-foreground">
-          {formatearFecha(row.original.fechaModificacion, true)}
-        </span>
-      ),
-    },
-    {
-      id: 'acciones',
-      header: () => <span className="block w-full text-right">Acciones</span>,
-      enableSorting: false,
-      cell: ({ row }) => {
-        const variable = row.original;
+    namespace: (fila: FilaConsulta) => (
+      <Badge variant="outline" className="whitespace-nowrap font-mono text-[10px]">
+        {namespaceDeClave(variableDesdeFila(fila).clave)}
+      </Badge>
+    ),
+    valor: (fila: FilaConsulta) => <ValorVariable variable={variableDesdeFila(fila)} />,
+    version: (fila: FilaConsulta) => (
+      <span className="font-mono text-[11px] text-muted-foreground">
+        v{variableDesdeFila(fila).version}
+      </span>
+    ),
+  };
 
-        return (
-          <div className="flex items-center justify-end gap-1">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8"
-                  aria-label={`Copiar código de uso de ${variable.nombre}`}
-                  title="Copiar código de uso"
-                >
-                  <Copy className="h-4 w-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-64">
-                <DropdownMenuLabel className="space-y-0.5">
-                  <span className="block text-xs font-medium">Copiar código de uso</span>
-                  <span className="block truncate font-mono text-[10px] font-normal text-muted-foreground">
-                    {variable.clave}
-                  </span>
-                </DropdownMenuLabel>
-                <DropdownMenuSeparator />
-                {opcionesSnippet(variable).map((opcion) => {
-                  const Icono = ICONO_SNIPPET[opcion.tipo];
-                  return (
-                    <DropdownMenuItem
-                      key={opcion.tipo}
-                      disabled={!opcion.disponible}
-                      onSelect={() => {
-                        if (opcion.disponible) {
-                          void copiarCodigo(variable, opcion.tipo);
-                        }
-                      }}
-                      title={
-                        opcion.disponible
-                          ? `Copiar ejemplo para ${opcion.etiqueta}`
-                          : `La variable no tiene activo el destino ${opcion.etiqueta}`
-                      }
-                    >
-                      <Icono className="mr-2 h-4 w-4 shrink-0" />
-                      <span className="flex min-w-0 flex-col">
-                        <span className="text-xs font-medium">{opcion.etiqueta}</span>
-                        <span className="truncate font-mono text-[10px] font-normal text-muted-foreground">
-                          {opcion.disponible ? opcion.descripcion : 'Destino no habilitado'}
-                        </span>
-                      </span>
-                    </DropdownMenuItem>
-                  );
-                })}
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  onSelect={() => {
-                    const primero = opcionesSnippet(variable).find(
-                      (opcion) => opcion.disponible,
-                    );
-                    if (primero) abrirSnippet(variable, primero.tipo);
-                  }}
-                >
-                  <Eye className="mr-2 h-4 w-4 shrink-0" />
-                  <span className="flex min-w-0 flex-col">
-                    <span className="text-xs font-medium">Ver código completo</span>
-                    <span className="text-[10px] font-normal text-muted-foreground">
-                      Abrir la ventana con el código
-                    </span>
-                  </span>
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+  const accionesVariables = {
+    editar: (fila: FilaConsulta) => abrirEditar(variableDesdeFila(fila)),
+    historial: (fila: FilaConsulta) => abrirHistorial(variableDesdeFila(fila)),
+    desactivar: (fila: FilaConsulta) => {
+      if (!puedeActualizar) return;
+      setEstadoPendiente(variableDesdeFila(fila));
+    },
+    reactivar: (fila: FilaConsulta) => {
+      if (!puedeActualizar) return;
+      setEstadoPendiente(variableDesdeFila(fila));
+    },
+  };
 
-            {accionesDisponibles ? (
+  const columnasExtraVariables = useMemo<ColumnDef<FilaConsulta, unknown>[]>(
+    () => [
+      {
+        id: 'tipoDato',
+        header: 'Tipo',
+        enableSorting: true,
+        meta: { despuesDe: 'namespace' },
+        cell: ({ row }) => {
+          const variable = variableDesdeFila(row.original);
+          return <TipoVariable tipo={variable.tipoDato} esquema={variable.esquema} />;
+        },
+      },
+      {
+        id: 'destinos',
+        header: 'Destinos',
+        enableSorting: false,
+        meta: { despuesDe: 'valor' },
+        cell: ({ row }) => <DestinosVariable variable={variableDesdeFila(row.original)} />,
+      },
+      {
+        id: 'activo',
+        header: 'Estado',
+        enableSorting: true,
+        meta: { despuesDe: 'valor' },
+        cell: ({ row }) => {
+          const activo = variableDesdeFila(row.original).activo;
+          return (
+            <Badge
+              variant="outline"
+              className={
+                activo
+                  ? 'border-emerald-500/40 text-emerald-600 dark:text-emerald-400'
+                  : 'border-border text-muted-foreground'
+              }
+            >
+              {activo ? 'Activa' : 'Inactiva'}
+            </Badge>
+          );
+        },
+      },
+      {
+        id: 'fechaModificacion',
+        header: 'Actualizado',
+        enableSorting: true,
+        meta: { despuesDe: 'version' },
+        cell: ({ row }) => (
+          <span className="whitespace-nowrap text-xs text-muted-foreground">
+            {formatearFecha(variableDesdeFila(row.original).fechaModificacion, true)}
+          </span>
+        ),
+      },
+      {
+        id: 'copiar',
+        header: '',
+        enableSorting: false,
+        size: 48,
+        cell: ({ row }) => {
+          const variable = variableDesdeFila(row.original);
+
+          return (
+            <div className="flex items-center justify-end">
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
@@ -627,56 +563,71 @@ export function ConfiguracionVariablesPage() {
                     variant="ghost"
                     size="icon"
                     className="h-8 w-8"
-                    aria-label={`Acciones para ${variable.nombre}`}
+                    aria-label={`Copiar código de uso de ${variable.nombre}`}
+                    title="Copiar código de uso"
                   >
-                    <MoreHorizontal className="h-4 w-4" />
+                    <Copy className="h-4 w-4" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-48">
-                  <DropdownMenuLabel className="truncate text-[11px] font-normal text-muted-foreground">
-                    {variable.clave}
+                <DropdownMenuContent align="end" className="w-64">
+                  <DropdownMenuLabel className="space-y-0.5">
+                    <span className="block text-xs font-medium">Copiar código de uso</span>
+                    <span className="block truncate font-mono text-[10px] font-normal text-muted-foreground">
+                      {variable.clave}
+                    </span>
                   </DropdownMenuLabel>
                   <DropdownMenuSeparator />
-                  {puedeActualizar && (
-                    <DropdownMenuItem onSelect={() => abrirEditar(variable)}>
-                      <Pencil className="mr-2 h-3.5 w-3.5" />
-                      Editar
-                    </DropdownMenuItem>
-                  )}
-                  {puedeHistorial && (
-                    <DropdownMenuItem onSelect={() => abrirHistorial(variable)}>
-                      <History className="mr-2 h-3.5 w-3.5" />
-                      Historial
-                    </DropdownMenuItem>
-                  )}
-                  {puedeActualizar && (
-                    <>
-                      <DropdownMenuSeparator />
+                  {opcionesSnippet(variable).map((opcion) => {
+                    const Icono = ICONO_SNIPPET[opcion.tipo];
+                    return (
                       <DropdownMenuItem
-                        onSelect={() => setEstadoPendiente(variable)}
-                        className={
-                          variable.activo ? 'text-destructive focus:text-destructive' : ''
+                        key={opcion.tipo}
+                        disabled={!opcion.disponible}
+                        onSelect={() => {
+                          if (opcion.disponible) {
+                            void copiarCodigo(variable, opcion.tipo);
+                          }
+                        }}
+                        title={
+                          opcion.disponible
+                            ? `Copiar ejemplo para ${opcion.etiqueta}`
+                            : `La variable no tiene activo el destino ${opcion.etiqueta}`
                         }
                       >
-                        {variable.activo ? (
-                          <PowerOff className="mr-2 h-3.5 w-3.5" />
-                        ) : (
-                          <Power className="mr-2 h-3.5 w-3.5" />
-                        )}
-                        {variable.activo ? 'Desactivar' : 'Reactivar'}
+                        <Icono className="mr-2 h-4 w-4 shrink-0" />
+                        <span className="flex min-w-0 flex-col">
+                          <span className="text-xs font-medium">{opcion.etiqueta}</span>
+                          <span className="truncate font-mono text-[10px] font-normal text-muted-foreground">
+                            {opcion.disponible ? opcion.descripcion : 'Destino no habilitado'}
+                          </span>
+                        </span>
                       </DropdownMenuItem>
-                    </>
-                  )}
+                    );
+                  })}
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      const primero = opcionesSnippet(variable).find((opcion) => opcion.disponible);
+                      if (primero) abrirSnippet(variable, primero.tipo);
+                    }}
+                  >
+                    <Eye className="mr-2 h-4 w-4 shrink-0" />
+                    <span className="flex min-w-0 flex-col">
+                      <span className="text-xs font-medium">Ver código completo</span>
+                      <span className="text-[10px] font-normal text-muted-foreground">
+                        Abrir la ventana con el código
+                      </span>
+                    </span>
+                  </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
-            ) : (
-              <span className="w-8 text-center text-xs text-muted-foreground">—</span>
-            )}
-          </div>
-        );
+            </div>
+          );
+        },
       },
-    },
-  ];
+    ],
+    [abrirSnippet, copiarCodigo]
+  );
 
   const contenidoVariables = (
     <div className="space-y-4">
@@ -715,7 +666,7 @@ export function ConfiguracionVariablesPage() {
               Ejemplos para Frontend, Backend, SQL Server y otros sistemas.
             </span>
           </span>
-          <span className="hidden shrink-0 items-center rounded-full border border-border bg-muted/60 px-2 py-0.5 text-[10px] font-medium text-muted-foreground sm:inline-flex">
+          <span className="bg-muted/60 hidden shrink-0 items-center rounded-full border border-border px-2 py-0.5 text-[10px] font-medium text-muted-foreground sm:inline-flex">
             Guía rápida
           </span>
           <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 group-open:rotate-180" />
@@ -762,14 +713,14 @@ export function ConfiguracionVariablesPage() {
           </div>
         </div>
         <p className="border-t border-border px-4 py-2 text-[11px] text-muted-foreground">
-          El botón <Copy className="inline h-3 w-3" /> de cada fila copia el ejemplo exacto con
-          la clave y el tipo de esa variable.
+          El botón <Copy className="inline h-3 w-3" /> de cada fila copia el ejemplo exacto con la
+          clave y el tipo de esa variable.
         </p>
       </details>
 
       <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
         {}
-        <div className="flex flex-wrap items-center gap-2 border-b border-border bg-muted/20 p-2.5">
+        <div className="bg-muted/20 flex flex-wrap items-center gap-2 border-b border-border p-2.5">
           <div className="relative min-w-[240px] flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
@@ -897,25 +848,25 @@ export function ConfiguracionVariablesPage() {
           </div>
         </div>
 
-        {}
-        {cargando && variables.length === 0 ? (
-          <InlineLoader message="Cargando variables…" />
-        ) : error ? (
-          <div className="flex flex-col items-center justify-center gap-3 px-4 py-12 text-center">
-            <AlertTriangle className="h-8 w-8 text-destructive" />
-            <div>
-              <p className="text-sm font-medium text-destructive">{error}</p>
-              <p className="text-xs text-muted-foreground">
-                Verifica la conexión e inténtalo de nuevo.
-              </p>
-            </div>
-            <Button type="button" variant="outline" onClick={recargar}>
-              <RefreshCw className="h-4 w-4" />
-              Reintentar
-            </Button>
-          </div>
-        ) : variablesVisibles.length === 0 ? (
-          <div className="p-4">
+        <DataTable
+          source={{
+            fuente: 'configuracion.variables',
+            columnas: COLUMNAS_VISIBLES,
+            columnasOcultas: COLUMNAS_OCULTAS,
+            buscar: buscarDebounced,
+            filtros: filtrosVariables,
+            orden: ORDEN_INICIAL,
+            renderers: renderersVariables,
+            acciones: accionesVariables,
+            columnasExtra: columnasExtraVariables,
+            refreshKey,
+          }}
+          title="Variables"
+          showRowCount
+          showRefreshButton
+          onRefresh={recargar}
+          collapsible={false}
+          emptyState={
             <EmptyState
               icon={<Settings2 className="h-10 w-10" />}
               title={hayFiltros ? 'Sin resultados' : 'Aún no hay variables'}
@@ -927,39 +878,9 @@ export function ConfiguracionVariablesPage() {
                     : 'Aún no hay variables configuradas.'
               }
             />
-          </div>
-        ) : (
-          <DataTable
-            columns={columnas}
-            data={variablesVisibles}
-            title="Variables"
-            subtitle={
-              hayFiltros
-                ? `${variablesVisibles.length} de ${variables.length} variables con los filtros aplicados`
-                : undefined
-            }
-            showRowCount
-            showRefreshButton
-            onRefresh={recargar}
-            collapsible={false}
-            initialSorting={[{ id: 'actualizado', desc: true }]}
-            filterConfig={{
-              tableId: 'configuracion-variables',
-              searchableColumns: [
-                'nombre',
-                'modulo',
-                'namespace',
-                'tipo',
-                'valor',
-                'destinos',
-                'estado',
-                'version',
-                'actualizado',
-              ],
-            }}
-            className="rounded-none border-0 shadow-none"
-          />
-        )}
+          }
+          className="rounded-none border-0 shadow-none"
+        />
       </div>
     </div>
   );
@@ -980,7 +901,7 @@ export function ConfiguracionVariablesPage() {
                   'rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums',
                   tabActiva === 'variables'
                     ? 'bg-primary text-primary-foreground'
-                    : 'bg-muted text-muted-foreground',
+                    : 'bg-muted text-muted-foreground'
                 )}
               >
                 {variables.length}
@@ -997,7 +918,7 @@ export function ConfiguracionVariablesPage() {
                   'rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums',
                   tabActiva === 'modulos'
                     ? 'bg-primary text-primary-foreground'
-                    : 'bg-muted text-muted-foreground',
+                    : 'bg-muted text-muted-foreground'
                 )}
               >
                 {modulos.length}
@@ -1082,9 +1003,7 @@ export function ConfiguracionVariablesPage() {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={procesandoEstado !== null}>
-              Cancelar
-            </AlertDialogCancel>
+            <AlertDialogCancel disabled={procesandoEstado !== null}>Cancelar</AlertDialogCancel>
             <AlertDialogAction
               disabled={procesandoEstado !== null}
               onClick={(event) => {
@@ -1093,13 +1012,11 @@ export function ConfiguracionVariablesPage() {
               }}
               className={
                 estadoPendiente?.activo
-                  ? 'bg-destructive text-destructive-foreground hover:bg-destructive/90'
+                  ? 'hover:bg-destructive/90 bg-destructive text-destructive-foreground'
                   : undefined
               }
             >
-              {procesandoEstado !== null && (
-                <RefreshCw className="mr-1 h-4 w-4 animate-spin" />
-              )}
+              {procesandoEstado !== null && <RefreshCw className="mr-1 h-4 w-4 animate-spin" />}
               {procesandoEstado !== null
                 ? 'Aplicando…'
                 : estadoPendiente?.activo
@@ -1120,9 +1037,7 @@ export function ConfiguracionVariablesPage() {
         subtitle={
           snippetVisible
             ? `${NOMBRE_SNIPPET[snippetVisible.tipo]}${
-                snippetVisible.lenguaje
-                  ? ` · ${etiquetaLenguajeApi(snippetVisible.lenguaje)}`
-                  : ''
+                snippetVisible.lenguaje ? ` · ${etiquetaLenguajeApi(snippetVisible.lenguaje)}` : ''
               } · ${snippetVisible.variable.clave}`
             : undefined
         }
@@ -1149,10 +1064,7 @@ export function ConfiguracionVariablesPage() {
             {snippetVisible.tipo === 'api' && (
               <div className="flex flex-wrap items-end gap-2">
                 <div className="space-y-1">
-                  <label
-                    htmlFor="snippet-lenguaje"
-                    className="text-xs font-medium text-foreground"
-                  >
+                  <label htmlFor="snippet-lenguaje" className="text-xs font-medium text-foreground">
                     Lenguaje
                   </label>
                   <Select
