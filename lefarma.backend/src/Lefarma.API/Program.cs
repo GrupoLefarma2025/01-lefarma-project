@@ -321,6 +321,8 @@ builder.Services.AddScoped<Lefarma.API.Features.Configuracion.IConfiguracionInte
                            Lefarma.API.Features.Configuracion.ConfiguracionIntegracionesService>();
 builder.Services.AddScoped<Lefarma.API.Features.Configuracion.IIntegracionApiKeyService,
                            Lefarma.API.Features.Configuracion.IntegracionApiKeyService>();
+builder.Services.AddScoped<Lefarma.API.Shared.Consultas.IFuenteConsulta,
+                           Lefarma.API.Features.Configuracion.Consultas.ConfigVariablesFuente>();
 
 builder.Services.Configure<CapturasSettings>(builder.Configuration.GetSection("CapturasSettings"));
 builder.Services.AddSingleton<ICapturasScriptRunner, NodeCapturasScriptRunner>();
