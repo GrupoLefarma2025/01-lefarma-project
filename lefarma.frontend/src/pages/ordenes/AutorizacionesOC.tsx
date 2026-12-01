@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useCallback, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 
 import { createPortal } from 'react-dom';
 import {useNavigate, useSearchParams } from 'react-router-dom';
@@ -8,6 +8,8 @@ import { API } from '@/shared/api/apiClient';
 import type { ApiResponse } from '@/types/api.types';
 import { DataTable } from '@/components/ui/data-table';
 import type { ColumnDef } from '@/components/ui/data-table';
+import type { SortingState } from '@tanstack/react-table';
+import { useOrdenesBandeja, useOrdenesBandejaFiltros } from '@/hooks/useOrdenesBandeja';
 import { TiempoAtencion } from '@/components/ordenes/TiempoAtencion';
 import { ProveedorDocumentosModal } from '@/components/proveedores/ProveedorDocumentosModal';
 import { Card, CardContent } from '@/components/ui/card';
@@ -487,17 +489,33 @@ const EXT_BADGE: Record<string, string> = {
   gif:  'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300',
 };
 
+function filtroNumericoDeUrl(value: string | null): number | 'all' {
+  const numero = Number(value);
+  return value && Number.isFinite(numero) && numero > 0 ? numero : 'all';
+}
+
 export default function AutorizacionesOC() {
   usePageTitle('Autorizaciones OC', 'Bandeja de firmas y detalle de autorización');
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const idOrdenParam = searchParams.get('idOrden') ? Number(searchParams.get('idOrden')) : null;
   const { hasFirma, hasFirmaLegacy, fetchProfileSignature } = useAuthStore();
   const sinFirma = hasFirma === false && hasFirmaLegacy === false;
 
   const [loadingDetail, setLoadingDetail] = useState(false);
-  const [loadingOrdenes, setLoadingOrdenes] = useState(true);
-  const [ordenes, setOrdenes] = useState<OrdenCompraResponse[]>([]);
+  const [pageIndex, setPageIndex] = useState(() => {
+    const page = Number(searchParams.get('page'));
+    return Number.isFinite(page) && page > 0 ? page - 1 : 0;
+  });
+  const [pageSize, setPageSize] = useState(() => {
+    const size = Number(searchParams.get('pageSize'));
+    return Number.isFinite(size) && size > 0 ? size : 10;
+  });
+  const [sorting, setSorting] = useState<SortingState>(() => {
+    const sortBy = searchParams.get('sortBy');
+    if (!sortBy) return [];
+    return [{ id: sortBy, desc: searchParams.get('sortDir') !== 'asc' }];
+  });
   const [selectedId, setSelectedId] = useState<number | null>(idOrdenParam);
   const [selectedOrden, setSelectedOrden] = useState<OrdenCompraResponse | null>(null);
   const [documentosProveedorId, setDocumentosProveedorId] = useState<number | null>(null);
@@ -509,11 +527,19 @@ export default function AutorizacionesOC() {
   const [expandedPartidaId, setExpandedPartidaId] = useState<number | null>(null);
   const pasosContainerRef = useRef<HTMLDivElement | null>(null);
 
-  const [search, setSearch] = useState('');
-  const [creadorFilter, setCreadorFilter] = useState<number | 'all'>('all');
-  const [empresaFilter, setEmpresaFilter] = useState<number | 'all'>('all');
-  const [flujoFilter, setFlujoFilter] = useState<number | 'all'>('all');
-  const [estadoFilter, setEstadoFilter] = useState('all');
+  const [search, setSearch] = useState(() => searchParams.get('search') ?? '');
+  const [creadorFilter, setCreadorFilter] = useState<number | 'all'>(() =>
+    filtroNumericoDeUrl(searchParams.get('creador'))
+  );
+  const [empresaFilter, setEmpresaFilter] = useState<number | 'all'>(() =>
+    filtroNumericoDeUrl(searchParams.get('empresa'))
+  );
+  const [flujoFilter, setFlujoFilter] = useState<number | 'all'>(() =>
+    filtroNumericoDeUrl(searchParams.get('flujo'))
+  );
+  const [estadoFilter, setEstadoFilter] = useState(
+    () => searchParams.get('estado') ?? 'bandeja'
+  );
   const [isFirmarModalOpen, setIsFirmarModalOpen] = useState(false);
   const [isSubmittingFirma, setIsSubmittingFirma] = useState(false);
   const [accionSeleccionada, setAccionSeleccionada] = useState<AccionDisponibleResponse | null>(
@@ -573,44 +599,72 @@ export default function AutorizacionesOC() {
 
   const estados = useMemo(() => {
     const values = workflowEstados.filter(e => e.activo).sort((a, b) => a.idEstado - b.idEstado);
-    return ['all', ...values.map(e => String(e.idEstado))];
+    return ['bandeja', 'all', ...values.map(e => String(e.idEstado))];
   }, [workflowEstados]);
 
-  const creadores = useMemo(() => {
-    const map = new Map<number, string>();
-    ordenes.forEach((o) => {
-      if (o.idUsuarioCreador && o.solicitanteNombre) {
-        map.set(o.idUsuarioCreador, o.solicitanteNombre);
-      }
-    });
-    return Array.from(map.entries())
-      .sort((a, b) => a[1].localeCompare(b[1]))
-      .map(([id, nombre]) => ({ id, nombre }));
-  }, [ordenes]);
+  const { creadores, empresas, flujos } = useOrdenesBandejaFiltros();
 
-  const empresas = useMemo(() => {
-    const map = new Map<number, string>();
-    ordenes.forEach((o) => {
-      if (o.empresaNombre) {
-        map.set(o.idEmpresa, o.empresaNombre);
-      }
-    });
-    return Array.from(map.entries())
-      .sort((a, b) => a[1].localeCompare(b[1]))
-      .map(([id, nombre]) => ({ id, nombre }));
-  }, [ordenes]);
+  const bandeja = useOrdenesBandeja({
+    page: pageIndex + 1,
+    pageSize,
+    search,
+    sortBy: sorting[0]?.id ?? 'fechaCreacion',
+    sortDir: sorting[0]?.desc === false ? 'asc' : 'desc',
+    idEmpresa: empresaFilter === 'all' ? undefined : empresaFilter,
+    idWorkflow: flujoFilter === 'all' ? undefined : flujoFilter,
+    idUsuarioCreador: creadorFilter === 'all' ? undefined : creadorFilter,
+    idEstado:
+      estadoFilter === 'bandeja' || estadoFilter === 'all' ? undefined : Number(estadoFilter),
+    excluirEstados: estadoFilter === 'bandeja' ? [5, 8] : undefined,
+    incluirFinalizadas: estadoFilter === 'bandeja' ? undefined : true,
+  });
+  const loadingOrdenes = bandeja.loading;
+  const fetchOrdenes = bandeja.refetch;
 
-  const flujos = useMemo(() => {
-    const map = new Map<number, string>();
-    ordenes.forEach((o) => {
-      if (o.idWorkflow) {
-        map.set(o.idWorkflow, o.nombreWorkflow || `#${o.idWorkflow}`);
-      }
-    });
-    return Array.from(map.entries())
-      .sort((a, b) => a[1].localeCompare(b[1]))
-      .map(([id, nombre]) => ({ id, nombre }));
-  }, [ordenes]);
+  useEffect(() => {
+    if (bandeja.error) toast.error(bandeja.error);
+  }, [bandeja.error]);
+
+  useEffect(() => {
+    const next = new URLSearchParams(searchParams);
+    const busqueda = search.trim();
+    if (busqueda) next.set('search', busqueda);
+    else next.delete('search');
+    if (estadoFilter !== 'bandeja') next.set('estado', estadoFilter);
+    else next.delete('estado');
+    if (creadorFilter === 'all') next.delete('creador');
+    else next.set('creador', String(creadorFilter));
+    if (empresaFilter === 'all') next.delete('empresa');
+    else next.set('empresa', String(empresaFilter));
+    if (flujoFilter === 'all') next.delete('flujo');
+    else next.set('flujo', String(flujoFilter));
+    const orden = sorting[0];
+    if (orden) {
+      next.set('sortBy', orden.id);
+      next.set('sortDir', orden.desc ? 'desc' : 'asc');
+    } else {
+      next.delete('sortBy');
+      next.delete('sortDir');
+    }
+    if (pageIndex > 0) next.set('page', String(pageIndex + 1));
+    else next.delete('page');
+    if (pageSize !== 10) next.set('pageSize', String(pageSize));
+    else next.delete('pageSize');
+    if (next.toString() !== searchParams.toString()) {
+      setSearchParams(next, { replace: true });
+    }
+  }, [
+    search,
+    estadoFilter,
+    creadorFilter,
+    empresaFilter,
+    flujoFilter,
+    sorting,
+    pageIndex,
+    pageSize,
+    searchParams,
+    setSearchParams,
+  ]);
 
   const getEstadoInfo = (idEstado: number | null | undefined) => {
     if (idEstado == null) return { nombre: 'Desconocido', color: '#94a3b8' };
@@ -619,20 +673,6 @@ export default function AutorizacionesOC() {
   };
   const formatCurrency = (value: number) =>
     value.toLocaleString('es-MX', { style: 'currency', currency: 'MXN' });
-
-  const fetchOrdenes = useCallback(async () => {
-    setLoadingOrdenes(true);
-    try {
-      const res = await API.get<ApiResponse<OrdenCompraResponse[]>>('/ordenes');
-      const data = res.data.data || [];
-      setOrdenes(data);
-    } catch (error: unknown) {
-      const err = toApiError(error);
-      toast.error(err.message ?? 'Error al cargar bandeja de órdenes');
-    } finally {
-      setLoadingOrdenes(false);
-    }
-  }, []);
 
   const obtenerProveedorPorId = async (id: number): Promise<Proveedor | null> => {
     try {
@@ -934,11 +974,8 @@ export default function AutorizacionesOC() {
         fetchFormasPago(),
         fetchAllProveedores(),
       ]);
-
-      await fetchOrdenes()
     } catch (error) {
       console.error("Error al cargar los datos:", error);
-      setLoadingOrdenes(false);
     }
   };
 
@@ -1537,37 +1574,6 @@ export default function AutorizacionesOC() {
     }
   };
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return ordenes.filter((o) => {
-      const matchEstado = estadoFilter === 'all' || o.idEstado === Number(estadoFilter);
-      const matchCreador = creadorFilter === 'all' || o.idUsuarioCreador === creadorFilter;
-      const matchEmpresa = empresaFilter === 'all' || o.idEmpresa === empresaFilter;
-      const matchFlujo = flujoFilter === 'all' || o.idWorkflow === flujoFilter;
-      const proveedores = [o.idProveedor, ...o.partidas.map((p) => p.idProveedor)]
-        .map((id) => (id ? allProveedoresMap.get(id) : undefined));
-      const matchSearch =
-        q.length === 0 ||
-        [
-          o.folio,
-          o.razonSocialProveedor,
-          o.notaFormaPago,
-          o.notasGenerales,
-          ...proveedores.flatMap((p) => [p?.razonSocial, p?.detalle?.personaContactoNombre]),
-          ...o.partidas.map((p) => p.descripcion),
-        ].some((value) => value?.toLowerCase().includes(q));
-      return matchEstado && matchCreador && matchEmpresa && matchFlujo && matchSearch;
-    });
-  }, [
-    ordenes,
-    estadoFilter,
-    creadorFilter,
-    empresaFilter,
-    flujoFilter,
-    search,
-    allProveedoresMap,
-  ]);
-
   const columns: ColumnDef<OrdenCompraResponse>[] = useMemo(() => [
     {
       accessorKey: 'folio',
@@ -1608,6 +1614,7 @@ export default function AutorizacionesOC() {
     {
       id: 'descripcionPartidas',
       header: 'Descripcion',
+      enableSorting: false,
       cell: ({ row }) => (
         <span className="text-xs text-muted-foreground line-clamp-2 max-w-[200px]">
           {row.original.partidas?.map(p => p.descripcion).filter(Boolean).join(', ') || '-'}
@@ -1665,6 +1672,7 @@ export default function AutorizacionesOC() {
     {
       id: 'actions',
       header: 'Acción',
+      enableSorting: false,
       cell: ({ row }) => (
         <div className="flex gap-1.5">
           <Button
@@ -1715,19 +1723,27 @@ export default function AutorizacionesOC() {
                   className="pl-9"
                   placeholder="Buscar por folio, proveedor, contacto, notas o partidas"
                   value={search}
-                  onChange={(e) => setSearch(e.target.value)}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setPageIndex(0);
+                  }}
                 />
               </div>
               <select
                 className="h-10 rounded-md border border-input bg-background px-3 text-sm"
                 value={estadoFilter}
-                onChange={(e) => setEstadoFilter(e.target.value)}
+                onChange={(e) => {
+                  setEstadoFilter(e.target.value);
+                  setPageIndex(0);
+                }}
               >
                 {estados.map((e) => (
                   <option key={e} value={e}>
-                    {e === 'all'
-                      ? 'Todos los estados'
-                      : getEstadoInfo(Number(e)).nombre}
+                    {e === 'bandeja'
+                      ? 'Bandeja (sin pagadas ni rechazadas)'
+                      : e === 'all'
+                        ? 'Todos los estados'
+                        : getEstadoInfo(Number(e)).nombre}
                   </option>
                 ))}
               </select>
@@ -1735,7 +1751,10 @@ export default function AutorizacionesOC() {
                 <select
                   className="h-10 rounded-md border border-input bg-background px-3 text-sm"
                   value={creadorFilter}
-                  onChange={(e) => setCreadorFilter(e.target.value === 'all' ? 'all' : Number(e.target.value))}
+                  onChange={(e) => {
+                    setCreadorFilter(e.target.value === 'all' ? 'all' : Number(e.target.value));
+                    setPageIndex(0);
+                  }}
                 >
                   <option value="all">Todos los creadores</option>
                   {creadores.map((c) => (
@@ -1748,7 +1767,10 @@ export default function AutorizacionesOC() {
               <select
                 className="h-10 rounded-md border border-input bg-background px-3 text-sm"
                 value={empresaFilter}
-                onChange={(e) => setEmpresaFilter(e.target.value === 'all' ? 'all' : Number(e.target.value))}
+                onChange={(e) => {
+                  setEmpresaFilter(e.target.value === 'all' ? 'all' : Number(e.target.value));
+                  setPageIndex(0);
+                }}
               >
                 <option value="all">Todas las empresas</option>
                 {empresas.map((emp) => (
@@ -1761,7 +1783,10 @@ export default function AutorizacionesOC() {
                 <select
                   className="h-10 rounded-md border border-input bg-background px-3 text-sm"
                   value={flujoFilter}
-                  onChange={(e) => setFlujoFilter(e.target.value === 'all' ? 'all' : Number(e.target.value))}
+                  onChange={(e) => {
+                    setFlujoFilter(e.target.value === 'all' ? 'all' : Number(e.target.value));
+                    setPageIndex(0);
+                  }}
                 >
                   <option value="all">Todos los flujos</option>
                   {flujos.map((f) => (
@@ -1776,24 +1801,32 @@ export default function AutorizacionesOC() {
 
           <DataTable
             columns={columns}
-            data={filtered}
+            data={bandeja.items}
             title="Órdenes pendientes para autorización"
             subtitle={
               loadingOrdenes
                 ? 'Cargando…'
-                : `Total: ${filtered.length}${alcanceAplicado ? ` · Alcance: ${alcanceAplicado}` : ''}`
+                : `Total: ${bandeja.totalCount}${alcanceAplicado ? ` · Alcance: ${alcanceAplicado}` : ''}`
             }
             pagination
-            pageSize={10}
+            manualPagination
+            manualSorting
+            manualFiltering
+            totalCount={bandeja.totalCount}
+            paginationState={{ pageIndex, pageSize }}
+            onPaginationChange={(state) => {
+              setPageIndex(state.pageIndex);
+              setPageSize(state.pageSize);
+            }}
+            sortingState={sorting}
+            onSortingChange={(state) => {
+              setSorting(state);
+              setPageIndex(0);
+            }}
             loading={loadingOrdenes}
             globalFilter={false}
             showRefreshButton
-            onRefresh={fetchOrdenes}
-            filterConfig={{
-              tableId: 'autorizaciones-oc-v2',
-              searchableColumns: ['folio'],
-              defaultSearchColumns: ['folio'],
-            }}
+            onRefresh={() => bandeja.refetch()}
             onRowClick={(row) => { setSelectedId((row as OrdenCompraResponse).idOrden); setIsDetailDrawerOpen(true); }}
             isRowSelected={(row) => (row as OrdenCompraResponse).idOrden === selectedId}
             height={460}
@@ -2963,7 +2996,7 @@ export default function AutorizacionesOC() {
                         </div>
 
                         {selectedOrden && (() => {
-                          const ordenCerrada = selectedOrden.idEstado === 10;
+                          const ordenCerrada = selectedOrden.idEstado === 7;
                           const gastoCompleto = partidasPendientes.length > 0 && partidasPendientes.every(p => p.estadoFacturacion === 2);
                           const pagoCompleto = partidasPendientesPago.length > 0 && partidasPendientesPago.every(p => p.importePendiente <= 0);
                           return (
@@ -3863,7 +3896,7 @@ export default function AutorizacionesOC() {
                         </div>
                       </div>
 
-                      {comp.activo && selectedOrden?.idEstado !== 10 && (
+                      {comp.activo && selectedOrden?.idEstado !== 7 && (
                         <div className="flex justify-end border-t px-3 py-2">
                           <Button
                             size="sm"
