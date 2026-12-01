@@ -16,7 +16,16 @@ import {
   getPaginationRowModel,
   useReactTable,
 } from '@tanstack/react-table';
-import { useState, useMemo, useEffect, useCallback, useRef, type CSSProperties, type JSX, type ReactNode } from 'react';
+import {
+  useState,
+  useMemo,
+  useEffect,
+  useCallback,
+  useRef,
+  type CSSProperties,
+  type JSX,
+  type ReactNode,
+} from 'react';
 import {
   ArrowUpIcon,
   ArrowDownIcon,
@@ -25,6 +34,7 @@ import {
   ChevronUpIcon,
   DownloadIcon,
   RefreshCwIcon,
+  Settings,
   Settings2Icon,
   SearchIcon,
   Rows3Icon,
@@ -54,7 +64,10 @@ import { useTableFilters } from '@/hooks/useTableFilters';
 import { FilterConfig } from '@/components/table/FilterConfig';
 import { ActiveFiltersBar } from '@/components/table/ActiveFiltersBar';
 import { ColumnFilterPopover } from '@/components/table/ColumnFilterPopover';
-import type { FilterConfig as FilterConfigType } from '@/types/table.types';
+import type {
+  ColumnFilter,
+  FilterConfig as FilterConfigType,
+} from '@/types/table.types';
 import { useConfigStore } from '@/store/configStore';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useServerSource } from '@/components/ui/data-table-source/useServerSource';
@@ -162,11 +175,11 @@ export interface DataTableProps<TData> {
   toolbar?: DataTableToolbar;
   footer?: ReactNode;
   className?: string;
-  height?: number; 
+  height?: number;
 
   collapsible?: boolean;
   defaultCollapsed?: boolean;
-  globalFilter?: boolean; 
+  globalFilter?: boolean;
   pagination?: boolean;
   pageSize?: number;
   showRowCount?: boolean;
@@ -174,7 +187,11 @@ export interface DataTableProps<TData> {
   showExportButton?: boolean;
   showRefreshButton?: boolean;
   showColumnToggle?: boolean;
+  columnToggleLabel?: string;
+  onConfigureTable?: () => void;
+  configureTableLabel?: string;
   initialColumnVisibility?: VisibilityState;
+  columnVisibilityState?: VisibilityState;
   showDensityToggle?: boolean;
   exportLabel?: string;
 
@@ -200,6 +217,9 @@ export interface DataTableProps<TData> {
   initialSorting?: SortingState;
 
   filterConfig?: FilterConfigType;
+  filterableColumns?: string[];
+  filterTableId?: string;
+  onColumnFiltersChange?: (filters: ColumnFilter[]) => void;
   extraFilters?: Array<{ id: string; label: string }>;
   onRemoveExtraFilter?: (id: string) => void;
   onClearExtraFilters?: () => void;
@@ -208,7 +228,7 @@ export interface DataTableProps<TData> {
   loading?: boolean;
   loader?: boolean;
   density?: 'compact' | 'standard' | 'comfortable';
-  pageSizeOverride?: number; 
+  pageSizeOverride?: number;
 }
 
 interface GrupoCabeceroResuelto {
@@ -245,9 +265,7 @@ interface CeldaColumnaCabecero<TData> {
   primerSinGrupo?: boolean;
 }
 
-type CeldaCabeceroAgrupada<TData> =
-  | CeldaGrupoCabecero
-  | CeldaColumnaCabecero<TData>;
+type CeldaCabeceroAgrupada<TData> = CeldaGrupoCabecero | CeldaColumnaCabecero<TData>;
 
 const SKELETON_BAR_WIDTHS = [72, 48, 86, 58, 66, 42, 90, 54];
 
@@ -321,7 +339,13 @@ function getFilterTypeForColumn(
     columnId.includes('Date')
   )
     return 'date';
-  if (columnId.includes('Id') || columnId.includes('numero') || columnId.includes('empleados'))
+  if (
+    columnId.includes('Id') ||
+    columnId.includes('numero') ||
+    columnId.includes('empleados') ||
+    columnId.includes('version') ||
+    columnId.includes('Version')
+  )
     return 'number';
   return 'text';
 }
@@ -336,18 +360,11 @@ const ordenNatural = new Intl.Collator('es', { numeric: true, sensitivity: 'base
 
 function idDeColumna<TData>(column: ColumnDef<TData, unknown>): string {
   if (column.id) return column.id;
-  return 'accessorKey' in column && column.accessorKey != null
-    ? String(column.accessorKey)
-    : '';
+  return 'accessorKey' in column && column.accessorKey != null ? String(column.accessorKey) : '';
 }
 
-function valoresUnicosDeColumna<TData>(
-  column: ColumnDef<TData, unknown>,
-  data: TData[]
-): string[] {
-  const accessor = (
-    column as { accessorFn?: (row: TData, index: number) => unknown }
-  ).accessorFn;
+function valoresUnicosDeColumna<TData>(column: ColumnDef<TData, unknown>, data: TData[]): string[] {
+  const accessor = (column as { accessorFn?: (row: TData, index: number) => unknown }).accessorFn;
   const accessorKey = 'accessorKey' in column ? column.accessorKey : undefined;
   if (!accessor && accessorKey == null) return [];
 
@@ -423,7 +440,11 @@ function DataTableBase<TData>({
   showExportButton = false,
   showRefreshButton = false,
   showColumnToggle = false,
+  columnToggleLabel,
+  onConfigureTable,
+  configureTableLabel = 'Configurar tabla',
   initialColumnVisibility,
+  columnVisibilityState,
   showDensityToggle = false,
   exportLabel = 'Exportar',
   onExport,
@@ -432,6 +453,9 @@ function DataTableBase<TData>({
   rowTestId,
   isRowSelected,
   filterConfig,
+  filterableColumns,
+  filterTableId,
+  onColumnFiltersChange,
   extraFilters = [],
   onRemoveExtraFilter,
   onClearExtraFilters,
@@ -460,27 +484,32 @@ function DataTableBase<TData>({
   const skeletonRowCount = Math.min(tablePageSize, 10);
   const isLoading = loader ?? loading;
 
-  const selectionColumn = useMemo<ColumnDef<TData>>(() => ({
-    id: 'select',
-    header: ({ table }) => (
-      <Checkbox
-        checked={table.getIsAllRowsSelected() || (table.getIsSomeRowsSelected() && 'indeterminate')}
-        onCheckedChange={(value) => table.toggleAllRowsSelected(!!value)}
-        aria-label="Seleccionar todos"
-      />
-    ),
-    cell: ({ row }) => (
-      <div onClick={(e) => e.stopPropagation()}>
+  const selectionColumn = useMemo<ColumnDef<TData>>(
+    () => ({
+      id: 'select',
+      header: ({ table }) => (
         <Checkbox
-          checked={row.getIsSelected()}
-          onCheckedChange={(value) => row.toggleSelected(!!value)}
-          aria-label="Seleccionar fila"
+          checked={
+            table.getIsAllRowsSelected() || (table.getIsSomeRowsSelected() && 'indeterminate')
+          }
+          onCheckedChange={(value) => table.toggleAllRowsSelected(!!value)}
+          aria-label="Seleccionar todos"
         />
-      </div>
-    ),
-    enableSorting: false,
-    enableHiding: false,
-  }), []);
+      ),
+      cell: ({ row }) => (
+        <div onClick={(e) => e.stopPropagation()}>
+          <Checkbox
+            checked={row.getIsSelected()}
+            onCheckedChange={(value) => row.toggleSelected(!!value)}
+            aria-label="Seleccionar fila"
+          />
+        </div>
+      ),
+      enableSorting: false,
+      enableHiding: false,
+    }),
+    []
+  );
 
   const displayColumns = useMemo<ColumnDef<TData, unknown>[]>(() => {
     const columnsWithFilters = columns.map<ColumnDef<TData, unknown>>((column) => ({
@@ -490,7 +519,12 @@ function DataTableBase<TData>({
     return enableRowSelection ? [selectionColumn, ...columnsWithFilters] : columnsWithFilters;
   }, [enableRowSelection, selectionColumn, columns]);
 
-  const columnasFiltrablesKey = (filterConfig?.searchableColumns ?? []).join('|');
+  const columnasFiltrablesProp = filterConfig?.searchableColumns;
+  const columnasFiltrables = useMemo(
+    () => columnasFiltrablesProp ?? filterableColumns ?? [],
+    [columnasFiltrablesProp, filterableColumns]
+  );
+  const columnasFiltrablesKey = columnasFiltrables.join('|');
   const valoresPorColumna = useMemo(() => {
     const resultado: Record<string, string[]> = {};
     for (const columnId of columnasFiltrablesKey.split('|').filter(Boolean)) {
@@ -521,6 +555,7 @@ function DataTableBase<TData>({
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>(
     initialColumnVisibility ?? {}
   );
+  const effectiveColumnVisibility = columnVisibilityState ?? columnVisibility;
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const [globalFilterValue, setGlobalFilterValue] = useState('');
   const [internalPagination, setInternalPagination] = useState<PaginationState>({
@@ -561,11 +596,7 @@ function DataTableBase<TData>({
 
     const handlePointerDown = (event: PointerEvent) => {
       const target = event.target as Node;
-      if (
-        showDensityMenu &&
-        densityMenuRef.current &&
-        !densityMenuRef.current.contains(target)
-      ) {
+      if (showDensityMenu && densityMenuRef.current && !densityMenuRef.current.contains(target)) {
         setShowDensityMenu(false);
       }
       if (showColMenu && colMenuRef.current && !colMenuRef.current.contains(target)) {
@@ -588,7 +619,7 @@ function DataTableBase<TData>({
     };
   }, [showDensityMenu, showColMenu]);
 
-  const filterEnabled = !!filterConfig;
+  const filterEnabled = !!filterConfig || columnasFiltrables.length > 0;
   const {
     activeFilters,
     searchColumnIds,
@@ -603,13 +634,27 @@ function DataTableBase<TData>({
     setColumnFilterConfig,
     saveConfig,
   } = useTableFilters({
-    tableId: filterConfig?.tableId || '',
+    tableId: filterConfig?.tableId || filterTableId || '',
     allColumns: columns,
     defaultSearchColumns: filterConfig?.defaultSearchColumns,
     defaultVisibleColumns: filterConfig?.defaultVisibleColumns,
     requiredColumns: filterConfig?.requiredColumns,
     columnFilterConfigs: filterConfig?.columnFilterConfigs,
   });
+
+  const columnFiltersCallbackRef = useRef(onColumnFiltersChange);
+  useEffect(() => {
+    columnFiltersCallbackRef.current = onColumnFiltersChange;
+  }, [onColumnFiltersChange]);
+  useEffect(() => {
+    columnFiltersCallbackRef.current?.(activeFilters);
+  }, [activeFilters]);
+  useEffect(() => {
+    const permitidas = new Set(columnasFiltrables);
+    activeFilters
+      .filter((filtro) => !permitidas.has(filtro.columnId))
+      .forEach((filtro) => removeFilter(filtro.columnId));
+  }, [columnasFiltrables, activeFilters, removeFilter]);
 
   const extraFilterPrefix = 'extra:';
   const allActiveFilterChips = [
@@ -663,7 +708,7 @@ function DataTableBase<TData>({
       });
       setColumnVisibility(newVisibility);
     }
-  }, [filterEnabled, visibleColumnIds, columns]); 
+  }, [filterEnabled, visibleColumnIds, columns]);
 
   const syncColumnVisibility = useCallback(() => {
     if (filterEnabled && visibleColumnIds.length > 0) {
@@ -696,7 +741,7 @@ function DataTableBase<TData>({
     state: {
       sorting: effectiveSorting,
       columnFilters: filterEnabled ? computedColumnFilters : columnFilters,
-      columnVisibility,
+      columnVisibility: effectiveColumnVisibility,
       rowSelection,
       globalFilter: globalFilterValue,
       pagination: effectivePagination,
@@ -746,9 +791,7 @@ function DataTableBase<TData>({
         activo: false,
       };
     }
-    const posiciones = new Map(
-      columnasVisibles.map((columna, posicion) => [columna.id, posicion])
-    );
+    const posiciones = new Map(columnasVisibles.map((columna, posicion) => [columna.id, posicion]));
     const gruposDeEncabezado = table.getHeaderGroups();
     const encabezados = new Map(
       (gruposDeEncabezado[gruposDeEncabezado.length - 1]?.headers ?? [])
@@ -831,9 +874,7 @@ function DataTableBase<TData>({
           fin: visibles[visibles.length - 1],
           tono:
             grupo.tono ??
-            ORDEN_TONOS_CABECERO[
-              (desplazamiento + indice) % ORDEN_TONOS_CABECERO.length
-            ],
+            ORDEN_TONOS_CABECERO[(desplazamiento + indice) % ORDEN_TONOS_CABECERO.length],
           className: grupo.className,
           fila: nivel,
           rowSpan: 1,
@@ -899,10 +940,7 @@ function DataTableBase<TData>({
       });
     }
 
-    const filas = Array.from(
-      { length: filaHoja + 1 },
-      () => [] as CeldaCabeceroAgrupada<TData>[]
-    );
+    const filas = Array.from({ length: filaHoja + 1 }, () => [] as CeldaCabeceroAgrupada<TData>[]);
     const gruposResueltos = niveles.flat();
     gruposResueltos.forEach((grupo) => {
       filas[grupo.fila].push({
@@ -931,9 +969,7 @@ function DataTableBase<TData>({
       if (!header) return;
       const columnaAnteriorAgrupada =
         posicion > 0 &&
-        gruposResueltos.some(
-          (grupo) => posicion - 1 >= grupo.inicio && posicion - 1 <= grupo.fin
-        );
+        gruposResueltos.some((grupo) => posicion - 1 >= grupo.inicio && posicion - 1 <= grupo.fin);
       filas[fila].push({
         tipo: 'columna',
         clave: columna.id,
@@ -962,9 +998,7 @@ function DataTableBase<TData>({
   }, [advertenciasCabeceros]);
 
   const selectedRows = useMemo(() => {
-    const selectedIds = new Set(
-      Object.keys(rowSelection).filter((id) => rowSelection[id])
-    );
+    const selectedIds = new Set(Object.keys(rowSelection).filter((id) => rowSelection[id]));
     if (selectedIds.size === 0) return [];
     return data.filter((row, index) =>
       selectedIds.has(getRowId ? getRowId(row, index) : String(index))
@@ -975,8 +1009,7 @@ function DataTableBase<TData>({
   useEffect(() => {
     const prev = prevSelectedRowsRef.current;
     const changed =
-      selectedRows.length !== prev.length ||
-      selectedRows.some((row, index) => row !== prev[index]);
+      selectedRows.length !== prev.length || selectedRows.some((row, index) => row !== prev[index]);
     if (changed) {
       onSelectionChange?.(selectedRows);
       prevSelectedRowsRef.current = selectedRows;
@@ -1020,15 +1053,20 @@ function DataTableBase<TData>({
         )}
 
         {toolbar && !collapsed && (
-          <div className="flex min-w-[240px] flex-1 flex-wrap items-center gap-2">
+          <>
             {toolbar.search && (
-              <div className={cn('relative min-w-[240px] flex-1', toolbar.search.className)}>
+              <div
+                className={cn(
+                  'relative w-full min-w-[220px] max-w-[340px] flex-1',
+                  toolbar.search.className
+                )}
+              >
                 <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   value={toolbar.search.value}
                   onChange={(event) => toolbar.search?.onValueChange(event.target.value)}
                   placeholder={toolbar.search.placeholder}
-                  className="h-9 border-border bg-background pl-9"
+                  className="h-8 rounded-full border-border/60 bg-muted/40 pl-9 pr-3 text-sm shadow-none transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/30"
                   aria-label={toolbar.search.ariaLabel}
                 />
               </div>
@@ -1041,14 +1079,14 @@ function DataTableBase<TData>({
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="h-9 gap-1.5 text-xs"
+                className="h-8 gap-1.5 text-xs"
                 onClick={toolbar.onClear}
               >
                 <XIcon className="h-3.5 w-3.5" />
                 Limpiar
               </Button>
             )}
-          </div>
+          </>
         )}
 
         <div className="ml-auto flex flex-wrap items-center gap-2">
@@ -1101,17 +1139,22 @@ function DataTableBase<TData>({
           {showColumnToggle && !collapsed && (
             <div className="relative" ref={colMenuRef}>
               <Button
-                size="icon"
+                size={columnToggleLabel ? 'sm' : 'icon'}
                 variant="outline"
-                className="h-8 w-8"
+                className={cn('h-8', columnToggleLabel ? 'gap-1.5 text-xs' : 'w-8')}
                 onClick={() => {
                   setShowDensityMenu(false);
                   setShowColMenu((p) => !p);
                 }}
-                title="Configurar columnas"
-                aria-label="Configurar columnas"
+                title={columnToggleLabel ?? 'Configurar columnas'}
+                aria-label={columnToggleLabel ?? 'Configurar columnas'}
               >
-                <Settings2Icon className="h-3.5 w-3.5" />
+                {columnToggleLabel ? (
+                  <Settings className="h-3.5 w-3.5" />
+                ) : (
+                  <Settings2Icon className="h-3.5 w-3.5" />
+                )}
+                {columnToggleLabel && <span>{columnToggleLabel}</span>}
               </Button>
               {showColMenu && (
                 <div className="absolute right-0 top-9 z-50 w-60 rounded-lg border bg-card p-2 shadow-lg">
@@ -1135,9 +1178,7 @@ function DataTableBase<TData>({
                               : 'cursor-pointer hover:bg-muted'
                           )}
                           title={
-                            esUltimaVisible
-                              ? 'Debe quedar al menos una columna visible'
-                              : undefined
+                            esUltimaVisible ? 'Debe quedar al menos una columna visible' : undefined
                           }
                         >
                           <input
@@ -1162,7 +1203,21 @@ function DataTableBase<TData>({
             </div>
           )}
 
-          {filterEnabled && (
+          {onConfigureTable && !collapsed && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-8 gap-1.5 text-xs"
+              onClick={onConfigureTable}
+              aria-label={configureTableLabel}
+            >
+              <Settings className="h-3.5 w-3.5" />
+              {configureTableLabel}
+            </Button>
+          )}
+
+          {filterConfig && (
             <FilterConfig
               tableId={filterConfig.tableId}
               allColumns={columns.map((col) => ({
@@ -1268,9 +1323,7 @@ function DataTableBase<TData>({
                                       esNivelSuperior
                                         ? 'text-[10px] font-semibold uppercase tracking-[0.14em]'
                                         : 'text-[11px] font-medium tracking-[0.01em]',
-                                      esNivelSuperior
-                                        ? estilo.bandaSuperior
-                                        : estilo.bandaMedia
+                                      esNivelSuperior ? estilo.bandaSuperior : estilo.bandaMedia
                                     )}
                                   >
                                     <span
@@ -1293,11 +1346,9 @@ function DataTableBase<TData>({
                                 rowSpan={celda.rowSpan > 1 ? celda.rowSpan : undefined}
                                 className={cn(
                                   'whitespace-nowrap text-xs font-semibold text-foreground',
-                                  celda.fila === 0 &&
-                                    celda.rowSpan > 1 &&
-                                    'align-bottom pb-3',
+                                  celda.fila === 0 && celda.rowSpan > 1 && 'pb-3 align-bottom',
                                   celda.primerSinGrupo &&
-                                    'border-l border-border/70 dark:border-white/20',
+                                    'border-border/70 border-l dark:border-white/20',
                                   header.column.getCanSort() && 'cursor-pointer select-none'
                                 )}
                                 onClick={
@@ -1311,8 +1362,7 @@ function DataTableBase<TData>({
                                   {header.column.getCanSort() && (
                                     <SortIcon direction={header.column.getIsSorted()} />
                                   )}
-                                  {filterConfig &&
-                                    filterConfig.searchableColumns.includes(header.id) && (
+                                  {columnasFiltrables.includes(header.id) && (
                                       <ColumnFilterPopover
                                         columnId={header.id}
                                         columnName={String(header.column.columnDef.header)}
@@ -1355,8 +1405,7 @@ function DataTableBase<TData>({
                                   {header.column.getCanSort() && (
                                     <SortIcon direction={header.column.getIsSorted()} />
                                   )}
-                                  {filterConfig &&
-                                    filterConfig.searchableColumns.includes(header.id) && (
+                                  {columnasFiltrables.includes(header.id) && (
                                       <ColumnFilterPopover
                                         columnId={header.id}
                                         columnName={String(header.column.columnDef.header)}
@@ -1535,16 +1584,17 @@ function DataTableBase<TData>({
                   ) : (
                     <>
                       Registros totales: <strong className="text-foreground">{data.length}</strong>
-                      {!manualFiltering && table.getFilteredRowModel().rows.length !== data.length && (
-                        <>
-                          {' '}
-                          (filtrados:{' '}
-                          <strong className="text-foreground">
-                            {table.getFilteredRowModel().rows.length}
-                          </strong>
-                          )
-                        </>
-                      )}
+                      {!manualFiltering &&
+                        table.getFilteredRowModel().rows.length !== data.length && (
+                          <>
+                            {' '}
+                            (filtrados:{' '}
+                            <strong className="text-foreground">
+                              {table.getFilteredRowModel().rows.length}
+                            </strong>
+                            )
+                          </>
+                        )}
                     </>
                   )}
                 </span>
@@ -1580,7 +1630,13 @@ export type DataTableConFuenteProps = Omit<
   onTotalChange?: (total: number) => void;
 };
 
-function DataTableConFuente({ source, pagination = true, getRowId, onTotalChange, ...rest }: DataTableConFuenteProps) {
+function DataTableConFuente({
+  source,
+  pagination = true,
+  getRowId,
+  onTotalChange,
+  ...rest
+}: DataTableConFuenteProps) {
   const estado = useServerSource(source);
   const rowKey = estado.esquema?.rowKey;
   const totalRef = useRef(onTotalChange);
@@ -1611,7 +1667,13 @@ function DataTableConFuente({ source, pagination = true, getRowId, onTotalChange
       initialColumnVisibility={estado.visibilidadInicial}
       loading={rest.loading || estado.loading}
       getRowId={getRowId ?? (rowKey ? (fila) => String(fila[rowKey]) : undefined)}
-      emptyState={estado.error ? <span className="text-sm text-destructive">{estado.error}</span> : rest.emptyState}
+      emptyState={
+        estado.error ? (
+          <span className="text-sm text-destructive">{estado.error}</span>
+        ) : (
+          rest.emptyState
+        )
+      }
     />
   );
 }
@@ -1622,7 +1684,9 @@ function DataTableConFuente({ source, pagination = true, getRowId, onTotalChange
  */
 export function DataTable<TData>(props: DataTableProps<TData>): JSX.Element;
 export function DataTable(props: DataTableConFuenteProps): JSX.Element;
-export function DataTable<TData>(props: DataTableProps<TData> | DataTableConFuenteProps): JSX.Element {
+export function DataTable<TData>(
+  props: DataTableProps<TData> | DataTableConFuenteProps
+): JSX.Element {
   if ('source' in props && props.source) {
     return <DataTableConFuente {...props} />;
   }

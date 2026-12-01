@@ -16,17 +16,11 @@ const COLUMNS: ColumnDef<Persona, unknown>[] = [
 
 const DATOS: Persona[] = [{ nombre: 'Ana', puesto: 'RH' }];
 
-const bodyRows = (container: HTMLElement) =>
-  Array.from(container.querySelectorAll('tbody tr'));
+const bodyRows = (container: HTMLElement) => Array.from(container.querySelectorAll('tbody tr'));
 
-const headerRows = (container: HTMLElement) =>
-  Array.from(container.querySelectorAll('thead tr'));
+const headerRows = (container: HTMLElement) => Array.from(container.querySelectorAll('thead tr'));
 
-const expectCabeceraCompleta = (
-  container: HTMLElement,
-  titulos: string[],
-  columnas: number
-) => {
+const expectCabeceraCompleta = (container: HTMLElement, titulos: string[], columnas: number) => {
   const hojas = Array.from(container.querySelectorAll('thead th[scope="col"]')).map(
     (th) => th.textContent?.trim() ?? ''
   );
@@ -42,11 +36,7 @@ const expectCabeceraCompleta = (
       const colSpan = Number(th.getAttribute('colspan') ?? 1);
       const rowSpan = Number(th.getAttribute('rowspan') ?? 1);
 
-      for (
-        let filaCubierta = indiceFila;
-        filaCubierta < indiceFila + rowSpan;
-        filaCubierta += 1
-      ) {
+      for (let filaCubierta = indiceFila; filaCubierta < indiceFila + rowSpan; filaCubierta += 1) {
         expect(ocupadas[filaCubierta]).toBeDefined();
         if (!ocupadas[filaCubierta]) continue;
         for (let columna = posicion; columna < posicion + colSpan; columna += 1) {
@@ -114,8 +104,7 @@ describe('DataTable', () => {
       screen.getByText(
         (_contenido, elemento) =>
           elemento?.tagName === 'SPAN' &&
-          (elemento.textContent ?? '').replace(/\s+/g, ' ').trim() ===
-            'Mostrando 1 de 95 registros'
+          (elemento.textContent ?? '').replace(/\s+/g, ' ').trim() === 'Mostrando 1 de 95 registros'
       )
     ).toBeInTheDocument();
   });
@@ -192,6 +181,30 @@ describe('DataTable · filtro por valores (estilo Excel)', () => {
 
     expect(bodyRows(container)).toHaveLength(3);
     expect(screen.getByText('uno')).toBeInTheDocument();
+  });
+
+  it('expone el embudo y emite el filtro al consumidor en modo servidor', async () => {
+    const user = userEvent.setup();
+    const onColumnFiltersChange = vi.fn();
+    const { container } = render(
+      <DataTable
+        columns={COLUMNAS_MODULO}
+        data={DATOS_MODULO}
+        manualFiltering
+        filterableColumns={['modulo']}
+        filterTableId="prueba-filtrable-servidor"
+        onColumnFiltersChange={onColumnFiltersChange}
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Filtrar Módulo' }));
+    await user.click(screen.getByRole('checkbox', { name: 'configuracion' }));
+    await user.click(screen.getByRole('button', { name: 'Aceptar' }));
+
+    expect(bodyRows(container)).toHaveLength(3);
+    expect(onColumnFiltersChange).toHaveBeenLastCalledWith([
+      expect.objectContaining({ columnId: 'modulo', value: ['configuracion'] }),
+    ]);
   });
 
   it('con filtrado manual no filtra las filas en el cliente', async () => {
@@ -285,9 +298,7 @@ describe('DataTable · cabeceras agrupadas', () => {
       <DataTable
         columns={COLUMNS}
         data={DATOS}
-        extraCabeceros={[
-          { id: 'datos', titulo: 'Datos', columnas: ['nombre', 'puesto'] },
-        ]}
+        extraCabeceros={[{ id: 'datos', titulo: 'Datos', columnas: ['nombre', 'puesto'] }]}
         manualSorting
         sortingState={[]}
         onSortingChange={onSortingChange}
@@ -395,9 +406,7 @@ describe('DataTable · cabeceras agrupadas', () => {
           { id: 'izquierda', titulo: 'Izquierda', columnas: ['a'] },
           { id: 'derecha', titulo: 'Derecha', columnas: ['c'] },
         ]}
-        extraExtracabeceros={[
-          { id: 'superior', titulo: 'Superior', columnas: ['a', 'b'] },
-        ]}
+        extraExtracabeceros={[{ id: 'superior', titulo: 'Superior', columnas: ['a', 'b'] }]}
       />
     );
 
@@ -415,12 +424,8 @@ describe('DataTable · cabeceras agrupadas', () => {
       <DataTable
         columns={COLUMNAS_LETRAS.slice(0, 4)}
         data={DATOS_LETRAS}
-        extraCabeceros={[
-          { id: 'parcial', titulo: 'Parcial', columnas: ['b', 'c'] },
-        ]}
-        extraExtracabeceros={[
-          { id: 'superior', titulo: 'Superior', columnas: ['a', 'b'] },
-        ]}
+        extraCabeceros={[{ id: 'parcial', titulo: 'Parcial', columnas: ['b', 'c'] }]}
+        extraExtracabeceros={[{ id: 'superior', titulo: 'Superior', columnas: ['a', 'b'] }]}
       />
     );
 
@@ -478,6 +483,55 @@ describe('DataTable · cabeceras agrupadas', () => {
     expectCabeceraCompleta(container, ['A', 'C', 'D'], 3);
   });
 
+  it('muestra el configurador de columnas con etiqueta textual cuando se solicita', async () => {
+    const user = userEvent.setup();
+    render(
+      <DataTable
+        columns={COLUMNS}
+        data={DATOS}
+        showColumnToggle
+        columnToggleLabel="Configurar tabla"
+      />
+    );
+
+    const boton = screen.getByRole('button', { name: 'Configurar tabla' });
+    expect(boton).toHaveTextContent('Configurar tabla');
+
+    await user.click(boton);
+    expect(screen.getByRole('checkbox', { name: 'Nombre' })).toBeVisible();
+  });
+
+  it('respeta la visibilidad controlada por el consumidor', () => {
+    render(
+      <DataTable
+        columns={COLUMNS}
+        data={DATOS}
+        columnVisibilityState={{ nombre: true, puesto: false, acciones: true }}
+      />
+    );
+
+    expect(screen.getByRole('columnheader', { name: 'Nombre' })).toBeVisible();
+    expect(screen.queryByRole('columnheader', { name: 'Puesto' })).toBeNull();
+  });
+
+  it('delega la configuración de tabla cuando el consumidor proporciona la acción', async () => {
+    const user = userEvent.setup();
+    const onConfigureTable = vi.fn();
+    render(
+      <DataTable
+        columns={COLUMNS}
+        data={DATOS}
+        onConfigureTable={onConfigureTable}
+        configureTableLabel="Configurar tabla"
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Configurar tabla' }));
+
+    expect(onConfigureTable).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('checkbox', { name: 'Nombre' })).toBeNull();
+  });
+
   it('reevalúa el solapamiento sobre las columnas visibles al ocultar la compartida', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const user = userEvent.setup();
@@ -513,9 +567,7 @@ describe('DataTable · cabeceras agrupadas', () => {
         columns={COLUMNAS_LETRAS.slice(0, 3)}
         data={DATOS_LETRAS}
         showColumnToggle
-        extraCabeceros={[
-          { id: 'extremos', titulo: 'Extremos', columnas: ['a', 'c'] },
-        ]}
+        extraCabeceros={[{ id: 'extremos', titulo: 'Extremos', columnas: ['a', 'c'] }]}
       />
     );
 
@@ -538,9 +590,7 @@ describe('DataTable · cabeceras agrupadas', () => {
         columns={COLUMNS}
         data={DATOS}
         showColumnToggle
-        extraCabeceros={[
-          { id: 'datos', titulo: 'Datos', columnas: ['nombre', 'puesto'] },
-        ]}
+        extraCabeceros={[{ id: 'datos', titulo: 'Datos', columnas: ['nombre', 'puesto'] }]}
       />
     );
 
@@ -561,9 +611,7 @@ describe('DataTable · cabeceras agrupadas', () => {
       <DataTable
         columns={COLUMNS}
         data={DATOS}
-        extraCabeceros={[
-          { id: 'invalido', titulo: 'Inválido', columnas: ['nombre', 'acciones'] },
-        ]}
+        extraCabeceros={[{ id: 'invalido', titulo: 'Inválido', columnas: ['nombre', 'acciones'] }]}
       />
     );
 
@@ -633,9 +681,7 @@ describe('DataTable · cabeceras agrupadas', () => {
       <DataTable
         columns={columnas}
         data={[{ nombre: 'Ana' }]}
-        extraCabeceros={[
-          { id: 'datos', titulo: 'Datos', columnas: ['select', 'nombre'] },
-        ]}
+        extraCabeceros={[{ id: 'datos', titulo: 'Datos', columnas: ['select', 'nombre'] }]}
       />
     );
 
@@ -653,9 +699,7 @@ describe('DataTable · cabeceras agrupadas', () => {
           { nombre: 'Ana', puesto: 'RH' },
           { nombre: 'Beto', puesto: 'TI' },
         ]}
-        extraCabeceros={[
-          { id: 'datos', titulo: 'Datos', columnas: ['nombre', 'puesto'] },
-        ]}
+        extraCabeceros={[{ id: 'datos', titulo: 'Datos', columnas: ['nombre', 'puesto'] }]}
         filterConfig={{ tableId: 'prueba-grupo-filtro', searchableColumns: ['nombre'] }}
       />
     );
@@ -676,9 +720,7 @@ describe('DataTable · cabeceras agrupadas', () => {
         columns={COLUMNS}
         data={DATOS}
         enableRowSelection
-        extraCabeceros={[
-          { id: 'datos', titulo: 'Datos', columnas: ['nombre', 'puesto'] },
-        ]}
+        extraCabeceros={[{ id: 'datos', titulo: 'Datos', columnas: ['nombre', 'puesto'] }]}
       />
     );
 
@@ -695,9 +737,7 @@ describe('DataTable · cabeceras agrupadas', () => {
       <DataTable
         columns={COLUMNS}
         data={DATOS}
-        extraExtracabeceros={[
-          { id: 'resumen', titulo: 'Resumen', columnas: ['nombre', 'puesto'] },
-        ]}
+        extraExtracabeceros={[{ id: 'resumen', titulo: 'Resumen', columnas: ['nombre', 'puesto'] }]}
       />
     );
 
@@ -718,21 +758,12 @@ describe('DataTable · cabeceras agrupadas antes de que llegue el esquema', () =
     { accessorKey: 'valor', header: 'Valor' },
   ];
 
-  const GRUPO_DATOS = [
-    { id: 'datos', titulo: 'Datos', columnas: ['nombre', 'valor'] },
-  ];
+  const GRUPO_DATOS = [{ id: 'datos', titulo: 'Datos', columnas: ['nombre', 'valor'] }];
 
   const renderTabla = (
     columns: ColumnDef<ValorNombre, unknown>[],
     extraCabeceros: { id: string; titulo: string; columnas: string[] }[]
-  ) => (
-    <DataTable
-      columns={columns}
-      data={[]}
-      pagination={false}
-      extraCabeceros={extraCabeceros}
-    />
-  );
+  ) => <DataTable columns={columns} data={[]} pagination={false} extraCabeceros={extraCabeceros} />;
 
   it('no advierte con columnas vacías al primer render y pinta el grupo al llegar las columnas', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);

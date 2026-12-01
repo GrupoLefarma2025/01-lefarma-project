@@ -2,15 +2,7 @@ import type { ReactNode } from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
 
 export type TipoColumnaConsulta =
-  | 'texto'
-  | 'numero'
-  | 'moneda'
-  | 'fecha'
-  | 'fechaHora'
-  | 'booleano'
-  | 'badge'
-  | 'codigo'
-  | 'json';
+  'texto' | 'numero' | 'moneda' | 'fecha' | 'fechaHora' | 'booleano' | 'badge' | 'codigo' | 'json';
 
 export type OperadorConsulta =
   | 'eq'
@@ -104,6 +96,7 @@ export interface DataTableSource<TFila = FilaConsulta> {
   fuente: string;
   columnas?: string[];
   columnasOcultas?: string[];
+  columnasNoOrdenables?: string[];
   columnasExtra?: ColumnDef<FilaConsulta, unknown>[];
   filtros?: FiltroConsulta[];
   buscar?: string;

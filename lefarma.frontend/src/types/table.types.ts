@@ -9,7 +9,7 @@ export type BooleanValue = 'all' | 'true' | 'false';
 export interface ColumnFilter {
   columnId: string;
   type: FilterType;
-  operator: TextOperator | NumberOperator | BooleanValue;
+  operator: TextOperator | NumberOperator | BooleanValue | 'gte' | 'lte';
   value: string | number | boolean | string[] | number[];
   displayLabel: string; 
 }

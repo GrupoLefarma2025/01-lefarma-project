@@ -122,6 +122,23 @@ describe('DataTable con fuente del servidor', () => {
     });
   });
 
+  it('deshabilita el ordenamiento de las columnas excluidas por el consumidor', async () => {
+    render(
+      <DataTable
+        source={{
+          fuente: 'configuracion.variables',
+          columnasNoOrdenables: ['nombre'],
+        }}
+      />
+    );
+
+    await waitFor(() => expect(screen.getByText('Variable')).toBeInTheDocument());
+    const encabezado = screen.getByText('Variable').closest('th');
+
+    expect(encabezado).not.toHaveClass('cursor-pointer');
+    expect(encabezado?.querySelector('svg')).toBeNull();
+  });
+
   it('agrega y quita columnas desde el selector', async () => {
     const user = userEvent.setup();
     const { container } = render(

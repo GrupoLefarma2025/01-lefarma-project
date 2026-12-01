@@ -306,7 +306,7 @@ export function useServerSource<TFila = FilaConsulta>(
   const columnas = useMemo(() => {
     if (!esquema) return [];
     // eslint-disable-next-line react-hooks/refs
-    return columnasDesdeEsquema<TFila>(columnasTabla, {
+    const generadas = columnasDesdeEsquema<TFila>(columnasTabla, {
       rowKey: esquema.rowKey,
       accionesEsquema: esquema.acciones,
       accionesPorFila,
@@ -314,7 +314,22 @@ export function useServerSource<TFila = FilaConsulta>(
       renderizar,
       ejecutarAccion,
     });
-  }, [esquema, columnasTabla, accionesPorFila, columnasExtra, renderizar, ejecutarAccion]);
+    const noOrdenables = new Set(source.columnasNoOrdenables ?? []);
+    if (noOrdenables.size === 0) return generadas;
+    return generadas.map((columna) =>
+      noOrdenables.has(String(columna.id))
+        ? ({ ...columna, enableSorting: false } as ColumnDef<TFila, unknown>)
+        : columna
+    );
+  }, [
+    esquema,
+    columnasTabla,
+    accionesPorFila,
+    columnasExtra,
+    renderizar,
+    ejecutarAccion,
+    source.columnasNoOrdenables,
+  ]);
 
   return {
     esquema,
