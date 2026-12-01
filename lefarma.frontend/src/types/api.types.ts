@@ -24,3 +24,12 @@ export interface PaginatedResponse<T = unknown> {
   pageSize: number;
   totalPages: number;
 }
+
+/** Página del backend de bandejas: `items`, conteo total y página 1-based. */
+export interface PagedResult<T = unknown> {
+  items: T[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
