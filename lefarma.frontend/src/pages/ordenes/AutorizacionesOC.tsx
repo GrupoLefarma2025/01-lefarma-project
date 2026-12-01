@@ -2055,7 +2055,9 @@ export default function AutorizacionesOC() {
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <Input
                 className="h-9 rounded-lg border-slate-200 bg-slate-50/60 pl-8 text-xs dark:border-slate-800 dark:bg-slate-900/40"
-                placeholder="Buscar por folio, proveedor, notas o partidas"
+                placeholder="Buscar por folio, proveedor o notas"
+                title="Busca por folio, razón social del proveedor, notas generales o nota de forma de pago."
+                aria-label="Buscar órdenes"
                 value={filtros.search}
                 onChange={(e) => actualizarFiltro('search', e.target.value)}
               />
