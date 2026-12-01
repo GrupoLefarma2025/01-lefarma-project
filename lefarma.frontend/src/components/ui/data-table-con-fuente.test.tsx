@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -51,6 +52,36 @@ const RESULTADO: ConsultaResultado = {
   accionesPorFila: {},
 };
 
+function TablaConFiltroDeTipo() {
+  const [tipo, setTipo] = useState('todos');
+
+  return (
+    <DataTable
+      source={{
+        fuente: 'configuracion.variables',
+        filtros:
+          tipo === 'todos'
+            ? []
+            : [{ campo: 'tipoDato', op: 'eq', valor: tipo }],
+      }}
+      toolbar={{
+        comboboxes: [
+          {
+            id: 'tipo',
+            label: 'Filtrar por tipo',
+            value: tipo,
+            onValueChange: setTipo,
+            options: [
+              { value: 'todos', label: 'Todos los tipos' },
+              { value: 'string', label: 'Texto' },
+            ],
+          },
+        ],
+      }}
+    />
+  );
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   obtenerEsquemaMock.mockResolvedValue(ESQUEMA);
@@ -66,6 +97,29 @@ describe('DataTable con fuente del servidor', () => {
     );
 
     await waitFor(() => expect(onTotalChange).toHaveBeenLastCalledWith(3));
+  });
+
+  it('envía el filtro del combobox al servidor y vuelve a la primera página', async () => {
+    const user = userEvent.setup();
+    consultarMock.mockResolvedValue({ ...RESULTADO, totalCount: 60, totalPages: 3 });
+
+    render(<TablaConFiltroDeTipo />);
+
+    const siguiente = screen.getByRole('button', { name: '›' });
+    await waitFor(() => expect(siguiente).toBeEnabled());
+    await user.click(siguiente);
+    await screen.findByText('Página 2 de 3');
+
+    await user.click(screen.getByRole('combobox', { name: 'Filtrar por tipo' }));
+    await user.click(await screen.findByRole('option', { name: 'Texto' }));
+
+    await waitFor(() => {
+      const ultimaConsulta = consultarMock.mock.calls.at(-1)?.[1];
+      expect(ultimaConsulta).toMatchObject({
+        pagina: 1,
+        filtros: [{ campo: 'tipoDato', op: 'eq', valor: 'string' }],
+      });
+    });
   });
 
   it('agrega y quita columnas desde el selector', async () => {

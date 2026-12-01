@@ -29,6 +29,7 @@ import {
   SearchIcon,
   Rows3Icon,
   CheckIcon,
+  XIcon,
 } from 'lucide-react';
 import {
   Table,
@@ -58,6 +59,10 @@ import { useConfigStore } from '@/store/configStore';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useServerSource } from '@/components/ui/data-table-source/useServerSource';
 import type { DataTableSource, FilaConsulta } from '@/components/ui/data-table-source/types';
+import {
+  DataTableComboBox,
+  type DataTableComboBoxProps,
+} from '@/components/ui/data-table-combobox';
 
 export type { ColumnDef } from '@tanstack/react-table';
 
@@ -131,6 +136,21 @@ const ORDEN_TONOS_CABECERO: TonoCabeceroDataTable[] = [
   'rosa',
 ];
 
+export interface DataTableToolbarSearch {
+  value: string;
+  onValueChange: (value: string) => void;
+  ariaLabel: string;
+  placeholder?: string;
+  className?: string;
+}
+
+export interface DataTableToolbar {
+  search?: DataTableToolbarSearch;
+  comboboxes?: DataTableComboBoxProps[];
+  showClear?: boolean;
+  onClear?: () => void;
+}
+
 export interface DataTableProps<TData> {
   columns: ColumnDef<TData, unknown>[];
   data: TData[];
@@ -139,6 +159,7 @@ export interface DataTableProps<TData> {
 
   title?: ReactNode;
   subtitle?: ReactNode;
+  toolbar?: DataTableToolbar;
   footer?: ReactNode;
   className?: string;
   height?: number; 
@@ -389,6 +410,7 @@ function DataTableBase<TData>({
   extraExtracabeceros,
   title,
   subtitle,
+  toolbar,
   footer,
   className,
   height,
@@ -975,27 +997,61 @@ function DataTableBase<TData>({
       )}
     >
       {}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
-        <div className="flex items-center gap-2">
-          {collapsible && (
-            <button
-              onClick={() => setCollapsed((p) => !p)}
-              className="rounded-md p-1 text-foreground transition-colors hover:bg-muted"
-            >
-              {collapsed ? (
-                <ChevronDownIcon className="h-4 w-4" />
-              ) : (
-                <ChevronUpIcon className="h-4 w-4" />
-              )}
-            </button>
-          )}
-          <div>
-            {title && <div className="text-base font-semibold text-foreground">{title}</div>}
-            {subtitle && <div className="text-xs text-muted-foreground">{subtitle}</div>}
+      <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3">
+        {(collapsible || title || subtitle) && (
+          <div className="flex items-center gap-2">
+            {collapsible && (
+              <button
+                onClick={() => setCollapsed((p) => !p)}
+                className="rounded-md p-1 text-foreground transition-colors hover:bg-muted"
+              >
+                {collapsed ? (
+                  <ChevronDownIcon className="h-4 w-4" />
+                ) : (
+                  <ChevronUpIcon className="h-4 w-4" />
+                )}
+              </button>
+            )}
+            <div>
+              {title && <div className="text-base font-semibold text-foreground">{title}</div>}
+              {subtitle && <div className="text-xs text-muted-foreground">{subtitle}</div>}
+            </div>
           </div>
-        </div>
+        )}
 
-        <div className="flex flex-wrap items-center gap-2">
+        {toolbar && !collapsed && (
+          <div className="flex min-w-[240px] flex-1 flex-wrap items-center gap-2">
+            {toolbar.search && (
+              <div className={cn('relative min-w-[240px] flex-1', toolbar.search.className)}>
+                <SearchIcon className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={toolbar.search.value}
+                  onChange={(event) => toolbar.search?.onValueChange(event.target.value)}
+                  placeholder={toolbar.search.placeholder}
+                  className="h-9 border-border bg-background pl-9"
+                  aria-label={toolbar.search.ariaLabel}
+                />
+              </div>
+            )}
+            {toolbar.comboboxes?.map((combobox) => (
+              <DataTableComboBox key={combobox.id} {...combobox} />
+            ))}
+            {toolbar.showClear && toolbar.onClear && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-9 gap-1.5 text-xs"
+                onClick={toolbar.onClear}
+              >
+                <XIcon className="h-3.5 w-3.5" />
+                Limpiar
+              </Button>
+            )}
+          </div>
+        )}
+
+        <div className="ml-auto flex flex-wrap items-center gap-2">
           {showDensityToggle && !collapsed && (
             <div className="relative" ref={densityMenuRef}>
               <Button

@@ -10,12 +10,10 @@ import {
   KeyRound,
   Plus,
   RefreshCw,
-  Search,
   Server,
   Settings2,
   SlidersHorizontal,
   SquareTerminal,
-  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { usePageTitle } from '@/hooks/usePageTitle';
@@ -23,7 +21,6 @@ import { usePermissionVersion } from '@/utils/permissions';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -211,7 +208,6 @@ export function ConfiguracionVariablesPage() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [tabActiva, setTabActiva] = useState('variables');
 
-  const [namespaces, setNamespaces] = useState<string[]>([]);
   const [totalVariables, setTotalVariables] = useState(0);
 
   const [modulos, setModulos] = useState<ModuloConfig[]>([]);
@@ -229,20 +225,6 @@ export function ConfiguracionVariablesPage() {
     const temporizador = setTimeout(() => setBuscarDebounced(buscar.trim()), 350);
     return () => clearTimeout(temporizador);
   }, [buscar]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-
-    listarNamespaces(controller.signal)
-      .then((datos) => {
-        if (!controller.signal.aborted) setNamespaces(datos);
-      })
-      .catch((err: unknown) => {
-        if (esCancelado(err)) return;
-      });
-
-    return () => controller.abort();
-  }, [refreshKey]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -267,6 +249,14 @@ export function ConfiguracionVariablesPage() {
     setRefreshKey((actual) => actual + 1);
   }, []);
 
+  const cargarOpcionesNamespace = useCallback(async (signal: AbortSignal) => {
+    const valores = await listarNamespaces(signal);
+    return [
+      { value: 'todos', label: 'Todos los namespaces' },
+      ...valores.map((valor) => ({ value: valor, label: valor })),
+    ];
+  }, []);
+
   const hayFiltros =
     buscar.trim() !== '' ||
     namespaceFiltro !== 'todos' ||
@@ -275,11 +265,6 @@ export function ConfiguracionVariablesPage() {
     destino !== 'todos' ||
     activo !== 'todos' ||
     actualizadoFiltro !== 'todos';
-
-  const namespacesVisibles =
-    namespaceFiltro !== 'todos' && !namespaces.includes(namespaceFiltro)
-      ? [...namespaces, namespaceFiltro]
-      : namespaces;
 
   const moduloGlobal = modulos.find((modulo) => modulo.clave === 'global') ?? null;
   const modulosPorId = new Map(modulos.map((modulo) => [modulo.idModulo, modulo]));
@@ -753,136 +738,101 @@ export function ConfiguracionVariablesPage() {
       </details>
 
       <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
-        {}
-        <div className="bg-muted/20 flex flex-wrap items-center gap-2 border-b border-border p-2.5">
-          <div className="relative min-w-[240px] flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={buscar}
-              onChange={(e) => setBuscar(e.target.value)}
-              placeholder="Buscar por namespace, nombre o clave…"
-              className="h-9 border-border bg-background pl-9"
-              aria-label="Buscar variables"
-            />
-          </div>
-
-          <Select value={namespaceFiltro} onValueChange={setNamespaceFiltro}>
-            <SelectTrigger
-              className="h-9 w-[170px] border-border bg-background"
-              aria-label="Filtrar por namespace"
-            >
-              <SelectValue placeholder="Namespace" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="todos">Todos los namespaces</SelectItem>
-              {namespacesVisibles.map((namespace) => (
-                <SelectItem key={namespace} value={namespace}>
-                  {namespace}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
-          <Select value={moduloFiltro} onValueChange={setModuloFiltro}>
-            <SelectTrigger
-              className="h-9 w-[170px] border-border bg-background"
-              aria-label="Filtrar por módulo"
-            >
-              <SelectValue placeholder="Módulo" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="todos">Todos los módulos</SelectItem>
-              {modulos.map((modulo) => (
-                <SelectItem key={modulo.idModulo} value={String(modulo.idModulo)}>
-                  {modulo.nombre}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
-          <Select value={tipo} onValueChange={setTipo}>
-            <SelectTrigger
-              className="h-9 w-[160px] border-border bg-background"
-              aria-label="Filtrar por tipo"
-            >
-              <SelectValue placeholder="Tipo" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="todos">Todos los tipos</SelectItem>
-              {TIPOS_DATO.map((opcion) => (
-                <SelectItem key={opcion.valor} value={opcion.valor}>
-                  {opcion.etiqueta}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
-          <Select value={destino} onValueChange={setDestino}>
-            <SelectTrigger
-              className="h-9 w-[160px] border-border bg-background"
-              aria-label="Filtrar por destino"
-            >
-              <SelectValue placeholder="Destino" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="todos">Todos los destinos</SelectItem>
-              {DESTINOS.map((opcion) => (
-                <SelectItem key={opcion.clave} value={opcion.clave}>
-                  {opcion.etiqueta}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
-          <Select value={activo} onValueChange={(valor) => setActivo(valor as FiltroActivo)}>
-            <SelectTrigger
-              className="h-9 w-[140px] border-border bg-background"
-              aria-label="Filtrar por estado"
-            >
-              <SelectValue placeholder="Estado" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="todos">Todas</SelectItem>
-              <SelectItem value="activas">Activas</SelectItem>
-              <SelectItem value="inactivas">Inactivas</SelectItem>
-            </SelectContent>
-          </Select>
-
-          <Select
-            value={actualizadoFiltro}
-            onValueChange={(valor) => setActualizadoFiltro(valor as FiltroActualizado)}
-          >
-            <SelectTrigger
-              className="h-9 w-[150px] border-border bg-background"
-              aria-label="Filtrar por fecha de actualización"
-            >
-              <SelectValue placeholder="Actualizado" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="todos">Cualquier fecha</SelectItem>
-              <SelectItem value="hoy">Actualizadas hoy</SelectItem>
-              <SelectItem value="7d">Últimos 7 días</SelectItem>
-              <SelectItem value="30d">Últimos 30 días</SelectItem>
-            </SelectContent>
-          </Select>
-
-          <div className="ml-auto flex items-center gap-1.5">
-            {hayFiltros && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="h-9 gap-1.5 text-xs"
-                onClick={limpiarFiltros}
-              >
-                <X className="h-3.5 w-3.5" />
-                Limpiar
-              </Button>
-            )}
-          </div>
-        </div>
-
         <DataTable
+          toolbar={{
+            search: {
+              value: buscar,
+              onValueChange: setBuscar,
+              placeholder: 'Buscar por namespace, nombre o clave…',
+              ariaLabel: 'Buscar variables',
+            },
+            comboboxes: [
+              {
+                id: 'namespace',
+                label: 'Filtrar por namespace',
+                value: namespaceFiltro,
+                onValueChange: setNamespaceFiltro,
+                loadOptions: cargarOpcionesNamespace,
+                refreshKey,
+                placeholder: 'Namespace',
+                className: 'w-[170px]',
+              },
+              {
+                id: 'modulo',
+                label: 'Filtrar por módulo',
+                value: moduloFiltro,
+                onValueChange: setModuloFiltro,
+                options: [
+                  { value: 'todos', label: 'Todos los módulos' },
+                  ...modulos.map((modulo) => ({
+                    value: String(modulo.idModulo),
+                    label: modulo.nombre,
+                  })),
+                ],
+                placeholder: 'Módulo',
+                className: 'w-[170px]',
+              },
+              {
+                id: 'tipo',
+                label: 'Filtrar por tipo',
+                value: tipo,
+                onValueChange: setTipo,
+                options: [
+                  { value: 'todos', label: 'Todos los tipos' },
+                  ...TIPOS_DATO.map((opcion) => ({
+                    value: opcion.valor,
+                    label: opcion.etiqueta,
+                  })),
+                ],
+                placeholder: 'Tipo',
+                className: 'w-[160px]',
+              },
+              {
+                id: 'destino',
+                label: 'Filtrar por destino',
+                value: destino,
+                onValueChange: setDestino,
+                options: [
+                  { value: 'todos', label: 'Todos los destinos' },
+                  ...DESTINOS.map((opcion) => ({
+                    value: opcion.clave,
+                    label: opcion.etiqueta,
+                  })),
+                ],
+                placeholder: 'Destino',
+                className: 'w-[160px]',
+              },
+              {
+                id: 'estado',
+                label: 'Filtrar por estado',
+                value: activo,
+                onValueChange: (valor) => setActivo(valor as FiltroActivo),
+                options: [
+                  { value: 'todos', label: 'Todas' },
+                  { value: 'activas', label: 'Activas' },
+                  { value: 'inactivas', label: 'Inactivas' },
+                ],
+                placeholder: 'Estado',
+                className: 'w-[140px]',
+              },
+              {
+                id: 'actualizado',
+                label: 'Filtrar por fecha de actualización',
+                value: actualizadoFiltro,
+                onValueChange: (valor) => setActualizadoFiltro(valor as FiltroActualizado),
+                options: [
+                  { value: 'todos', label: 'Cualquier fecha' },
+                  { value: 'hoy', label: 'Actualizadas hoy' },
+                  { value: '7d', label: 'Últimos 7 días' },
+                  { value: '30d', label: 'Últimos 30 días' },
+                ],
+                placeholder: 'Actualizado',
+                className: 'w-[150px]',
+              },
+            ],
+            showClear: hayFiltros,
+            onClear: limpiarFiltros,
+          }}
           source={{
             fuente: 'configuracion.variables',
             columnas: COLUMNAS_VISIBLES,
@@ -897,7 +847,6 @@ export function ConfiguracionVariablesPage() {
           }}
           extraExtracabeceros={CABECEROS_SUPERIORES}
           extraCabeceros={CABECEROS_MEDIOS}
-          title="Variables"
           showRowCount
           showRefreshButton
           showColumnToggle
