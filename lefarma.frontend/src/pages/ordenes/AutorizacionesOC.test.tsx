@@ -270,10 +270,10 @@ describe('AutorizacionesOC — bandeja paginada', () => {
 
     await usuario.click(screen.getAllByRole('button', { name: /Filtros/i })[0]);
     await usuario.click(await screen.findByLabelText('Año de creación'));
-    await usuario.click(await screen.findByRole('option', { name: '2025' }));
+    await usuario.click(await screen.findByRole('option', { name: '2026' }));
 
     await waitFor(() => {
-      expect(llamadasBandeja().some((u) => paramsDe(u).get('anioCreacion') === '2025')).toBe(true);
+      expect(llamadasBandeja().some((u) => paramsDe(u).get('anioCreacion') === '2026')).toBe(true);
     });
   });
 

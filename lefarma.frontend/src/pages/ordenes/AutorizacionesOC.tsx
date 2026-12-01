@@ -705,7 +705,8 @@ export default function AutorizacionesOC() {
 
   const aniosDisponibles = useMemo(() => {
     const actual = new Date().getFullYear();
-    return Array.from({ length: 6 }, (_, i) => actual - i);
+    const inicio = 2026;
+    return Array.from({ length: actual - inicio + 1 }, (_, i) => actual - i);
   }, []);
 
   const getEstadoInfo = (idEstado: number | null | undefined) => {
