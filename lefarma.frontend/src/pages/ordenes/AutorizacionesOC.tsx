@@ -68,6 +68,7 @@ import {
   Pencil,
   Trash2,
   History,
+  ShieldCheck,
 } from 'lucide-react';
 import type { Archivo, ArchivoListItem } from '@/types/archivo.types';
 import type { FormaPago, ProveedorCuentaBancaria, TipoGasto } from '@/types/catalogo.types';
@@ -1770,31 +1771,46 @@ export default function AutorizacionesOC() {
     }
   };
 
+  const alcanceAplicado = puedeVerTodas
+    ? 'todas'
+    : [
+        puedeVerPorEmpresa ? 'por empresa' : null,
+        puedeVerPorFlujo ? 'por flujo' : null,
+      ]
+        .filter(Boolean)
+        .join(' y ') || 'propias y pasos';
+
   const resumen = useMemo(() => {
     const r = resumenes[tab];
     const icono = 'h-3.5 w-3.5 text-slate-400';
 
-    if (tab === 'pendientes') {
-      return [
-        { label: 'pendientes', value: r.total, icon: <Clock className={icono} /> },
-        { label: 'monto pendiente', value: formatCurrency(r.montoTotal), icon: <CircleDollarSign className={icono} /> },
-        { label: 'pago vencido', value: r.vencidas, icon: <AlertTriangle className={icono} /> },
-        { label: 'pago en 7 días', value: r.porVencerSieteDias, icon: <CalendarClock className={icono} /> },
-      ];
-    }
+    const items = tab === 'pendientes'
+      ? [
+          { label: 'pendientes', value: r.total, icon: <Clock className={icono} /> },
+          { label: 'monto pendiente', value: formatCurrency(r.montoTotal), icon: <CircleDollarSign className={icono} /> },
+          { label: 'pago vencido', value: r.vencidas, icon: <AlertTriangle className={icono} /> },
+          { label: 'pago en 7 días', value: r.porVencerSieteDias, icon: <CalendarClock className={icono} /> },
+        ]
+      : [
+          { label: 'terminadas', value: r.total, icon: <History className={icono} /> },
+          { label: 'monto total', value: formatCurrency(r.montoTotal), icon: <CircleDollarSign className={icono} /> },
+          { label: 'cerradas', value: r.cerradas, icon: <CheckCircle2 className={icono} /> },
+          {
+            label: 'rechazadas o canceladas',
+            value: r.rechazadas + r.canceladas,
+            icon: <XCircle className={icono} />,
+          },
+          { label: 'pagadas', value: r.pagadas, icon: <Banknote className={icono} /> },
+        ];
 
-    return [
-      { label: 'terminadas', value: r.total, icon: <History className={icono} /> },
-      { label: 'monto total', value: formatCurrency(r.montoTotal), icon: <CircleDollarSign className={icono} /> },
-      { label: 'cerradas', value: r.cerradas, icon: <CheckCircle2 className={icono} /> },
-      {
-        label: 'rechazadas o canceladas',
-        value: r.rechazadas + r.canceladas,
-        icon: <XCircle className={icono} />,
-      },
-      { label: 'pagadas', value: r.pagadas, icon: <Banknote className={icono} /> },
-    ];
-  }, [resumenes, tab]);
+    items.push({
+      label: alcanceAplicado,
+      value: 'Alcance:',
+      icon: <ShieldCheck className={icono} />,
+    });
+
+    return items;
+  }, [resumenes, tab, alcanceAplicado]);
 
   const filtrosActivos = useMemo(() => {
     let n = 0;
