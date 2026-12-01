@@ -21,7 +21,11 @@ function desenvuelve<T>(respuesta: AxiosResponse<ApiResponse<T>>): T {
     return cuerpo.data;
   }
 
-  return cuerpo as unknown as T;
+  const error: ApiError = {
+    message: 'El servidor devolvió una respuesta inesperada.',
+    statusCode: respuesta.status,
+  };
+  throw error;
 }
 
 export async function obtenerEsquema(

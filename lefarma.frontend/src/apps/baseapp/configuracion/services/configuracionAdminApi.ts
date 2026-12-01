@@ -60,6 +60,24 @@ export async function listarVariables(
   return desenvuelve(respuesta) ?? [];
 }
 
+export async function listarNamespaces(signal?: AbortSignal): Promise<string[]> {
+  const respuesta = await apiClient.get<ApiResponse<string[]>>(`${BASE}/variables/namespaces`, {
+    signal,
+    timeout: TIMEOUT_MS,
+  });
+  const datos = desenvuelve(respuesta);
+
+  if (!Array.isArray(datos)) {
+    const error: ApiError = {
+      message: 'El servidor no devolvió la lista de namespaces.',
+      statusCode: respuesta.status,
+    };
+    throw error;
+  }
+
+  return datos;
+}
+
 export async function obtenerVariable(
   id: number,
   signal?: AbortSignal,
