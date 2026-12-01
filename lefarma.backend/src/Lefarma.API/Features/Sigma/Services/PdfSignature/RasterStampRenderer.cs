@@ -69,7 +69,7 @@ public sealed class RasterStampRenderer : IPdfStampRenderer
 
                     using (var canvas = new SKCanvas(lienzo))
                     {
-                        canvas.DrawBitmap(mapaBits, 0, 0, null);
+                        canvas.DrawBitmap(mapaBits, 0, 0, SKSamplingOptions.Default, null);
                         DibujarEstampas(
                             canvas,
                             imagenFirma,
@@ -166,6 +166,7 @@ public sealed class RasterStampRenderer : IPdfStampRenderer
                     (float)(destino.Y0 * escalaY),
                     (float)(destino.Ancho * escalaX),
                     (float)(destino.Alto * escalaY)),
+                SKSamplingOptions.Default,
                 pincelImagen);
 
             for (var linea = 0; linea < lineas.Count && linea < estampa.LineasBase.Count; linea++)

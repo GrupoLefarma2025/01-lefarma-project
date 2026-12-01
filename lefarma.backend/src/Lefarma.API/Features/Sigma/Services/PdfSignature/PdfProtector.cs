@@ -23,7 +23,7 @@ public static class PdfProtector
         seguridad.PermitFormsFill = false;
         seguridad.PermitAssembleDocument = false;
 
-        documento.SecurityHandler.SetEncryption(PdfStandardSecurityHandler.DefaultEncryption.V5);
+        documento.SecurityHandler.SetEncryption(PdfDefaultEncryption.V5);
 
         using var salida = new MemoryStream();
         documento.Save(salida, false);
