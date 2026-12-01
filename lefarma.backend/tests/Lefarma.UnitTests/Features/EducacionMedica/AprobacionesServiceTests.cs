@@ -1,0 +1,226 @@
+using ErrorOr;
+using FluentAssertions;
+using Lefarma.API.Domain.Entities.EducacionMedica;
+using Lefarma.API.Features.Config.Workflows;
+using Lefarma.API.Features.Config.Workflows.DTOs;
+using Lefarma.API.Features.EducacionMedica;
+using Moq;
+
+namespace Lefarma.UnitTests.Features.EducacionMedica;
+
+public class AprobacionesServiceTests
+{
+    private static (
+        AprobacionesService servicio,
+        WorkflowTestHarness workflow,
+        int idSelPendiente,
+        int idSelBorrador)
+        CrearEscenario()
+    {
+        var workflow = WorkflowTestHarness.Crear();
+        var contexto = workflow.Context;
+
+        var selPendiente = new SeleccionMensual
+        {
+            FechaSeleccion = new DateOnly(2026, 8, 15),
+            Estado = SeleccionMensual.EstadoEnRevision,
+            IdWorkflow = workflow.WfSeleccion.IdWorkflow,
+            IdPasoActual = workflow.PasosSeleccion["Gg"],
+            IdUsuarioCreacion = 99,
+            Activo = true,
+        };
+        var selBorrador = new SeleccionMensual
+        {
+            FechaSeleccion = new DateOnly(2026, 9, 15),
+            Estado = SeleccionMensual.EstadoCreada,
+            IdWorkflow = workflow.WfSeleccion.IdWorkflow,
+            IdPasoActual = workflow.PasosSeleccion["Inicio"],
+            IdUsuarioCreacion = 55,
+            Activo = true,
+        };
+        contexto.SeleccionesMensuales.AddRange(selPendiente, selBorrador);
+        contexto.SaveChanges();
+
+        var pasosConAccion = new HashSet<int>
+        {
+            workflow.PasosSeleccion["Gg"],
+        };
+
+        var queryMock = new Mock<IWorkflowQueryService>();
+        queryMock
+            .Setup(q => q.GetAccionesDisponiblesAsync(
+                It.IsAny<int>(),
+                It.IsAny<int>(),
+                It.IsAny<int>(),
+                It.IsAny<int>(),
+                It.IsAny<string>(),
+                It.IsAny<Lefarma.API.Domain.Interfaces.Config.IWorkflowEntity>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int _, int _, int idPasoActual, int _, string _, Lefarma.API.Domain.Interfaces.Config.IWorkflowEntity _, CancellationToken _) =>
+            {
+                if (!pasosConAccion.Contains(idPasoActual))
+                {
+                    return ErrorOrFactory.From<IEnumerable<AccionDisponibleResponse>>([]);
+                }
+
+                return ErrorOrFactory.From<IEnumerable<AccionDisponibleResponse>>(
+                [
+                    new AccionDisponibleResponse
+                    {
+                        IdAccion = 1000 + idPasoActual,
+                        IdTipoAccion = 1,
+                        TipoAccionCodigo = "AUTORIZAR",
+                        TipoAccionNombre = "Autorizar",
+                    },
+                ]);
+            });
+
+        var servicio = new AprobacionesService(contexto, workflow.Asokam, queryMock.Object);
+        return (servicio, workflow, selPendiente.IdSeleccionMensual, selBorrador.IdSeleccionMensual);
+    }
+
+    [Fact]
+    public async Task GetDocumentosAsync_FiltroPendientes_Debe_DevolverSoloFirmasConAccionesDelUsuario()
+    {
+        var (servicio, _, idSelPendiente, _) = CrearEscenario();
+
+        var documentos = await servicio.GetDocumentosAsync(idUsuario: 99, filtro: "pendientes");
+
+        documentos.Should().ContainSingle();
+        documentos.Should().OnlyContain(d => d.Acciones.Count == 1);
+        documentos.Should().Contain(d => d.Tipo == "seleccion" && d.IdEntidad == idSelPendiente);
+    }
+
+    [Fact]
+    public async Task GetDocumentosAsync_FiltroMios_Debe_FiltrarPorCreador()
+    {
+        var (servicio, _, idSelPendiente, idSelBorrador) = CrearEscenario();
+
+        var documentos = await servicio.GetDocumentosAsync(idUsuario: 99, filtro: "mios");
+
+        documentos.Should().ContainSingle();
+        documentos.Should().NotContain(d => d.Tipo == "seleccion" && d.IdEntidad == idSelBorrador);
+        documentos.Single().IdEntidad.Should().Be(idSelPendiente);
+    }
+
+    [Fact]
+    public async Task GetDocumentosAsync_FiltroTodos_Debe_DevolverTodosConAccionesCalculadas()
+    {
+        var (servicio, _, _, _) = CrearEscenario();
+
+        var documentos = await servicio.GetDocumentosAsync(idUsuario: 99, filtro: "todos");
+
+        documentos.Should().HaveCount(2);
+        documentos.Count(d => d.Acciones.Count > 0).Should().Be(1);
+        documentos.Count(d => d.Acciones.Count == 0).Should().Be(1);
+
+        documentos.Should().Contain(d =>
+            d.Tipo == "seleccion" && d.Estado == SeleccionMensual.EstadoCreada && d.PasoNombre == "Creada");
+    }
+
+    [Fact]
+    public async Task GetDocumentosAsync_FiltroInvalido_Debe_UsarPendientes()
+    {
+        var (servicio, _, _, _) = CrearEscenario();
+
+        var documentos = await servicio.GetDocumentosAsync(idUsuario: 99, filtro: "lo-que-sea");
+
+        documentos.Should().ContainSingle();
+        documentos.Should().OnlyContain(d => d.Acciones.Count > 0);
+    }
+
+    private static (
+        AprobacionesService servicio,
+        WorkflowTestHarness workflow,
+        int idMatrizPendiente)
+        CrearEscenarioConMatriz()
+    {
+        var workflow = WorkflowTestHarness.Crear();
+        var contexto = workflow.Context;
+
+        contexto.TiposGerencia.Add(new TipoGerencia { IdTipoGerencia = 1, Descripcion = "IMSS", Activo = true });
+        contexto.TiposGerencia.Add(new TipoGerencia { IdTipoGerencia = 2, Descripcion = "Descentralizado", Activo = true });
+        contexto.SaveChanges();
+
+        var matrizPendiente = new MatrizGeneral
+        {
+            IdTipoGerencia = 1,
+            Periodo = new DateOnly(2026, 10, 1),
+            IdWorkflow = workflow.WfMatriz.IdWorkflow,
+            IdPasoActual = workflow.PasosMatriz["Aem"],
+            IdUsuarioCreacion = 99,
+        };
+        var matrizEnInicio = new MatrizGeneral
+        {
+            IdTipoGerencia = 2,
+            Periodo = new DateOnly(2026, 10, 1),
+            IdWorkflow = workflow.WfMatrizDesc.IdWorkflow,
+            IdPasoActual = workflow.WfMatrizDesc.Pasos.First(p => p.EsInicio).IdPaso,
+            IdUsuarioCreacion = 55,
+        };
+        contexto.MatricesGenerales.AddRange(matrizPendiente, matrizEnInicio);
+        contexto.SaveChanges();
+
+        var pasosConAccion = new HashSet<int> { workflow.PasosMatriz["Aem"] };
+        var queryMock = new Mock<IWorkflowQueryService>();
+        queryMock
+            .Setup(q => q.GetAccionesDisponiblesAsync(
+                It.IsAny<int>(),
+                It.IsAny<int>(),
+                It.IsAny<int>(),
+                It.IsAny<int>(),
+                It.IsAny<string>(),
+                It.IsAny<Lefarma.API.Domain.Interfaces.Config.IWorkflowEntity>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int _, int _, int idPasoActual, int _, string _, Lefarma.API.Domain.Interfaces.Config.IWorkflowEntity _, CancellationToken _) =>
+            {
+                if (!pasosConAccion.Contains(idPasoActual))
+                {
+                    return ErrorOrFactory.From<IEnumerable<AccionDisponibleResponse>>([]);
+                }
+
+                return ErrorOrFactory.From<IEnumerable<AccionDisponibleResponse>>(
+                [
+                    new AccionDisponibleResponse
+                    {
+                        IdAccion = 1000 + idPasoActual,
+                        IdTipoAccion = 1,
+                        TipoAccionCodigo = "ENVIAR",
+                        TipoAccionNombre = "Enviar",
+                    },
+                ]);
+            });
+
+        var servicio = new AprobacionesService(contexto, workflow.Asokam, queryMock.Object);
+        return (servicio, workflow, matrizPendiente.IdMatrizGeneral);
+    }
+
+    [Fact]
+    public async Task GetDocumentosAsync_FiltroPendientes_Debe_IncluirMatrizEnPasoIntermedio()
+    {
+        var (servicio, _, idMatrizPendiente) = CrearEscenarioConMatriz();
+
+        var documentos = await servicio.GetDocumentosAsync(idUsuario: 60, filtro: "pendientes");
+
+        var matriz = documentos.Should().ContainSingle(d => d.Tipo == "matriz").Which;
+        matriz.IdMatrizGeneral.Should().Be(idMatrizPendiente);
+        matriz.IdEntidad.Should().Be(idMatrizPendiente);
+        matriz.Documento.Should().Be("Matriz de talleres 10/2026 – IMSS");
+        matriz.PasoNombre.Should().Be("Registro de costos - AEM");
+        matriz.Acciones.Should().HaveCount(1);
+    }
+
+    [Fact]
+    public async Task GetDocumentosAsync_FiltroTodos_Debe_IncluirMatricesConYPendientes()
+    {
+        var (servicio, _, idMatrizPendiente) = CrearEscenarioConMatriz();
+
+        var documentos = await servicio.GetDocumentosAsync(idUsuario: 60, filtro: "todos");
+
+        documentos.Where(d => d.Tipo == "matriz").Should().HaveCount(2);
+        documentos.Should().Contain(d =>
+            d.Tipo == "matriz" && d.IdMatrizGeneral == idMatrizPendiente && d.Acciones.Count == 1);
+        documentos.Should().Contain(d =>
+            d.Tipo == "matriz" && d.PasoNombre == "Creada" && d.Acciones.Count == 0);
+    }
+}

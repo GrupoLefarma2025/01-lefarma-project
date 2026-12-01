@@ -15,6 +15,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using static Microsoft.EntityFrameworkCore.DbLoggerCategory;
 
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Lefarma.UnitTests")]
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Lefarma.IntegrationTests")]
 
 namespace Lefarma.API.Features.Catalogos.Proveedores;

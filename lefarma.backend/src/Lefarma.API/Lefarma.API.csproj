@@ -69,6 +69,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Lefarma.UnitTests" />
     <Folder Include="Domain\Entities\EducacionMedica\" />
     <Folder Include="Domain\Interfaces\EducacionMedica\" />
     <Folder Include="Features\Asistencias\" />
