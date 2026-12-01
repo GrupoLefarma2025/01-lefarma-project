@@ -9,6 +9,7 @@ interface CatalogoToolbarProps {
   onRefresh?: () => void;
   refreshing?: boolean;
   refreshLabel?: string;
+  refreshVariant?: 'outline' | 'primary';
   className?: string;
 }
 
@@ -18,6 +19,7 @@ export function CatalogoToolbar({
   onRefresh,
   refreshing = false,
   refreshLabel = 'Actualizar',
+  refreshVariant = 'outline',
   className,
 }: CatalogoToolbarProps) {
   return (
@@ -32,9 +34,14 @@ export function CatalogoToolbar({
         {right}
         {onRefresh && (
           <Button
-            variant="outline"
+            variant={refreshVariant === 'primary' ? 'default' : 'outline'}
             size="icon"
-            className="h-9 w-9 rounded-lg bg-card"
+            className={cn(
+              'h-9 w-9 rounded-lg',
+              refreshVariant === 'primary'
+                ? 'transition hover:brightness-110 active:brightness-95'
+                : 'bg-card'
+            )}
             onClick={onRefresh}
             disabled={refreshing}
             aria-label={refreshLabel}
