@@ -188,7 +188,6 @@ public async Task<ErrorOr<IEnumerable<ProveedorResponse>>> GetAllAsync(Proveedor
                     PersonaContactoNombre = request.Detalle.PersonaContactoNombre,
                     ContactoTelefono = request.Detalle.ContactoTelefono,
                     ContactoEmail = request.Detalle.ContactoEmail,
-                    CaratulaPath = request.Detalle.CaratulaUrl,
                     FechaCreacion = DateTime.UtcNow
                 } : null
             };
@@ -291,8 +290,6 @@ public async Task<ErrorOr<IEnumerable<ProveedorResponse>>> GetAllAsync(Proveedor
                 proveedor.Detalle.ContactoTelefono = request.Detalle.ContactoTelefono;
                 proveedor.Detalle.ContactoEmail = request.Detalle.ContactoEmail;
                 proveedor.Detalle.Comentario = request.Detalle.Comentario;
-                if (request.Detalle.CaratulaUrl != null)
-                    proveedor.Detalle.CaratulaPath = request.Detalle.CaratulaUrl;
                 proveedor.Detalle.FechaModificacion = DateTime.UtcNow;
             }
 
@@ -603,92 +600,6 @@ public async Task<ErrorOr<IEnumerable<ProveedorResponse>>> GetAllAsync(Proveedor
         }
     }
 
-    public async Task<ErrorOr<bool>> UpdateCaratulaAsync(int id, string caratulaPath)
-    {
-        try
-        {
-            if (string.IsNullOrWhiteSpace(caratulaPath) || caratulaPath.Contains("..") || caratulaPath.Contains("\\"))
-            {
-                EnrichWideEvent(action: "UpdateCaratula", entityId: id, error: "Ruta de caratula invalida");
-                return CommonErrors.Validation("CaratulaPath", "La ruta de la caratula contiene caracteres invalidos");
-            }
-
-            var proveedor = await _proveedorRepository.GetByIdWithDetailsAsync(id);
-            if (proveedor == null)
-            {
-                EnrichWideEvent(action: "UpdateCaratula", entityId: id, notFound: true);
-                return CommonErrors.NotFound("proveedor", id.ToString());
-            }
-
-            if (proveedor.Detalle == null)
-            {
-                EnrichWideEvent(action: "UpdateCaratula", entityId: id, error: "El proveedor no tiene detalle");
-                return CommonErrors.Conflict("Proveedor", "El proveedor no tiene detalle");
-            }
-
-            proveedor.Detalle.CaratulaPath = caratulaPath;
-            proveedor.Detalle.FechaModificacion = DateTime.UtcNow;
-
-            await _proveedorRepository.UpdateAsync(proveedor);
-
-            EnrichWideEvent(action: "UpdateCaratula", entityId: id, nombre: proveedor.RazonSocial);
-            return true;
-        }
-        catch (Exception ex)
-        {
-            EnrichWideEvent(action: "UpdateCaratula", entityId: id, error: ex.GetDetailedMessage());
-            return CommonErrors.DatabaseError("actualizar la caratula del proveedor");
-        }
-    }
-
-    public async Task<ErrorOr<bool>> DeleteCaratulaAsync(int id)
-    {
-        try
-        {
-            var proveedor = await _proveedorRepository.GetByIdWithDetailsAsync(id);
-            if (proveedor == null)
-            {
-                EnrichWideEvent(action: "DeleteCaratula", entityId: id, notFound: true);
-                return CommonErrors.NotFound("proveedor", id.ToString());
-            }
-
-            if (proveedor.Detalle == null || string.IsNullOrEmpty(proveedor.Detalle.CaratulaPath))
-            {
-                EnrichWideEvent(action: "DeleteCaratula", entityId: id, error: "No existe caratula");
-                return CommonErrors.Conflict("Proveedor", "No existe caratula para eliminar");
-            }
-
-            var basePath = _configuration["ArchivosSettings:BasePath"]
-                ?? "wwwroot/media/archivos";
-            var fullPath = Path.GetFullPath(Path.Combine(basePath, proveedor.Detalle.CaratulaPath));
-
-            var resolvedBasePath = Path.GetFullPath(basePath);
-            if (!fullPath.StartsWith(resolvedBasePath))
-            {
-                EnrichWideEvent(action: "DeleteCaratula", entityId: id, error: "Ruta de caratula invalida");
-                return CommonErrors.Validation("CaratulaPath", "La ruta de la caratula esta fuera del directorio permitido");
-            }
-
-            if (File.Exists(fullPath))
-            {
-                File.Delete(fullPath);
-            }
-
-            proveedor.Detalle.CaratulaPath = null;
-            proveedor.Detalle.FechaModificacion = DateTime.UtcNow;
-
-            await _proveedorRepository.UpdateAsync(proveedor);
-
-            EnrichWideEvent(action: "DeleteCaratula", entityId: id, nombre: proveedor.RazonSocial);
-            return true;
-        }
-        catch (Exception ex)
-        {
-            EnrichWideEvent(action: "DeleteCaratula", entityId: id, error: ex.GetDetailedMessage());
-            return CommonErrors.DatabaseError("eliminar la caratula del proveedor");
-        }
-    }
-
     public async Task<ErrorOr<bool>> SubirCaratulaCuentaAsync(int proveedorId, int cuentaId, string caratulaPath)
     {
         try
@@ -836,7 +747,6 @@ public async Task<ErrorOr<IEnumerable<ProveedorResponse>>> GetAllAsync(Proveedor
                 ContactoTelefono = proveedor.Detalle.ContactoTelefono,
                 ContactoEmail = proveedor.Detalle.ContactoEmail,
                 Comentario = proveedor.Detalle.Comentario,
-                CaratulaPath = proveedor.Detalle.CaratulaPath,
                 ConstanciaFiscalPath = proveedor.Detalle.ConstanciaFiscalPath,
                 FechaCreacion = proveedor.Detalle.FechaCreacion
             };
@@ -1207,7 +1117,6 @@ public async Task<ErrorOr<IEnumerable<ProveedorResponse>>> GetAllAsync(Proveedor
                     ContactoTelefono = staging.Detalle.ContactoTelefono,
                     ContactoEmail = staging.Detalle.ContactoEmail,
                     Comentario = staging.Detalle.Comentario,
-                    CaratulaPath = staging.Detalle.CaratulaPath,
                     ConstanciaFiscalPath = staging.Detalle.ConstanciaFiscalPath
                 } : null,
                 CuentasFormaPago = staging.CuentasFormaPago.Select(c => new StagingProveedorFormaPagoCuentaResponse

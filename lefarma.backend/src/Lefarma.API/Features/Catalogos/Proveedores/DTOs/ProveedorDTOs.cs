@@ -28,7 +28,6 @@ public class ProveedorDetalleResponse
     public string? ContactoTelefono { get; set; }
     public string? ContactoEmail { get; set; }
     public string? Comentario { get; set; }
-    public string? CaratulaUrl { get; set; }
     public string? ConstanciaFiscalUrl { get; set; }
 }
 
@@ -50,7 +49,6 @@ public class CreateProveedorDetalleRequest
     public string? ContactoTelefono { get; set; }
     public string? ContactoEmail { get; set; }
     public string? Comentario { get; set; }
-    public string? CaratulaUrl { get; set; }
 }
 
 public class CreateProveedorFormaPagoCuentaRequest
@@ -87,7 +85,6 @@ public class UpdateProveedorDetalleRequest
     public string? ContactoTelefono { get; set; }
     public string? ContactoEmail { get; set; }
     public string? Comentario { get; set; }
-    public string? CaratulaUrl { get; set; }
 }
 
 public class ProveedorFormaPagoCuentaResponse
@@ -168,7 +165,6 @@ public class StagingProveedorDetalleResponse
     public string? ContactoTelefono { get; set; }
     public string? ContactoEmail { get; set; }
     public string? Comentario { get; set; }
-    public string? CaratulaPath { get; set; }
     public string? ConstanciaFiscalPath { get; set; }
 }
 

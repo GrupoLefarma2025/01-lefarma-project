@@ -74,20 +74,12 @@ const proveedorSchema = z.object({
   comentario: z.string().optional(),
 });
 
-interface ProveedorMetadata {
-  id_persona_subio?: number;
-  caratulaUrl?: string;
-  [key: string]: unknown;
-}
-
 interface ProveedorDetalle {
   personaContactoNombre?: string;
   contactoTelefono?: string;
   contactoEmail?: string;
   comentario?: string;
-  caratulaUrl?: string;
   constanciaFiscalUrl?: string;
-  metadata?: ProveedorMetadata;
 }
 
 interface Proveedor {
