@@ -4,6 +4,7 @@ using Lefarma.API.Domain.Entities.Operaciones;
 using Lefarma.API.Domain.Entities.Config;
 using Lefarma.API.Domain.Interfaces.Operaciones;
 using Lefarma.API.Domain.Interfaces.Config;
+using Lefarma.API.Features.OrdenesCompra.Bandeja;
 using Lefarma.API.Features.OrdenesCompra.Captura.DTOs;
 using Lefarma.API.Features.OrdenesCompra.Visibilidad;
 using Lefarma.API.Features.Profile;
@@ -12,6 +13,7 @@ using Lefarma.API.Shared.Constants;
 using Lefarma.API.Shared.Errors;
 using Lefarma.API.Shared.Extensions;
 using Lefarma.API.Shared.Logging;
+using Lefarma.API.Shared.Models;
 using Lefarma.API.Shared.Services;
 using Lefarma.API.Services.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -101,6 +103,26 @@ namespace Lefarma.API.Features.OrdenesCompra.Captura
 
                 var items = await q.ToListAsync();
 
+                var response = await ConstruirRespuestasAsync(items, ct);
+                EnrichWideEvent("GetAll", count: response.Count);
+                return response;
+            }
+            catch (Exception ex)
+            {
+                EnrichWideEvent("GetAll", exception: ex);
+                return CommonErrors.DatabaseError("obtener las órdenes de compra");
+            }
+        }
+
+        /// <summary>
+        /// Arma las respuestas de una lista de órdenes ya cargada: usuarios, autorizadores, unidades, formas de pago,
+        /// traslados y workflows. La usan la lista completa y la bandeja paginada, para que las dos devuelvan el mismo
+        /// <see cref="OrdenCompraResponse"/> sin duplicar reglas.
+        /// </summary>
+        private async Task<List<OrdenCompraResponse>> ConstruirRespuestasAsync(List<OrdenCompra> items, CancellationToken ct = default)
+        {
+            try
+            {
                 var userIds = items.Select(o => o.IdUsuarioCreador).Distinct().ToList();
                 var usuariosInfo = await _asokamContext.Usuarios.AsNoTracking()
                     .Where(u => userIds.Contains(u.IdUsuario))
@@ -178,13 +200,219 @@ namespace Lefarma.API.Features.OrdenesCompra.Captura
                     }
                 }
 
-                EnrichWideEvent("GetAll", count: response.Count);
                 return response;
             }
             catch (Exception ex)
             {
-                EnrichWideEvent("GetAll", exception: ex);
-                return CommonErrors.DatabaseError("obtener las órdenes de compra");
+                EnrichWideEvent("ConstruirRespuestas", exception: ex);
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Bandeja paginada de Autorizaciones OC: busca, filtra, respeta la visibilidad, cuenta y solo entonces pagina.
+        /// Sin filtros de estado deja fuera Pagada y Rechazada por código (no por id fijo) salvo incluirFinalizadas.
+        /// </summary>
+        public async Task<ErrorOr<PagedResult<OrdenCompraResponse>>> GetBandejaAsync(
+            OrdenCompraBandejaQuery query,
+            int idUsuario,
+            AlcanceOrdenCompra alcance,
+            CancellationToken ct = default)
+        {
+            try
+            {
+                var q = _repo.GetQueryable()
+                    .AsNoTracking()
+                    .Include(o => o.Proveedor).Include(o => o.CentroCosto)
+                    .Include(o => o.CuentaContable).Include(o => o.Empresa).Include(o => o.Sucursal).Include(o => o.Area)
+                    .Include(o => o.TipoGasto).Include(o => o.Estado).Include(o => o.Moneda)
+                    .AsQueryable();
+
+                if (query.IdEmpresa.HasValue) q = q.Where(o => o.IdEmpresa == query.IdEmpresa.Value);
+                if (query.IdSucursal.HasValue) q = q.Where(o => o.IdSucursal == query.IdSucursal.Value);
+                if (query.IdWorkflow.HasValue) q = q.Where(o => o.IdWorkflow == query.IdWorkflow.Value);
+                if (query.IdUsuarioCreador.HasValue) q = q.Where(o => o.IdUsuarioCreador == query.IdUsuarioCreador.Value);
+
+                if (query.IdEstado.HasValue)
+                {
+                    var estado = query.IdEstado.Value;
+                    q = q.Where(o => o.IdEstado == estado);
+                }
+                else
+                {
+                    var incluidos = query.IdsEstados.ToArray();
+                    var excluidos = query.IdsExcluirEstados.ToArray();
+                    if (incluidos.Length > 0) q = q.Where(o => incluidos.Contains(o.IdEstado));
+                    if (excluidos.Length > 0) q = q.Where(o => !excluidos.Contains(o.IdEstado));
+
+                    // El default de la bandeja son las que esperan a alguien: Pagada y Rechazada ya no.
+                    if (incluidos.Length == 0 && excluidos.Length == 0 && !query.IncluirFinalizadas)
+                    {
+                        var finalizadas = await _context.WorkflowEstados.AsNoTracking()
+                            .Where(e => e.Codigo == WorkflowEstadoCodigo.PAGADA || e.Codigo == WorkflowEstadoCodigo.RECHAZADA)
+                            .Select(e => e.IdEstado)
+                            .ToListAsync(ct);
+                        q = q.Where(o => !finalizadas.Contains(o.IdEstado));
+                    }
+                }
+
+                if (!string.IsNullOrWhiteSpace(query.Search))
+                {
+                    var termino = query.Search.Trim();
+                    q = q.Where(o =>
+                        o.Folio.Contains(termino)
+                        || (o.Proveedor != null
+                            && (o.Proveedor.RazonSocial.Contains(termino)
+                                || (o.Proveedor.Detalle != null
+                                    && o.Proveedor.Detalle.PersonaContactoNombre != null
+                                    && o.Proveedor.Detalle.PersonaContactoNombre.Contains(termino))))
+                        || (o.NotaFormaPago != null && o.NotaFormaPago.Contains(termino))
+                        || (o.NotasGenerales != null && o.NotasGenerales.Contains(termino))
+                        || o.Partidas.Any(p => p.Descripcion != null && p.Descripcion.Contains(termino)));
+                }
+
+                q = _visibilidad.Aplicar(q, alcance);
+
+                // El total es el de la búsqueda y los filtros, antes de recortar la página.
+                var total = await q.CountAsync(ct);
+
+                // Se pagina solo con ids y la página se carga después por llave: incluir navegaciones en el corte
+                // duplica filas (una por partida) y puede traer menos órdenes de las pedidas.
+                var idsPagina = await OrdenarBandeja(q, query.SortBy, query.SortDir)
+                    .Skip((query.Page - 1) * query.PageSize)
+                    .Take(query.PageSize)
+                    .Select(o => o.IdOrden)
+                    .ToListAsync(ct);
+
+                var items = new List<OrdenCompra>();
+                if (idsPagina.Count > 0)
+                {
+                    var cargadas = await _repo.GetQueryable()
+                        .AsNoTracking()
+                        .Include(o => o.Proveedor).Include(o => o.CentroCosto)
+                        .Include(o => o.CuentaContable).Include(o => o.Empresa).Include(o => o.Sucursal).Include(o => o.Area)
+                        .Include(o => o.TipoGasto).Include(o => o.Estado).Include(o => o.Moneda)
+                        .Where(o => idsPagina.Contains(o.IdOrden))
+                        .ToListAsync(ct);
+
+                    var porId = cargadas.ToDictionary(o => o.IdOrden);
+                    items = idsPagina.Where(porId.ContainsKey).Select(id => porId[id]).ToList();
+
+                    // Las partidas van en su propia consulta, solo de la página.
+                    var partidas = await _context.OrdenesCompraPartidas.AsNoTracking()
+                        .Where(p => idsPagina.Contains(p.IdOrden))
+                        .ToListAsync(ct);
+                    var porOrden = partidas.GroupBy(p => p.IdOrden).ToDictionary(g => g.Key, g => g.OrderBy(p => p.NumeroPartida).ToList());
+                    foreach (var orden in items)
+                        orden.Partidas = porOrden.TryGetValue(orden.IdOrden, out var suyas) ? suyas : new List<OrdenCompraPartida>();
+                }
+
+                var response = await ConstruirRespuestasAsync(items, ct);
+
+                EnrichWideEvent("GetBandeja", count: response.Count);
+                return new PagedResult<OrdenCompraResponse>
+                {
+                    Items = response,
+                    TotalCount = total,
+                    Page = query.Page,
+                    PageSize = query.PageSize,
+                };
+            }
+            catch (Exception ex)
+            {
+                EnrichWideEvent("GetBandeja", exception: ex);
+                return CommonErrors.DatabaseError("obtener la bandeja de órdenes de compra");
+            }
+        }
+
+        private static IQueryable<OrdenCompra> OrdenarBandeja(IQueryable<OrdenCompra> q, string? sortBy, string? sortDir)
+        {
+            var descendente = !string.Equals(sortDir, "asc", StringComparison.OrdinalIgnoreCase);
+            IOrderedQueryable<OrdenCompra> ordenada = sortBy?.Trim().ToLowerInvariant() switch
+            {
+                "folio" => descendente ? q.OrderByDescending(o => o.Folio) : q.OrderBy(o => o.Folio),
+                "empresa" => descendente ? q.OrderByDescending(o => o.Empresa!.Nombre) : q.OrderBy(o => o.Empresa!.Nombre),
+                "total" => descendente ? q.OrderByDescending(o => o.Total) : q.OrderBy(o => o.Total),
+                "fechalimitepago" => descendente ? q.OrderByDescending(o => o.FechaLimitePago) : q.OrderBy(o => o.FechaLimitePago),
+                "fechasolicitud" => descendente ? q.OrderByDescending(o => o.FechaSolicitud) : q.OrderBy(o => o.FechaSolicitud),
+                "idestado" => descendente ? q.OrderByDescending(o => o.IdEstado) : q.OrderBy(o => o.IdEstado),
+                _ => descendente ? q.OrderByDescending(o => o.FechaCreacion) : q.OrderBy(o => o.FechaCreacion),
+            };
+
+            // Desempate estable: sin él, dos órdenes con la misma fecha pueden saltar de una página a otra.
+            return ordenada.ThenByDescending(o => o.IdOrden);
+        }
+
+        /// <summary>
+        /// Catálogos de los selectores de la bandeja. Se calculan sobre lo que la persona alcanza a ver, sin aplicar
+        /// los filtros que tenga puestos, para que las opciones no desaparezcan al filtrar.
+        /// </summary>
+        public async Task<ErrorOr<OrdenCompraBandejaFiltrosResponse>> GetBandejaFiltrosAsync(
+            int idUsuario,
+            AlcanceOrdenCompra alcance,
+            CancellationToken ct = default)
+        {
+            try
+            {
+                var visibles = _visibilidad.Aplicar(_repo.GetQueryable().AsNoTracking(), alcance);
+
+                var creadoresIds = await visibles.Select(o => o.IdUsuarioCreador).Distinct().ToListAsync(ct);
+                var empresasIds = await visibles.Select(o => o.IdEmpresa).Distinct().ToListAsync(ct);
+                var flujosIds = await visibles.Select(o => o.IdWorkflow).Distinct().ToListAsync(ct);
+                var estadosIds = await visibles.Select(o => o.IdEstado).Distinct().ToListAsync(ct);
+
+                var usuarios = await _asokamContext.Usuarios.AsNoTracking()
+                    .Where(u => creadoresIds.Contains(u.IdUsuario))
+                    .Select(u => new { u.IdUsuario, u.NombreCompleto, u.SamAccountName })
+                    .ToListAsync(ct);
+
+                var empresas = await _context.Empresas.AsNoTracking()
+                    .Where(e => empresasIds.Contains(e.IdEmpresa))
+                    .Select(e => new { e.IdEmpresa, e.Nombre, e.NombreNormalizado })
+                    .ToListAsync(ct);
+
+                var flujos = await _context.Workflows.AsNoTracking()
+                    .Where(w => flujosIds.Contains(w.IdWorkflow))
+                    .Select(w => new { w.IdWorkflow, w.Nombre })
+                    .ToListAsync(ct);
+
+                var estados = await _context.WorkflowEstados.AsNoTracking()
+                    .Where(e => estadosIds.Contains(e.IdEstado))
+                    .Select(e => new { e.IdEstado, e.Nombre })
+                    .ToListAsync(ct);
+
+                return new OrdenCompraBandejaFiltrosResponse
+                {
+                    Creadores = usuarios
+                        .Select(u => new OrdenCompraBandejaFiltroOpcion
+                        {
+                            Id = u.IdUsuario,
+                            Nombre = u.NombreCompleto ?? u.SamAccountName ?? $"Usuario {u.IdUsuario}",
+                        })
+                        .OrderBy(o => o.Nombre, StringComparer.CurrentCultureIgnoreCase)
+                        .ToList(),
+                    Empresas = empresas
+                        .Select(e => new OrdenCompraBandejaFiltroOpcion
+                        {
+                            Id = e.IdEmpresa,
+                            Nombre = e.NombreNormalizado ?? e.Nombre ?? $"Empresa {e.IdEmpresa}",
+                        })
+                        .OrderBy(o => o.Nombre, StringComparer.CurrentCultureIgnoreCase)
+                        .ToList(),
+                    Flujos = flujos
+                        .Select(w => new OrdenCompraBandejaFiltroOpcion { Id = w.IdWorkflow, Nombre = w.Nombre ?? $"Flujo {w.IdWorkflow}" })
+                        .OrderBy(o => o.Nombre, StringComparer.CurrentCultureIgnoreCase)
+                        .ToList(),
+                    Estados = estados
+                        .Select(e => new OrdenCompraBandejaFiltroOpcion { Id = e.IdEstado, Nombre = e.Nombre ?? $"Estado {e.IdEstado}" })
+                        .OrderBy(o => o.Nombre, StringComparer.CurrentCultureIgnoreCase)
+                        .ToList(),
+                };
+            }
+            catch (Exception ex)
+            {
+                EnrichWideEvent("GetBandejaFiltros", exception: ex);
+                return CommonErrors.DatabaseError("obtener los filtros de la bandeja de órdenes de compra");
             }
         }
 

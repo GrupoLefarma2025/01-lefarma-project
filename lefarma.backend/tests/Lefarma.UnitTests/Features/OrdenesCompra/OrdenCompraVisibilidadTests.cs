@@ -140,12 +140,13 @@ public class OrdenCompraVisibilidadTests
         arnes.SembrarOrden(4002, creador: 98, empresa: 3, workflow: 19, paso: 5, estado: 5);  
         arnes.SembrarOrden(4003, creador: 98, empresa: 3, workflow: 19, paso: 5, estado: 1);  
         arnes.SembrarOrden(4004, creador: 98, empresa: 3, workflow: 19, paso: 6, estado: 5);  
-        arnes.SembrarOrden(4005, creador: 98, empresa: 3, workflow: 19, paso: 5, estado: 7);  
+        arnes.SembrarOrden(4005, creador: 98, empresa: 3, workflow: 19, paso: 5, estado: 8);  
+        arnes.SembrarOrden(4006, creador: 98, empresa: 3, workflow: 19, paso: 5, estado: 7);  
 
         var alcance = await arnes.Servicio.ResolverAsync(30);
 
         alcance.PasosParticipante.Should().BeEquivalentTo(new[] { 5 });
-        arnes.Visibles(alcance).Should().BeEquivalentTo(new[] { 4001, 4002 });
+        arnes.Visibles(alcance).Should().BeEquivalentTo(new[] { 4001, 4002, 4006 });
     }
 
     [Fact]

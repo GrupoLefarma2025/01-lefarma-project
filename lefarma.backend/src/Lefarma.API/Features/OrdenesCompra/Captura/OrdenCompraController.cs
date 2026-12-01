@@ -1,4 +1,5 @@
-    using Lefarma.API.Features.OrdenesCompra.Captura.DTOs;
+    using Lefarma.API.Features.OrdenesCompra.Bandeja;
+using Lefarma.API.Features.OrdenesCompra.Captura.DTOs;
 using Lefarma.API.Features.OrdenesCompra.Visibilidad;
 using Lefarma.API.Shared.Authorization;
 using Lefarma.API.Shared.Constants;
@@ -54,6 +55,52 @@ namespace Lefarma.API.Features.OrdenesCompra.Captura
             var result = await _service.GetAllAsync(query, idUsuario, alcance, HttpContext.RequestAborted);
             return result.ToActionResult(this, data => Ok(new ApiResponse<IEnumerable<OrdenCompraResponse>>
             { Success = true, Message = "Órdenes obtenidas exitosamente.", Data = data }));
+        }
+
+        [HttpGet("bandeja")]
+        [SwaggerOperation(
+            Summary = "Bandeja paginada de Autorizaciones OC",
+            Description = "Devuelve una página de órdenes con búsqueda, filtros y la misma visibilidad que /ordenes. Sin filtros de estado omite Pagada y Rechazada.")]
+        [SwaggerResponse(200, "Bandeja obtenida", typeof(ApiResponse<PagedResult<OrdenCompraResponse>>))]
+        [SwaggerResponse(400, "Combinación de filtros no válida")]
+        public async Task<IActionResult> GetBandeja([FromQuery] OrdenCompraBandejaQuery query)
+        {
+            if (query.Validar() is { } rechazo)
+            {
+                return BadRequest(new ApiResponse<object>
+                {
+                    Success = false,
+                    Message = rechazo
+                });
+            }
+
+            var idUsuario = GetUserId();
+            var alcance = await _visibilidad.ResolverAsync(idUsuario, HttpContext.RequestAborted);
+            var result = await _service.GetBandejaAsync(query, idUsuario, alcance, HttpContext.RequestAborted);
+            return result.ToActionResult(this, data => Ok(new ApiResponse<PagedResult<OrdenCompraResponse>>
+            {
+                Success = true,
+                Message = "Bandeja obtenida exitosamente.",
+                Data = data
+            }));
+        }
+
+        [HttpGet("bandeja/filtros")]
+        [SwaggerOperation(
+            Summary = "Catálogos de filtros de la bandeja",
+            Description = "Creadores, empresas, flujos y estados de las órdenes visibles para la persona, sin aplicar sus filtros actuales.")]
+        [SwaggerResponse(200, "Filtros obtenidos", typeof(ApiResponse<OrdenCompraBandejaFiltrosResponse>))]
+        public async Task<IActionResult> GetBandejaFiltros()
+        {
+            var idUsuario = GetUserId();
+            var alcance = await _visibilidad.ResolverAsync(idUsuario, HttpContext.RequestAborted);
+            var result = await _service.GetBandejaFiltrosAsync(idUsuario, alcance, HttpContext.RequestAborted);
+            return result.ToActionResult(this, data => Ok(new ApiResponse<OrdenCompraBandejaFiltrosResponse>
+            {
+                Success = true,
+                Message = "Filtros obtenidos exitosamente.",
+                Data = data
+            }));
         }
 
         [HttpGet("{id}")]

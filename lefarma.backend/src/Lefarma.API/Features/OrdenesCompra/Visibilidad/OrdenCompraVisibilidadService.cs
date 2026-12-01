@@ -15,7 +15,7 @@ public class OrdenCompraVisibilidadService : IOrdenCompraVisibilidadService
     private const string ScopeUsuario = "USUARIO";
 
     private const int EstadoCreada = 1;
-    private const int EstadoRechazada = 7;
+    private const int EstadoRechazada = 8;
     private const int EstadoCancelada = 9;
 
     private readonly ApplicationDbContext _context;
