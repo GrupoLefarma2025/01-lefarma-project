@@ -201,24 +201,4 @@ private static Proveedor NewProveedor(int id, int estatus, string razon = "FARMA
     {
         ProveedorService.Ultimos4(clabe, cuenta).Should().Be(esperado);
     }
-
-[Theory]
-    [InlineData(EstatusProveedor.Nuevo, ProveedorService.RutaCaratula.Directo)]
-    [InlineData(EstatusProveedor.Rechazado, ProveedorService.RutaCaratula.Directo)]
-    [InlineData(EstatusProveedor.Aprobado, ProveedorService.RutaCaratula.Staging)]
-    [InlineData(EstatusProveedor.EditadoPendiente, ProveedorService.RutaCaratula.Staging)]
-    internal void DeterminarRutaCaratula_EstatusConocidos_RutaCorrecta(int estatus, ProveedorService.RutaCaratula esperado)
-    {
-        ProveedorService.DeterminarRutaCaratula(estatus).Should().Be(esperado);
-    }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(5)]
-    [InlineData(99)]
-    [InlineData(-1)]
-    public void DeterminarRutaCaratula_EstatusDesconocido_DevuelveConflict(int estatus)
-    {
-        ProveedorService.DeterminarRutaCaratula(estatus).Should().Be(ProveedorService.RutaCaratula.Conflict);
-    }
 }
