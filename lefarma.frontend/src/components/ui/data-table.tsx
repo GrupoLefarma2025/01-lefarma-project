@@ -7,6 +7,7 @@ import {
   type RowSelectionState,
   type Updater,
   type FilterFn,
+  type Header,
   flexRender,
   filterFns,
   getCoreRowModel,
@@ -58,9 +59,18 @@ import { Skeleton } from '@/components/ui/skeleton';
 
 export type { ColumnDef } from '@tanstack/react-table';
 
+export interface GrupoCabeceroDataTable {
+  id?: string;
+  titulo: ReactNode;
+  columnas: string[];
+  className?: string;
+}
+
 export interface DataTableProps<TData> {
   columns: ColumnDef<TData, unknown>[];
   data: TData[];
+  extraCabeceros?: GrupoCabeceroDataTable[];
+  extraExtracabeceros?: GrupoCabeceroDataTable[];
 
   title?: ReactNode;
   subtitle?: ReactNode;
@@ -113,6 +123,41 @@ export interface DataTableProps<TData> {
   density?: 'compact' | 'standard' | 'comfortable';
   pageSizeOverride?: number; 
 }
+
+interface GrupoCabeceroResuelto {
+  clave: string;
+  etiqueta: string;
+  titulo: ReactNode;
+  inicio: number;
+  fin: number;
+  className?: string;
+  fila: number;
+  rowSpan: number;
+}
+
+interface CeldaGrupoCabecero {
+  tipo: 'grupo';
+  clave: string;
+  inicio: number;
+  fila: number;
+  rowSpan: number;
+  colSpan: number;
+  titulo: ReactNode;
+  className?: string;
+}
+
+interface CeldaColumnaCabecero<TData> {
+  tipo: 'columna';
+  clave: string;
+  inicio: number;
+  fila: number;
+  rowSpan: number;
+  header: Header<TData, unknown>;
+}
+
+type CeldaCabeceroAgrupada<TData> =
+  | CeldaGrupoCabecero
+  | CeldaColumnaCabecero<TData>;
 
 const SKELETON_BAR_WIDTHS = [72, 48, 86, 58, 66, 42, 90, 54];
 
@@ -271,6 +316,8 @@ function crearFiltroDeColumna<TData>(
 export function DataTable<TData>({
   columns,
   data,
+  extraCabeceros,
+  extraExtracabeceros,
   title,
   subtitle,
   footer,
@@ -578,6 +625,224 @@ export function DataTable<TData>({
     ...(manualFiltering ? { manualFiltering: true as const } : {}),
   });
 
+  const analisisCabeceros = (() => {
+    const advertencias: string[] = [];
+    const gruposMedios = extraCabeceros ?? [];
+    const gruposSuperiores = extraExtracabeceros ?? [];
+
+    if (gruposMedios.length === 0) {
+      if (gruposSuperiores.length > 0) {
+        advertencias.push(
+          '[DataTable] extraExtracabeceros se ignoró porque no se proporcionó extraCabeceros.'
+        );
+      }
+      return {
+        filas: [] as CeldaCabeceroAgrupada<TData>[][],
+        advertencias,
+        activo: false,
+      };
+    }
+
+    const columnasVisibles = table.getVisibleLeafColumns();
+    const idsConocidos = new Set(table.getAllLeafColumns().map((columna) => columna.id));
+    const posiciones = new Map(
+      columnasVisibles.map((columna, posicion) => [columna.id, posicion])
+    );
+    const gruposDeEncabezado = table.getHeaderGroups();
+    const encabezados = new Map(
+      (gruposDeEncabezado[gruposDeEncabezado.length - 1]?.headers ?? [])
+        .filter((header) => !header.isPlaceholder)
+        .map((header) => [header.column.id, header])
+    );
+
+    const resolverNivel = (
+      grupos: GrupoCabeceroDataTable[],
+      nivel: number
+    ): GrupoCabeceroResuelto[] => {
+      const ocupadas = new Set<number>();
+      const resueltos: GrupoCabeceroResuelto[] = [];
+
+      grupos.forEach((grupo, indice) => {
+        const etiqueta = grupo.id ?? `${nivel}-${indice}`;
+        if (grupo.columnas.length === 0) {
+          advertencias.push(
+            `[DataTable] El grupo "${etiqueta}" se ignoró porque no indica columnas.`
+          );
+          return;
+        }
+
+        const repetidas = grupo.columnas.filter(
+          (columnaId, posicion) => grupo.columnas.indexOf(columnaId) !== posicion
+        );
+        if (repetidas.length > 0) {
+          advertencias.push(
+            `[DataTable] El grupo "${etiqueta}" se ignoró porque repite la columna "${repetidas[0]}".`
+          );
+          return;
+        }
+
+        const visibles: number[] = [];
+        let invalido = false;
+        for (const columnaId of grupo.columnas) {
+          if (columnaId === 'select' && enableRowSelection) {
+            advertencias.push(
+              `[DataTable] El grupo "${etiqueta}" se ignoró porque no puede incluir la columna de selección.`
+            );
+            invalido = true;
+            break;
+          }
+          if (!idsConocidos.has(columnaId)) {
+            advertencias.push(
+              `[DataTable] El grupo "${etiqueta}" se ignoró porque la columna "${columnaId}" no existe.`
+            );
+            invalido = true;
+            break;
+          }
+          const posicion = posiciones.get(columnaId);
+          if (posicion !== undefined) visibles.push(posicion);
+        }
+        if (invalido || visibles.length === 0) return;
+
+        visibles.sort((a, b) => a - b);
+        const contiguo = visibles.every(
+          (posicion, posicionVisible) => posicion === visibles[0] + posicionVisible
+        );
+        if (!contiguo) {
+          advertencias.push(
+            `[DataTable] El grupo "${etiqueta}" se ignoró porque sus columnas visibles no forman un bloque contiguo.`
+          );
+          return;
+        }
+        if (visibles.some((posicion) => ocupadas.has(posicion))) {
+          advertencias.push(
+            `[DataTable] El grupo "${etiqueta}" se ignoró porque sus columnas se solapan con otro grupo.`
+          );
+          return;
+        }
+
+        visibles.forEach((posicion) => ocupadas.add(posicion));
+        resueltos.push({
+          clave: `${nivel}-${indice}-${grupo.id ?? 'grupo'}`,
+          etiqueta,
+          titulo: grupo.titulo,
+          inicio: visibles[0],
+          fin: visibles[visibles.length - 1],
+          className: grupo.className,
+          fila: nivel,
+          rowSpan: 1,
+        });
+      });
+
+      return resueltos;
+    };
+
+    const superiores = resolverNivel(gruposSuperiores, 0);
+    const medios = resolverNivel(gruposMedios, gruposSuperiores.length > 0 ? 1 : 0);
+    const mediosValidos =
+      superiores.length > 0
+        ? medios.filter((medio) => {
+            const contenedores = superiores.filter(
+              (superior) => medio.inicio <= superior.fin && medio.fin >= superior.inicio
+            );
+            if (contenedores.length === 0) return true;
+            const contenido =
+              contenedores.length === 1 &&
+              medio.inicio >= contenedores[0].inicio &&
+              medio.fin <= contenedores[0].fin;
+            if (!contenido) {
+              advertencias.push(
+                `[DataTable] El grupo "${medio.etiqueta}" se ignoró porque no está contenido en un grupo de extraExtracabeceros.`
+              );
+            }
+            return contenido;
+          })
+        : medios;
+
+    let niveles: GrupoCabeceroResuelto[][];
+    if (superiores.length > 0 && mediosValidos.length > 0) {
+      niveles = [superiores, mediosValidos];
+    } else if (mediosValidos.length > 0) {
+      niveles = [mediosValidos];
+    } else if (superiores.length > 0) {
+      niveles = [superiores];
+    } else {
+      return {
+        filas: [] as CeldaCabeceroAgrupada<TData>[][],
+        advertencias,
+        activo: false,
+      };
+    }
+
+    const filaHoja = niveles.length;
+    niveles[0].forEach((grupo) => {
+      grupo.fila = 0;
+      grupo.rowSpan = 1;
+    });
+    if (niveles.length === 2) {
+      mediosValidos.forEach((grupo) => {
+        const superior = superiores.find(
+          (candidato) => grupo.inicio >= candidato.inicio && grupo.fin <= candidato.fin
+        );
+        grupo.fila = superior ? 1 : 0;
+        grupo.rowSpan = filaHoja - grupo.fila;
+      });
+    }
+
+    const filas = Array.from(
+      { length: filaHoja + 1 },
+      () => [] as CeldaCabeceroAgrupada<TData>[]
+    );
+    const gruposResueltos = niveles.flat();
+    gruposResueltos.forEach((grupo) => {
+      filas[grupo.fila].push({
+        tipo: 'grupo',
+        clave: grupo.clave,
+        inicio: grupo.inicio,
+        fila: grupo.fila,
+        rowSpan: grupo.rowSpan,
+        colSpan: grupo.fin - grupo.inicio + 1,
+        titulo: grupo.titulo,
+        className: grupo.className,
+      });
+    });
+
+    columnasVisibles.forEach((columna, posicion) => {
+      const contenedores = gruposResueltos.filter(
+        (grupo) => posicion >= grupo.inicio && posicion <= grupo.fin
+      );
+      const ultimaFila = contenedores.reduce(
+        (maximo, grupo) => Math.max(maximo, grupo.fila + grupo.rowSpan - 1),
+        -1
+      );
+      const fila = ultimaFila + 1;
+      const header = encabezados.get(columna.id);
+      if (!header) return;
+      filas[fila].push({
+        tipo: 'columna',
+        clave: columna.id,
+        inicio: posicion,
+        fila,
+        rowSpan: filaHoja - fila + 1,
+        header,
+      });
+    });
+
+    filas.forEach((fila) => fila.sort((a, b) => a.inicio - b.inicio));
+
+    return {
+      filas,
+      advertencias,
+      activo: gruposResueltos.length > 0,
+    };
+  })();
+
+  const advertenciasCabeceros = analisisCabeceros.advertencias.join('\n');
+
+  useEffect(() => {
+    if (!advertenciasCabeceros) return;
+    advertenciasCabeceros.split('\n').forEach((advertencia) => console.warn(advertencia));
+  }, [advertenciasCabeceros]);
+
   const selectedRows = useMemo(() => {
     const selectedIds = new Set(
       Object.keys(rowSelection).filter((id) => rowSelection[id])
@@ -796,50 +1061,117 @@ export function DataTable<TData>({
             <div className="relative">
               <Table containerClassName="overflow-visible">
                 <TableHeader className="sticky top-0 z-10 bg-muted">
-                  {table.getHeaderGroups().map((headerGroup) => (
-                    <TableRow key={headerGroup.id} className="bg-muted/60 hover:bg-muted/60">
-                      {headerGroup.headers.map((header) => (
-                        <TableHead
-                          key={header.id}
-                          className={cn(
-                            'whitespace-nowrap text-xs font-semibold text-foreground',
-                            header.column.getCanSort() && 'cursor-pointer select-none'
-                          )}
-                          onClick={
-                            header.column.getCanSort()
-                              ? header.column.getToggleSortingHandler()
-                              : undefined
-                          }
+                  {analisisCabeceros.activo
+                    ? analisisCabeceros.filas.map((fila, indiceFila) => (
+                        <TableRow
+                          key={`cabecero-${indiceFila}`}
+                          className="bg-muted/60 hover:bg-muted/60"
                         >
-                          {header.isPlaceholder ? null : (
-                            <div className="flex items-center">
-                              {flexRender(header.column.columnDef.header, header.getContext())}
-                              {header.column.getCanSort() && (
-                                <SortIcon direction={header.column.getIsSorted()} />
-                              )}
-                              {filterConfig &&
-                                filterConfig.searchableColumns.includes(header.id) && (
-                                  <ColumnFilterPopover
-                                    columnId={header.id}
-                                    columnName={String(header.column.columnDef.header)}
-                                    filterType={getFilterTypeForColumn(header.id)}
-                                    hasActiveFilter={activeFilters.some(
-                                      (f) => f.columnId === header.id
-                                    )}
-                                    activeFilter={activeFilters.find(
-                                      (f) => f.columnId === header.id
-                                    )}
-                                    valueOptions={valoresPorColumna[header.id]}
-                                    onApplyFilter={addFilter}
-                                    onClearFilter={() => removeFilter(header.id)}
-                                  />
+                          {fila.map((celda) => {
+                            if (celda.tipo === 'grupo') {
+                              return (
+                                <TableHead
+                                  key={celda.clave}
+                                  scope="colgroup"
+                                  colSpan={celda.colSpan}
+                                  rowSpan={celda.rowSpan > 1 ? celda.rowSpan : undefined}
+                                  className={cn(
+                                    'whitespace-nowrap text-center text-xs font-semibold text-muted-foreground',
+                                    celda.className
+                                  )}
+                                >
+                                  {celda.titulo}
+                                </TableHead>
+                              );
+                            }
+                            const header = celda.header;
+                            return (
+                              <TableHead
+                                key={celda.clave}
+                                scope="col"
+                                rowSpan={celda.rowSpan > 1 ? celda.rowSpan : undefined}
+                                className={cn(
+                                  'whitespace-nowrap text-xs font-semibold text-foreground',
+                                  header.column.getCanSort() && 'cursor-pointer select-none'
                                 )}
-                            </div>
-                          )}
-                        </TableHead>
+                                onClick={
+                                  header.column.getCanSort()
+                                    ? header.column.getToggleSortingHandler()
+                                    : undefined
+                                }
+                              >
+                                <div className="flex items-center">
+                                  {flexRender(header.column.columnDef.header, header.getContext())}
+                                  {header.column.getCanSort() && (
+                                    <SortIcon direction={header.column.getIsSorted()} />
+                                  )}
+                                  {filterConfig &&
+                                    filterConfig.searchableColumns.includes(header.id) && (
+                                      <ColumnFilterPopover
+                                        columnId={header.id}
+                                        columnName={String(header.column.columnDef.header)}
+                                        filterType={getFilterTypeForColumn(header.id)}
+                                        hasActiveFilter={activeFilters.some(
+                                          (f) => f.columnId === header.id
+                                        )}
+                                        activeFilter={activeFilters.find(
+                                          (f) => f.columnId === header.id
+                                        )}
+                                        valueOptions={valoresPorColumna[header.id]}
+                                        onApplyFilter={addFilter}
+                                        onClearFilter={() => removeFilter(header.id)}
+                                      />
+                                    )}
+                                </div>
+                              </TableHead>
+                            );
+                          })}
+                        </TableRow>
+                      ))
+                    : table.getHeaderGroups().map((headerGroup) => (
+                        <TableRow key={headerGroup.id} className="bg-muted/60 hover:bg-muted/60">
+                          {headerGroup.headers.map((header) => (
+                            <TableHead
+                              key={header.id}
+                              className={cn(
+                                'whitespace-nowrap text-xs font-semibold text-foreground',
+                                header.column.getCanSort() && 'cursor-pointer select-none'
+                              )}
+                              onClick={
+                                header.column.getCanSort()
+                                  ? header.column.getToggleSortingHandler()
+                                  : undefined
+                              }
+                            >
+                              {header.isPlaceholder ? null : (
+                                <div className="flex items-center">
+                                  {flexRender(header.column.columnDef.header, header.getContext())}
+                                  {header.column.getCanSort() && (
+                                    <SortIcon direction={header.column.getIsSorted()} />
+                                  )}
+                                  {filterConfig &&
+                                    filterConfig.searchableColumns.includes(header.id) && (
+                                      <ColumnFilterPopover
+                                        columnId={header.id}
+                                        columnName={String(header.column.columnDef.header)}
+                                        filterType={getFilterTypeForColumn(header.id)}
+                                        hasActiveFilter={activeFilters.some(
+                                          (f) => f.columnId === header.id
+                                        )}
+                                        activeFilter={activeFilters.find(
+                                          (f) => f.columnId === header.id
+                                        )}
+                                        valueOptions={valoresPorColumna[header.id]}
+                                        onApplyFilter={addFilter}
+                                        onClearFilter={() => removeFilter(header.id)}
+                                      />
+                                    )}
+                                </div>
+                              )}
+                            </TableHead>
+                          ))}
+                        </TableRow>
                       ))}
-                    </TableRow>
-                  ))}
                 </TableHeader>
                 <TableBody>
                   {isLoading ? (
