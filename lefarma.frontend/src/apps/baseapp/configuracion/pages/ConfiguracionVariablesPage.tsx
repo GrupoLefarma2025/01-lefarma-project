@@ -41,11 +41,8 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { EmptyState } from '@/components/ui/EmptyState';
-import type {
-  FilaConsulta,
-  FiltroConsulta,
-  OrdenConsulta,
-} from '@/components/ui/data-table-source/types';
+import type { FilaConsulta, FiltroConsulta } from '@/components/ui/data-table-source/types';
+import type { ColumnFilter } from '@/types/table.types';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -90,6 +87,16 @@ import { ModulosPanel } from '../components/ModulosPanel';
 import { TipoVariable } from '../components/TipoVariable';
 import { ValorVariable } from '../components/ValorVariable';
 import { DestinosVariable } from '../components/DestinosVariable';
+import { ConfiguracionTablaDialog } from '../components/ConfiguracionTablaDialog';
+import {
+  COLUMNAS_CONFIGURABLES,
+  COLUMNAS_TECNICAS,
+  FILTROS_CONFIGURABLES,
+  cargarConfiguracionTabla,
+  filtrosDeColumnas,
+  guardarConfiguracionTabla,
+  type ConfiguracionTablaServidor,
+} from '../configuracionTabla';
 import {
   copiarAlPortapapeles,
   etiquetaLenguajeApi,
@@ -104,29 +111,11 @@ import {
 type FiltroActivo = 'todos' | 'activas' | 'inactivas';
 type FiltroActualizado = 'todos' | 'hoy' | '7d' | '30d';
 
-const COLUMNAS_VISIBLES = ['nombre', 'modulo', 'namespace', 'valor', 'version'];
-const COLUMNAS_OCULTAS = [
-  'idVariable',
-  'clave',
-  'descripcion',
-  'tipoDato',
-  'activo',
-  'fechaModificacion',
-  'idModulo',
-  'valorJson',
-  'esquema',
-  'disponibleBackend',
-  'disponibleFrontend',
-  'disponibleSql',
-  'disponibleIntegraciones',
-];
-const ORDEN_INICIAL: OrdenConsulta[] = [{ campo: 'fechaModificacion', desc: true }];
-
 const CABECEROS_SUPERIORES: GrupoCabeceroDataTable[] = [
   {
     id: 'definicion',
     titulo: 'Definición',
-    columnas: ['nombre', 'modulo', 'namespace', 'tipoDato'],
+    columnas: ['nombre', 'clave', 'descripcion', 'modulo', 'namespace', 'tipoDato'],
     tono: 'indigo',
   },
   {
@@ -141,7 +130,7 @@ const CABECEROS_MEDIOS: GrupoCabeceroDataTable[] = [
   {
     id: 'identificacion',
     titulo: 'Identificación',
-    columnas: ['nombre'],
+    columnas: ['nombre', 'clave', 'descripcion'],
     tono: 'indigo',
   },
   {
@@ -163,6 +152,18 @@ const CABECEROS_MEDIOS: GrupoCabeceroDataTable[] = [
     tono: 'esmeralda',
   },
 ];
+
+function filtrarCabeceros(
+  grupos: GrupoCabeceroDataTable[],
+  columnasVisibles: Set<string>
+): GrupoCabeceroDataTable[] {
+  return grupos
+    .map((grupo) => ({
+      ...grupo,
+      columnas: grupo.columnas.filter((columna) => columnasVisibles.has(columna)),
+    }))
+    .filter((grupo) => grupo.columnas.length > 0);
+}
 
 const ICONO_SNIPPET: Record<SnippetCodigo, typeof Code2> = {
   frontend: Code2,
@@ -207,6 +208,11 @@ export function ConfiguracionVariablesPage() {
   const [actualizadoFiltro, setActualizadoFiltro] = useState<FiltroActualizado>('todos');
   const [refreshKey, setRefreshKey] = useState(0);
   const [tabActiva, setTabActiva] = useState('variables');
+  const [configuracionTabla, setConfiguracionTabla] = useState<ConfiguracionTablaServidor>(() =>
+    cargarConfiguracionTabla()
+  );
+  const [configuracionAbierta, setConfiguracionAbierta] = useState(false);
+  const [filtrosColumna, setFiltrosColumna] = useState<ColumnFilter[]>([]);
 
   const [totalVariables, setTotalVariables] = useState(0);
 
@@ -283,6 +289,50 @@ export function ConfiguracionVariablesPage() {
     return limite.toISOString();
   }, [actualizadoFiltro]);
 
+  const limpiarFiltros = () => {
+    setBuscar('');
+    setNamespaceFiltro('todos');
+    setModuloFiltro('todos');
+    setTipo('todos');
+    setDestino('todos');
+    setActivo('todos');
+    setActualizadoFiltro('todos');
+  };
+
+  const columnasVisiblesConfig = useMemo(
+    () => new Set(configuracionTabla.columnasVisibles),
+    [configuracionTabla.columnasVisibles]
+  );
+
+  const visibilidadTabla = useMemo(() => {
+    const visibilidad: Record<string, boolean> = {};
+    for (const columna of COLUMNAS_CONFIGURABLES) {
+      visibilidad[columna.id] = columnasVisiblesConfig.has(columna.id);
+    }
+    for (const columna of COLUMNAS_TECNICAS) {
+      visibilidad[columna] = false;
+    }
+    return visibilidad;
+  }, [columnasVisiblesConfig]);
+
+  const columnasFiltrables = useMemo(
+    () =>
+      COLUMNAS_CONFIGURABLES.filter(
+        (columna) =>
+          columna.filtrable &&
+          columnasVisiblesConfig.has(columna.id) &&
+          !configuracionTabla.columnasNoFiltrables.includes(columna.id)
+      ).map((columna) => columna.id),
+    [columnasVisiblesConfig, configuracionTabla.columnasNoFiltrables]
+  );
+
+  const filtrosColumnasServidor = useMemo(() => {
+    const permitidas = new Set(columnasFiltrables);
+    return filtrosDeColumnas(
+      filtrosColumna.filter((filtro) => permitidas.has(filtro.columnId))
+    );
+  }, [columnasFiltrables, filtrosColumna]);
+
   const filtrosVariables: FiltroConsulta[] = [];
   if (tipo !== 'todos') {
     filtrosVariables.push({ campo: 'tipoDato', op: 'eq', valor: tipoDatoBackend(tipo) });
@@ -312,15 +362,34 @@ export function ConfiguracionVariablesPage() {
       valor: desdeActualizado,
     });
   }
+  filtrosVariables.push(...filtrosColumnasServidor);
 
-  const limpiarFiltros = () => {
-    setBuscar('');
-    setNamespaceFiltro('todos');
-    setModuloFiltro('todos');
-    setTipo('todos');
-    setDestino('todos');
-    setActivo('todos');
-    setActualizadoFiltro('todos');
+  const cabecerasSuperioresVisibles = useMemo(
+    () =>
+      configuracionTabla.mostrarCabeceras
+        ? filtrarCabeceros(CABECEROS_SUPERIORES, columnasVisiblesConfig)
+        : undefined,
+    [configuracionTabla.mostrarCabeceras, columnasVisiblesConfig]
+  );
+
+  const cabecerasMediasVisibles = useMemo(
+    () =>
+      configuracionTabla.mostrarCabeceras
+        ? filtrarCabeceros(CABECEROS_MEDIOS, columnasVisiblesConfig)
+        : undefined,
+    [configuracionTabla.mostrarCabeceras, columnasVisiblesConfig]
+  );
+
+  const aplicarConfiguracionTabla = (nueva: ConfiguracionTablaServidor) => {
+    setConfiguracionTabla(nueva);
+    guardarConfiguracionTabla(nueva);
+    if (!nueva.filtrosVisibles.includes('namespace')) setNamespaceFiltro('todos');
+    if (!nueva.filtrosVisibles.includes('modulo')) setModuloFiltro('todos');
+    if (!nueva.filtrosVisibles.includes('tipo')) setTipo('todos');
+    if (!nueva.filtrosVisibles.includes('destino')) setDestino('todos');
+    if (!nueva.filtrosVisibles.includes('estado')) setActivo('todos');
+    if (!nueva.filtrosVisibles.includes('actualizado')) setActualizadoFiltro('todos');
+    setConfiguracionAbierta(false);
   };
 
   const abrirCrear = () => {
@@ -513,8 +582,8 @@ export function ConfiguracionVariablesPage() {
     },
   };
 
-  const columnasExtraVariables = useMemo<ColumnDef<FilaConsulta, unknown>[]>(
-    () => [
+  const columnasExtraVariables = useMemo<ColumnDef<FilaConsulta, unknown>[]>(() => {
+    const columnas: ColumnDef<FilaConsulta, unknown>[] = [
       {
         id: 'tipoDato',
         header: 'Tipo',
@@ -644,9 +713,11 @@ export function ConfiguracionVariablesPage() {
           );
         },
       },
-    ],
-    [abrirSnippet, copiarCodigo]
-  );
+    ];
+    return columnas.filter(
+      (columna) => columna.id === 'copiar' || columnasVisiblesConfig.has(String(columna.id))
+    );
+  }, [abrirSnippet, copiarCodigo, columnasVisiblesConfig]);
 
   const contenidoVariables = (
     <div className="space-y-4">
@@ -755,7 +826,7 @@ export function ConfiguracionVariablesPage() {
                 loadOptions: cargarOpcionesNamespace,
                 refreshKey,
                 placeholder: 'Namespace',
-                className: 'w-[170px]',
+                className: 'w-[160px]',
               },
               {
                 id: 'modulo',
@@ -770,7 +841,7 @@ export function ConfiguracionVariablesPage() {
                   })),
                 ],
                 placeholder: 'Módulo',
-                className: 'w-[170px]',
+                className: 'w-[160px]',
               },
               {
                 id: 'tipo',
@@ -785,7 +856,7 @@ export function ConfiguracionVariablesPage() {
                   })),
                 ],
                 placeholder: 'Tipo',
-                className: 'w-[160px]',
+                className: 'w-[150px]',
               },
               {
                 id: 'destino',
@@ -800,26 +871,26 @@ export function ConfiguracionVariablesPage() {
                   })),
                 ],
                 placeholder: 'Destino',
-                className: 'w-[160px]',
+                className: 'w-[150px]',
               },
               {
                 id: 'estado',
                 label: 'Filtrar por estado',
                 value: activo,
-                onValueChange: (valor) => setActivo(valor as FiltroActivo),
+                onValueChange: (valor: string) => setActivo(valor as FiltroActivo),
                 options: [
                   { value: 'todos', label: 'Todas' },
                   { value: 'activas', label: 'Activas' },
                   { value: 'inactivas', label: 'Inactivas' },
                 ],
                 placeholder: 'Estado',
-                className: 'w-[140px]',
+                className: 'w-[120px]',
               },
               {
                 id: 'actualizado',
                 label: 'Filtrar por fecha de actualización',
                 value: actualizadoFiltro,
-                onValueChange: (valor) => setActualizadoFiltro(valor as FiltroActualizado),
+                onValueChange: (valor: string) => setActualizadoFiltro(valor as FiltroActualizado),
                 options: [
                   { value: 'todos', label: 'Cualquier fecha' },
                   { value: 'hoy', label: 'Actualizadas hoy' },
@@ -827,29 +898,33 @@ export function ConfiguracionVariablesPage() {
                   { value: '30d', label: 'Últimos 30 días' },
                 ],
                 placeholder: 'Actualizado',
-                className: 'w-[150px]',
+                className: 'w-[140px]',
               },
-            ],
+            ].filter((combobox) => configuracionTabla.filtrosVisibles.includes(combobox.id)),
             showClear: hayFiltros,
             onClear: limpiarFiltros,
           }}
           source={{
             fuente: 'configuracion.variables',
-            columnas: COLUMNAS_VISIBLES,
-            columnasOcultas: COLUMNAS_OCULTAS,
             buscar: buscarDebounced,
             filtros: filtrosVariables,
-            orden: ORDEN_INICIAL,
+            orden: [configuracionTabla.ordenInicial],
+            columnasNoOrdenables: configuracionTabla.columnasNoOrdenables,
             renderers: renderersVariables,
             acciones: accionesVariables,
             columnasExtra: columnasExtraVariables,
             refreshKey,
           }}
-          extraExtracabeceros={CABECEROS_SUPERIORES}
-          extraCabeceros={CABECEROS_MEDIOS}
+          extraExtracabeceros={cabecerasSuperioresVisibles}
+          extraCabeceros={cabecerasMediasVisibles}
+          columnVisibilityState={visibilidadTabla}
+          filterableColumns={columnasFiltrables}
+          filterTableId="configuracion.variables.columnas"
+          onColumnFiltersChange={setFiltrosColumna}
           showRowCount
           showRefreshButton
-          showColumnToggle
+          onConfigureTable={() => setConfiguracionAbierta(true)}
+          configureTableLabel="Configurar tabla"
           onRefresh={recargar}
           onTotalChange={setTotalVariables}
           collapsible={false}
@@ -869,6 +944,16 @@ export function ConfiguracionVariablesPage() {
           className="rounded-none border-0 shadow-none"
         />
       </div>
+
+      {configuracionAbierta && (
+        <ConfiguracionTablaDialog
+          initial={configuracionTabla}
+          columnas={COLUMNAS_CONFIGURABLES}
+          filtros={FILTROS_CONFIGURABLES}
+          onAplicar={aplicarConfiguracionTabla}
+          onCerrar={() => setConfiguracionAbierta(false)}
+        />
+      )}
     </div>
   );
 
