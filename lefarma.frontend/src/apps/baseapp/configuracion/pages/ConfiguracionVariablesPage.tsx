@@ -130,11 +130,13 @@ const CABECEROS_SUPERIORES: GrupoCabeceroDataTable[] = [
     id: 'definicion',
     titulo: 'Definición',
     columnas: ['nombre', 'modulo', 'namespace', 'tipoDato'],
+    tono: 'indigo',
   },
   {
     id: 'operacion',
     titulo: 'Operación',
     columnas: ['valor', 'activo', 'destinos'],
+    tono: 'ambar',
   },
 ];
 
@@ -143,21 +145,25 @@ const CABECEROS_MEDIOS: GrupoCabeceroDataTable[] = [
     id: 'identificacion',
     titulo: 'Identificación',
     columnas: ['nombre'],
+    tono: 'indigo',
   },
   {
     id: 'clasificacion',
     titulo: 'Clasificación',
     columnas: ['modulo', 'namespace', 'tipoDato'],
+    tono: 'cian',
   },
   {
     id: 'estado',
     titulo: 'Estado',
     columnas: ['valor', 'activo'],
+    tono: 'ambar',
   },
   {
     id: 'disponibilidad',
     titulo: 'Disponibilidad',
     columnas: ['destinos'],
+    tono: 'esmeralda',
   },
 ];
 

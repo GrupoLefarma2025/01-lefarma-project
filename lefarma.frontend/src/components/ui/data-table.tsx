@@ -61,12 +61,75 @@ import type { DataTableSource, FilaConsulta } from '@/components/ui/data-table-s
 
 export type { ColumnDef } from '@tanstack/react-table';
 
+export type TonoCabeceroDataTable = 'indigo' | 'cian' | 'ambar' | 'esmeralda' | 'violeta' | 'rosa';
+
 export interface GrupoCabeceroDataTable {
   id?: string;
   titulo: ReactNode;
   columnas: string[];
+  tono?: TonoCabeceroDataTable;
   className?: string;
 }
+
+interface EstiloTonoCabecero {
+  bandaSuperior: string;
+  bandaMedia: string;
+  punto: string;
+}
+
+const TONOS_CABECERO: Record<TonoCabeceroDataTable, EstiloTonoCabecero> = {
+  indigo: {
+    bandaSuperior:
+      'bg-indigo-100/90 text-indigo-900 ring-1 ring-inset ring-indigo-300/70 dark:bg-indigo-400/15 dark:text-indigo-200 dark:ring-indigo-400/30',
+    bandaMedia:
+      'bg-indigo-50 text-indigo-800 ring-1 ring-inset ring-indigo-200/80 dark:bg-indigo-400/10 dark:text-indigo-300 dark:ring-indigo-400/20',
+    punto: 'bg-indigo-500 dark:bg-indigo-400',
+  },
+  cian: {
+    bandaSuperior:
+      'bg-cyan-100/90 text-cyan-900 ring-1 ring-inset ring-cyan-300/70 dark:bg-cyan-400/15 dark:text-cyan-200 dark:ring-cyan-400/30',
+    bandaMedia:
+      'bg-cyan-50 text-cyan-800 ring-1 ring-inset ring-cyan-200/80 dark:bg-cyan-400/10 dark:text-cyan-300 dark:ring-cyan-400/20',
+    punto: 'bg-cyan-500 dark:bg-cyan-400',
+  },
+  ambar: {
+    bandaSuperior:
+      'bg-amber-100/90 text-amber-900 ring-1 ring-inset ring-amber-300/70 dark:bg-amber-400/15 dark:text-amber-200 dark:ring-amber-400/30',
+    bandaMedia:
+      'bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200/80 dark:bg-amber-400/10 dark:text-amber-300 dark:ring-amber-400/20',
+    punto: 'bg-amber-500 dark:bg-amber-400',
+  },
+  esmeralda: {
+    bandaSuperior:
+      'bg-emerald-100/90 text-emerald-900 ring-1 ring-inset ring-emerald-300/70 dark:bg-emerald-400/15 dark:text-emerald-200 dark:ring-emerald-400/30',
+    bandaMedia:
+      'bg-emerald-50 text-emerald-800 ring-1 ring-inset ring-emerald-200/80 dark:bg-emerald-400/10 dark:text-emerald-300 dark:ring-emerald-400/20',
+    punto: 'bg-emerald-500 dark:bg-emerald-400',
+  },
+  violeta: {
+    bandaSuperior:
+      'bg-violet-100/90 text-violet-900 ring-1 ring-inset ring-violet-300/70 dark:bg-violet-400/15 dark:text-violet-200 dark:ring-violet-400/30',
+    bandaMedia:
+      'bg-violet-50 text-violet-800 ring-1 ring-inset ring-violet-200/80 dark:bg-violet-400/10 dark:text-violet-300 dark:ring-violet-400/20',
+    punto: 'bg-violet-500 dark:bg-violet-400',
+  },
+  rosa: {
+    bandaSuperior:
+      'bg-rose-100/90 text-rose-900 ring-1 ring-inset ring-rose-300/70 dark:bg-rose-400/15 dark:text-rose-200 dark:ring-rose-400/30',
+    bandaMedia:
+      'bg-rose-50 text-rose-800 ring-1 ring-inset ring-rose-200/80 dark:bg-rose-400/10 dark:text-rose-300 dark:ring-rose-400/20',
+    punto: 'bg-rose-500 dark:bg-rose-400',
+  },
+};
+
+const ORDEN_TONOS_CABECERO: TonoCabeceroDataTable[] = [
+  'indigo',
+  'cian',
+  'ambar',
+  'esmeralda',
+  'violeta',
+  'rosa',
+];
 
 export interface DataTableProps<TData> {
   columns: ColumnDef<TData, unknown>[];
@@ -132,6 +195,7 @@ interface GrupoCabeceroResuelto {
   titulo: ReactNode;
   inicio: number;
   fin: number;
+  tono: TonoCabeceroDataTable;
   className?: string;
   fila: number;
   rowSpan: number;
@@ -145,6 +209,7 @@ interface CeldaGrupoCabecero {
   rowSpan: number;
   colSpan: number;
   titulo: ReactNode;
+  tono: TonoCabeceroDataTable;
   className?: string;
 }
 
@@ -666,7 +731,8 @@ function DataTableBase<TData>({
 
     const resolverNivel = (
       grupos: GrupoCabeceroDataTable[],
-      nivel: number
+      nivel: number,
+      desplazamiento = 0
     ): GrupoCabeceroResuelto[] => {
       const ocupadas = new Set<number>();
       const resueltos: GrupoCabeceroResuelto[] = [];
@@ -736,6 +802,11 @@ function DataTableBase<TData>({
           titulo: grupo.titulo,
           inicio: visibles[0],
           fin: visibles[visibles.length - 1],
+          tono:
+            grupo.tono ??
+            ORDEN_TONOS_CABECERO[
+              (desplazamiento + indice) % ORDEN_TONOS_CABECERO.length
+            ],
           className: grupo.className,
           fila: nivel,
           rowSpan: 1,
@@ -746,7 +817,11 @@ function DataTableBase<TData>({
     };
 
     const superiores = resolverNivel(gruposSuperiores, 0);
-    const medios = resolverNivel(gruposMedios, gruposSuperiores.length > 0 ? 1 : 0);
+    const medios = resolverNivel(
+      gruposMedios,
+      gruposSuperiores.length > 0 ? 1 : 0,
+      gruposSuperiores.length
+    );
     const mediosValidos =
       superiores.length > 0
         ? medios.filter((medio) => {
@@ -811,6 +886,7 @@ function DataTableBase<TData>({
         rowSpan: grupo.rowSpan,
         colSpan: grupo.fin - grupo.inicio + 1,
         titulo: grupo.titulo,
+        tono: grupo.tono,
         className: grupo.className,
       });
     });
@@ -1078,6 +1154,8 @@ function DataTableBase<TData>({
                         >
                           {fila.map((celda) => {
                             if (celda.tipo === 'grupo') {
+                              const estilo = TONOS_CABECERO[celda.tono];
+                              const esNivelSuperior = celda.fila === 0;
                               return (
                                 <TableHead
                                   key={celda.clave}
@@ -1085,11 +1163,31 @@ function DataTableBase<TData>({
                                   colSpan={celda.colSpan}
                                   rowSpan={celda.rowSpan > 1 ? celda.rowSpan : undefined}
                                   className={cn(
-                                    'whitespace-nowrap text-center text-xs font-semibold text-muted-foreground',
+                                    'whitespace-nowrap px-1 py-[3px] text-center align-middle',
+                                    esNivelSuperior ? 'h-9' : 'h-8',
                                     celda.className
                                   )}
                                 >
-                                  {celda.titulo}
+                                  <span
+                                    className={cn(
+                                      'flex h-full w-full items-center justify-center gap-1.5 rounded-md px-2',
+                                      esNivelSuperior
+                                        ? 'text-[10px] font-semibold uppercase tracking-[0.14em]'
+                                        : 'text-[11px] font-medium tracking-[0.01em]',
+                                      esNivelSuperior
+                                        ? estilo.bandaSuperior
+                                        : estilo.bandaMedia
+                                    )}
+                                  >
+                                    <span
+                                      aria-hidden="true"
+                                      className={cn(
+                                        'h-1.5 w-1.5 shrink-0 rounded-full',
+                                        estilo.punto
+                                      )}
+                                    />
+                                    {celda.titulo}
+                                  </span>
                                 </TableHead>
                               );
                             }

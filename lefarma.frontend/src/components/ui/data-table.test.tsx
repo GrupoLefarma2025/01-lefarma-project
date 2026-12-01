@@ -303,6 +303,31 @@ describe('DataTable · cabeceras agrupadas', () => {
     expect(onSortingChange).toHaveBeenCalledWith([{ id: 'nombre', desc: false }]);
   });
 
+  it('colorea cada grupo con su tono y cicla los tonos cuando no se indica', () => {
+    const { container } = render(
+      <DataTable
+        columns={COLUMNAS_LETRAS.slice(0, 3)}
+        data={DATOS_LETRAS}
+        extraCabeceros={[
+          { id: 'primero', titulo: 'Primero', columnas: ['a'] },
+          { id: 'segundo', titulo: 'Segundo', columnas: ['b'], tono: 'esmeralda' },
+          { id: 'tercero', titulo: 'Tercero', columnas: ['c'] },
+        ]}
+      />
+    );
+
+    const capsula = (titulo: string) => {
+      const celda = screen.getByText(titulo).closest('th');
+      return celda?.querySelector('span');
+    };
+
+    expect(capsula('Primero')?.className).toContain('bg-indigo-100/90');
+    expect(capsula('Segundo')?.className).toContain('bg-emerald-100/90');
+    expect(capsula('Tercero')?.className).toContain('bg-amber-100/90');
+    expect(capsula('Tercero')?.querySelector('span[aria-hidden="true"]')).not.toBeNull();
+    expect(headerRows(container)).toHaveLength(2);
+  });
+
   it('con extraCabeceros y extraExtracabeceros pinta tres niveles con spans correctos', () => {
     interface Registro {
       fechaCreacion: string;
