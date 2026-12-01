@@ -92,9 +92,13 @@ export interface DataTableProps<TData> {
   getRowId?: (row: TData, index: number) => string;
 
   manualPagination?: boolean;
+  manualSorting?: boolean;
+  manualFiltering?: boolean;
   totalCount?: number;
   paginationState?: PaginationState;
   onPaginationChange?: (state: PaginationState) => void;
+  sortingState?: SortingState;
+  onSortingChange?: (state: SortingState) => void;
 
   initialSorting?: SortingState;
 
@@ -301,9 +305,13 @@ export function DataTable<TData>({
   density,
   pageSizeOverride,
   manualPagination,
+  manualSorting,
+  manualFiltering,
   totalCount,
   paginationState: paginationStateProp,
   onPaginationChange,
+  sortingState: sortingStateProp,
+  onSortingChange,
   initialSorting,
 }: DataTableProps<TData>) {
   const { ui, updateComponentPreferences } = useConfigStore();
@@ -354,6 +362,22 @@ export function DataTable<TData>({
   }, [columnasFiltrablesKey, columns, data]);
 
   const [sorting, setSorting] = useState<SortingState>(initialSorting ?? []);
+  const effectiveSorting = sortingStateProp ?? sorting;
+  const isControlledSorting = Boolean(sortingStateProp && onSortingChange);
+  const handleSortingChange = useCallback(
+    (updater: Updater<SortingState>) => {
+      const next =
+        typeof updater === 'function'
+          ? (updater as (state: SortingState) => SortingState)(effectiveSorting)
+          : updater;
+      if (isControlledSorting && onSortingChange) {
+        onSortingChange(next);
+      } else {
+        setSorting(next);
+      }
+    },
+    [effectiveSorting, isControlledSorting, onSortingChange]
+  );
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
@@ -529,27 +553,29 @@ export function DataTable<TData>({
     data,
     columns: displayColumns,
     state: {
-      sorting,
+      sorting: effectiveSorting,
       columnFilters: filterEnabled ? computedColumnFilters : columnFilters,
       columnVisibility,
       rowSelection,
       globalFilter: globalFilterValue,
       pagination: effectivePagination,
     },
-    onSortingChange: setSorting,
+    onSortingChange: handleSortingChange,
     onColumnFiltersChange: setColumnFilters,
     onColumnVisibilityChange: setColumnVisibility,
     onRowSelectionChange: setRowSelection,
     onGlobalFilterChange: setGlobalFilterValue,
     onPaginationChange: handlePaginationChange,
     getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    getFilteredRowModel: getFilteredRowModel(),
+    ...(!manualSorting ? { getSortedRowModel: getSortedRowModel() } : {}),
+    ...(!manualFiltering ? { getFilteredRowModel: getFilteredRowModel() } : {}),
     autoResetPageIndex: false,
     enableRowSelection,
     getRowId: getRowId ? (row, index) => getRowId(row, index) : undefined,
     ...(pagination && !manualPagination ? { getPaginationRowModel: getPaginationRowModel() } : {}),
     ...(manualPagination ? { manualPagination: true as const, pageCount } : {}),
+    ...(manualSorting ? { manualSorting: true as const } : {}),
+    ...(manualFiltering ? { manualFiltering: true as const } : {}),
   });
 
   const selectedRows = useMemo(() => {
@@ -971,7 +997,7 @@ export function DataTable<TData>({
                   ) : (
                     <>
                       Registros totales: <strong className="text-foreground">{data.length}</strong>
-                      {table.getFilteredRowModel().rows.length !== data.length && (
+                      {!manualFiltering && table.getFilteredRowModel().rows.length !== data.length && (
                         <>
                           {' '}
                           (filtrados:{' '}

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { DataTable, type ColumnDef } from './data-table';
@@ -47,6 +47,40 @@ describe('DataTable', () => {
     const { container } = render(<DataTable columns={COLUMNS} data={[]} loading />);
 
     expect(bodyRows(container)).toHaveLength(10);
+  });
+
+  it('con paginación manual usa solo las filas de la página y el total del servidor', () => {
+    render(
+      <DataTable
+        columns={COLUMNS}
+        data={DATOS}
+        pagination
+        manualPagination
+        totalCount={95}
+        paginationState={{ pageIndex: 1, pageSize: 10 }}
+        onPaginationChange={() => undefined}
+      />
+    );
+
+    expect(screen.getByText(/Página 2 de 10/)).toBeInTheDocument();
+    expect(screen.getByText(/Mostrando 1 de 95/)).toBeInTheDocument();
+  });
+
+  it('con orden manual delega el estado de orden al servidor', async () => {
+    const onSortingChange = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <DataTable
+        columns={COLUMNS}
+        data={DATOS}
+        manualSorting
+        sortingState={[]}
+        onSortingChange={onSortingChange}
+      />
+    );
+
+    await user.click(screen.getByText('Nombre'));
+    expect(onSortingChange).toHaveBeenCalledWith([{ id: 'nombre', desc: false }]);
   });
 });
 
@@ -104,6 +138,24 @@ describe('DataTable · filtro por valores (estilo Excel)', () => {
 
     expect(bodyRows(container)).toHaveLength(3);
     expect(screen.getByText('uno')).toBeInTheDocument();
+  });
+
+  it('con filtrado manual no filtra las filas en el cliente', async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <DataTable
+        columns={COLUMNAS_MODULO}
+        data={DATOS_MODULO}
+        manualFiltering
+        filterConfig={{ tableId: 'prueba-manual', searchableColumns: ['modulo'] }}
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: /Filtrar/ }));
+    await user.click(screen.getByRole('checkbox', { name: 'configuracion' }));
+    await user.click(screen.getByRole('button', { name: 'Aceptar' }));
+
+    expect(bodyRows(container)).toHaveLength(3);
   });
 
   it('filtra por texto en una columna sin `filterFn` propio (regresión «heredado is not a function»)', async () => {
