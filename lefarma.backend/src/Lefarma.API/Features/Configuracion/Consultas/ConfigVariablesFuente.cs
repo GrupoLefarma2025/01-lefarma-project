@@ -1,4 +1,3 @@
-using System.Linq.Expressions;
 using System.Text.Json;
 using Lefarma.API.Domain.Entities.Configuracion;
 using Lefarma.API.Infrastructure.Data;
@@ -9,15 +8,6 @@ namespace Lefarma.API.Features.Configuracion.Consultas;
 
 public sealed class ConfigVariablesFuente : FuenteConsulta<ConfigVariable>
 {
-    private static readonly Expression<Func<ConfigVariable, object?>> NamespaceDeClave =
-        v => v.Clave.IndexOf('.') < 0
-            ? v.Clave
-            : v.Clave.Substring(v.Clave.IndexOf('.') + 1).IndexOf('.') < 0
-                ? v.Clave.Substring(0, v.Clave.IndexOf('.'))
-                : v.Clave.Substring(
-                    v.Clave.IndexOf('.') + 1,
-                    v.Clave.Substring(v.Clave.IndexOf('.') + 1).IndexOf('.'));
-
     private readonly ApplicationDbContext _context;
 
     public ConfigVariablesFuente(ApplicationDbContext context)
@@ -31,7 +21,7 @@ public sealed class ConfigVariablesFuente : FuenteConsulta<ConfigVariable>
         Columna("modulo", "Módulo", TiposColumnaConsulta.Codigo, v => v.Modulo != null ? v.Modulo.Clave : null, ordenable: true, filtrable: true);
         Columna("moduloNombre", "Módulo (nombre)", TiposColumnaConsulta.Texto, v => v.Modulo != null ? v.Modulo.Nombre : null, ordenable: true);
         Columna("moduloColor", "Módulo (color)", TiposColumnaConsulta.Codigo, v => v.Modulo != null ? v.Modulo.Color : null);
-        Columna("namespace", "Namespace", TiposColumnaConsulta.Codigo, NamespaceDeClave, ordenable: true, filtrable: true);
+        Columna("namespace", "Namespace", TiposColumnaConsulta.Codigo, ConfigVariableNamespace.DeClaveComoObjeto, ordenable: true, filtrable: true);
         Columna("tipoDato", "Tipo de dato", TiposColumnaConsulta.Codigo, v => v.TipoDato, ordenable: true, filtrable: true);
         Columna("valor", "Valor", TiposColumnaConsulta.Json, v => ResumenValor(v.ValorJson));
         Columna("disponibleBackend", "Backend", TiposColumnaConsulta.Booleano, v => v.DisponibleBackend, ordenable: true, filtrable: true);

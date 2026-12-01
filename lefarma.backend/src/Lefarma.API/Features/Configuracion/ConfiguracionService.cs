@@ -106,6 +106,20 @@ public async Task<ErrorOr<List<ConfigVariableResponse>>> ListarAsync(
         return entidades.Select(Mapear).ToList();
     }
 
+    public async Task<ErrorOr<List<string>>> ListarNamespacesAsync(CancellationToken ct = default)
+    {
+        var namespaces = await _context.ConfigVariables
+            .AsNoTracking()
+            .Select(ConfigVariableNamespace.DeClave)
+            .Distinct()
+            .ToListAsync(ct);
+
+        return namespaces
+            .Where(namespaceVariable => !string.IsNullOrWhiteSpace(namespaceVariable))
+            .OrderBy(namespaceVariable => namespaceVariable, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
     public async Task<ErrorOr<ConfigVariableResponse>> ObtenerAsync(long id, CancellationToken ct = default)
     {
         var entidad = await _context.ConfigVariables.AsNoTracking()
