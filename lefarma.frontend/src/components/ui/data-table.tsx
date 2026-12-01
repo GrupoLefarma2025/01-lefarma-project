@@ -16,7 +16,7 @@ import {
   getPaginationRowModel,
   useReactTable,
 } from '@tanstack/react-table';
-import { useState, useMemo, useEffect, useCallback, useRef, type CSSProperties, type ReactNode } from 'react';
+import { useState, useMemo, useEffect, useCallback, useRef, type CSSProperties, type JSX, type ReactNode } from 'react';
 import {
   ArrowUpIcon,
   ArrowDownIcon,
@@ -56,6 +56,8 @@ import { ColumnFilterPopover } from '@/components/table/ColumnFilterPopover';
 import type { FilterConfig as FilterConfigType } from '@/types/table.types';
 import { useConfigStore } from '@/store/configStore';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useServerSource } from '@/components/ui/data-table-source/useServerSource';
+import type { DataTableSource, FilaConsulta } from '@/components/ui/data-table-source/types';
 
 export type { ColumnDef } from '@tanstack/react-table';
 
@@ -313,7 +315,7 @@ function crearFiltroDeColumna<TData>(
   };
 }
 
-export function DataTable<TData>({
+function DataTableBase<TData>({
   columns,
   data,
   extraCabeceros,
@@ -1350,4 +1352,64 @@ export function DataTable<TData>({
       )}
     </div>
   );
+}
+
+export type DataTableConFuenteProps = Omit<
+  DataTableProps<FilaConsulta>,
+  | 'columns'
+  | 'data'
+  | 'manualPagination'
+  | 'manualSorting'
+  | 'manualFiltering'
+  | 'totalCount'
+  | 'paginationState'
+  | 'onPaginationChange'
+  | 'sortingState'
+  | 'onSortingChange'
+  | 'initialSorting'
+  | 'globalFilter'
+> & {
+  /** Fuente del motor de consultas: el backend entrega columnas, filas, totales y acciones. */
+  source: DataTableSource;
+  columns?: never;
+  data?: never;
+};
+
+function DataTableConFuente({ source, pagination = true, getRowId, ...rest }: DataTableConFuenteProps) {
+  const estado = useServerSource(source);
+  const rowKey = estado.esquema?.rowKey;
+
+  return (
+    <DataTableBase<FilaConsulta>
+      {...rest}
+      columns={estado.columnas}
+      data={estado.filas}
+      pagination={pagination}
+      pageSizeOverride={estado.pagination.pageSize}
+      manualPagination
+      manualSorting
+      manualFiltering
+      totalCount={estado.totalCount}
+      paginationState={estado.pagination}
+      onPaginationChange={estado.setPagination}
+      sortingState={estado.sorting}
+      onSortingChange={estado.setSorting}
+      loading={rest.loading || estado.loading}
+      getRowId={getRowId ?? (rowKey ? (fila) => String(fila[rowKey]) : undefined)}
+      emptyState={estado.error ? <span className="text-sm text-destructive">{estado.error}</span> : rest.emptyState}
+    />
+  );
+}
+
+/**
+ * Tabla de datos. Con `source` pide todo al motor de consultas (`POST /api/consultas/{fuente}`);
+ * sin `source` funciona exactamente como antes, con `columns` y `data` locales o paginación manual.
+ */
+export function DataTable<TData>(props: DataTableProps<TData>): JSX.Element;
+export function DataTable(props: DataTableConFuenteProps): JSX.Element;
+export function DataTable<TData>(props: DataTableProps<TData> | DataTableConFuenteProps): JSX.Element {
+  if ('source' in props && props.source) {
+    return <DataTableConFuente {...props} />;
+  }
+  return <DataTableBase<TData> {...(props as DataTableProps<TData>)} />;
 }
