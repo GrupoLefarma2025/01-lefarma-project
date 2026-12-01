@@ -10,7 +10,9 @@ import { DataTable } from '@/components/ui/data-table';
 import type { ColumnDef } from '@/components/ui/data-table';
 import { TiempoAtencion } from '@/components/ordenes/TiempoAtencion';
 import { ProveedorDocumentosModal } from '@/components/proveedores/ProveedorDocumentosModal';
-import { Card, CardContent } from '@/components/ui/card';
+import { ResponsiveFilters } from '@/components/common/ResponsiveFilters';
+import { ResumenCompacto } from '@/apps/educacion-medica/components/ResumenCompacto';
+import { CatalogoToolbar } from '@/apps/educacion-medica/components/CatalogoToolbar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -63,6 +65,7 @@ import {
   Pencil,
   Trash2,
   History,
+  ShieldCheck,
 } from 'lucide-react';
 import type { Archivo, ArchivoListItem } from '@/types/archivo.types';
 import type { FormaPago, ProveedorCuentaBancaria } from '@/types/catalogo.types';
@@ -487,6 +490,33 @@ const EXT_BADGE: Record<string, string> = {
   gif:  'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300',
 };
 
+type TabBandeja = 'pendientes' | 'terminadas';
+
+interface OrdenCompraConteo {
+  pendientes: number;
+  terminadas: number;
+}
+
+interface FiltrosBandeja {
+  search: string;
+  creador: number | 'all';
+  empresa: number | 'all';
+  flujo: number | 'all';
+  estado: string;
+}
+
+const FILTROS_INICIALES: FiltrosBandeja = {
+  search: '',
+  creador: 'all',
+  empresa: 'all',
+  flujo: 'all',
+  estado: 'all',
+};
+
+const CODIGOS_TERMINADOS = ['PAGADA', 'CERRADA', 'RECHAZADA', 'CANCELADA'];
+
+const MAX_TERMINADAS = 500;
+
 export default function AutorizacionesOC() {
   usePageTitle('Autorizaciones OC', 'Bandeja de firmas y detalle de autorización');
   const navigate = useNavigate();
@@ -496,8 +526,17 @@ export default function AutorizacionesOC() {
   const sinFirma = hasFirma === false && hasFirmaLegacy === false;
 
   const [loadingDetail, setLoadingDetail] = useState(false);
-  const [loadingOrdenes, setLoadingOrdenes] = useState(true);
-  const [ordenes, setOrdenes] = useState<OrdenCompraResponse[]>([]);
+  const [loadingPendientes, setLoadingPendientes] = useState(true);
+  const [loadingTerminadas, setLoadingTerminadas] = useState(true);
+  const [ordenesPendientes, setOrdenesPendientes] = useState<OrdenCompraResponse[]>([]);
+  const [ordenesTerminadas, setOrdenesTerminadas] = useState<OrdenCompraResponse[]>([]);
+  const [terminadasCargadas, setTerminadasCargadas] = useState(false);
+  const [tab, setTab] = useState<TabBandeja>('pendientes');
+  const [conteo, setConteo] = useState<OrdenCompraConteo>({ pendientes: 0, terminadas: 0 });
+  const [filtrosPorTab, setFiltrosPorTab] = useState<Record<TabBandeja, FiltrosBandeja>>({
+    pendientes: FILTROS_INICIALES,
+    terminadas: FILTROS_INICIALES,
+  });
   const [selectedId, setSelectedId] = useState<number | null>(idOrdenParam);
   const [selectedOrden, setSelectedOrden] = useState<OrdenCompraResponse | null>(null);
   const [documentosProveedorId, setDocumentosProveedorId] = useState<number | null>(null);
@@ -509,11 +548,6 @@ export default function AutorizacionesOC() {
   const [expandedPartidaId, setExpandedPartidaId] = useState<number | null>(null);
   const pasosContainerRef = useRef<HTMLDivElement | null>(null);
 
-  const [search, setSearch] = useState('');
-  const [creadorFilter, setCreadorFilter] = useState<number | 'all'>('all');
-  const [empresaFilter, setEmpresaFilter] = useState<number | 'all'>('all');
-  const [flujoFilter, setFlujoFilter] = useState<number | 'all'>('all');
-  const [estadoFilter, setEstadoFilter] = useState('all');
   const [isFirmarModalOpen, setIsFirmarModalOpen] = useState(false);
   const [isSubmittingFirma, setIsSubmittingFirma] = useState(false);
   const [accionSeleccionada, setAccionSeleccionada] = useState<AccionDisponibleResponse | null>(
@@ -571,10 +605,20 @@ export default function AutorizacionesOC() {
   const mostrarFiltroFlujo = puedeVerTodas || puedeVerPorFlujo;
   const mostrarFiltroCreador = puedeVerTodas || puedeVerPorEmpresa || puedeVerPorFlujo;
 
-  const estados = useMemo(() => {
-    const values = workflowEstados.filter(e => e.activo).sort((a, b) => a.idEstado - b.idEstado);
-    return ['all', ...values.map(e => String(e.idEstado))];
-  }, [workflowEstados]);
+  const ordenes = tab === 'pendientes' ? ordenesPendientes : ordenesTerminadas;
+  const loadingOrdenes = tab === 'pendientes' ? loadingPendientes : loadingTerminadas;
+  const filtros = filtrosPorTab[tab];
+  const actualizarFiltro = <K extends keyof FiltrosBandeja>(clave: K, valor: FiltrosBandeja[K]) =>
+    setFiltrosPorTab((prev) => ({ ...prev, [tab]: { ...prev[tab], [clave]: valor } }));
+  const limpiarFiltros = () => setFiltrosPorTab((prev) => ({ ...prev, [tab]: FILTROS_INICIALES }));
+
+  const estadosDisponibles = useMemo(() => {
+    const activos = workflowEstados.filter((e) => e.activo);
+    const esTerminado = (e: WorkflowEstado) =>
+      Boolean(e.codigo && CODIGOS_TERMINADOS.includes(e.codigo.toUpperCase()));
+    const visibles = tab === 'pendientes' ? activos.filter((e) => !esTerminado(e)) : activos.filter(esTerminado);
+    return visibles.sort((a, b) => a.idEstado - b.idEstado);
+  }, [workflowEstados, tab]);
 
   const creadores = useMemo(() => {
     const map = new Map<number, string>();
@@ -620,17 +664,34 @@ export default function AutorizacionesOC() {
   const formatCurrency = (value: number) =>
     value.toLocaleString('es-MX', { style: 'currency', currency: 'MXN' });
 
-  const fetchOrdenes = useCallback(async () => {
-    setLoadingOrdenes(true);
+  const fetchOrdenes = useCallback(async (destino: TabBandeja) => {
+    const setLoading = destino === 'pendientes' ? setLoadingPendientes : setLoadingTerminadas;
+    const setFilas = destino === 'pendientes' ? setOrdenesPendientes : setOrdenesTerminadas;
+    setLoading(true);
     try {
-      const res = await API.get<ApiResponse<OrdenCompraResponse[]>>('/ordenes');
-      const data = res.data.data || [];
-      setOrdenes(data);
+      const params = new URLSearchParams({
+        grupoEstados: destino,
+        orderBy: 'fechaCreacion',
+        orderDirection: 'desc',
+      });
+      if (destino === 'terminadas') params.set('max', String(MAX_TERMINADAS));
+      const res = await API.get<ApiResponse<OrdenCompraResponse[]>>(`/ordenes?${params.toString()}`);
+      setFilas(res.data.data || []);
     } catch (error: unknown) {
       const err = toApiError(error);
       toast.error(err.message ?? 'Error al cargar bandeja de órdenes');
     } finally {
-      setLoadingOrdenes(false);
+      setLoading(false);
+    }
+  }, []);
+
+  const fetchConteo = useCallback(async () => {
+    try {
+      const res = await API.get<ApiResponse<OrdenCompraConteo>>('/ordenes/conteo');
+      if (res.data.success && res.data.data) {
+        setConteo(res.data.data);
+      }
+    } catch {
     }
   }, []);
 
@@ -725,9 +786,17 @@ export default function AutorizacionesOC() {
     }
   };
 
+  const padronProveedoresCargado = useRef(false);
+  const cargarPadronProveedores = async () => {
+    if (padronProveedoresCargado.current) return;
+    padronProveedoresCargado.current = true;
+    await fetchAllProveedores();
+  };
+
   const fetchDetalle = async (idOrden: number) => {
     try {
       setLoadingDetail(true);
+      void cargarPadronProveedores();
       const [ordenRes, accionesRes, historialRes] = await Promise.all([
         API.get<ApiResponse<OrdenCompraResponse>>(`/ordenes/${idOrden}`),
         API.get<ApiResponse<AccionDisponibleResponse[]>>(`/ordenes/${idOrden}/acciones`).catch(
@@ -926,24 +995,17 @@ export default function AutorizacionesOC() {
 
   useEffect(() => {
     fetchProfileSignature();
-    const cargarDatos = async () => {
-    try {
-      await Promise.all([
-        fetchEstados(),
-        fetchAllWorkflowsFlow(),
-        fetchFormasPago(),
-        fetchAllProveedores(),
-      ]);
+    void Promise.all([fetchEstados(), fetchAllWorkflowsFlow(), fetchFormasPago()]);
+    void fetchConteo();
+    void fetchOrdenes('pendientes');
+  }, [fetchOrdenes, fetchConteo]);
 
-      await fetchOrdenes()
-    } catch (error) {
-      console.error("Error al cargar los datos:", error);
-      setLoadingOrdenes(false);
+  useEffect(() => {
+    if (tab === 'terminadas' && !terminadasCargadas) {
+      setTerminadasCargadas(true);
+      void fetchOrdenes('terminadas');
     }
-  };
-
-  cargarDatos();
-}, [fetchOrdenes]);
+  }, [tab, terminadasCargadas, fetchOrdenes]);
 
   useEffect(() => {
     if (selectedId != null) fetchDetalle(selectedId);
@@ -1353,7 +1415,12 @@ export default function AutorizacionesOC() {
 
       toast.success(`Acción "${accionSeleccionada.tipoAccionNombre}" ejecutada correctamente`);
       cerrarModalFirma();
-      await Promise.all([fetchOrdenes(), fetchDetalle(selectedOrden.idOrden)]);
+      const refrescos: Promise<void>[] = [fetchOrdenes(tab), fetchDetalle(selectedOrden.idOrden)];
+      if (terminadasCargadas && tab === 'pendientes') {
+        refrescos.push(fetchOrdenes('terminadas'));
+      }
+      await Promise.all(refrescos);
+      void fetchConteo();
     } catch (error: unknown) {
       const err = toApiError(error);
       const errorMessage =
@@ -1537,15 +1604,22 @@ export default function AutorizacionesOC() {
     }
   };
 
+  const alcanceAplicado = puedeVerTodas
+    ? 'todas'
+    : [
+        puedeVerPorEmpresa ? 'por empresa' : null,
+        puedeVerPorFlujo ? 'por flujo' : null,
+      ]
+        .filter(Boolean)
+        .join(' y ');
+
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = filtros.search.trim().toLowerCase();
     return ordenes.filter((o) => {
-      const matchEstado = estadoFilter === 'all' || o.idEstado === Number(estadoFilter);
-      const matchCreador = creadorFilter === 'all' || o.idUsuarioCreador === creadorFilter;
-      const matchEmpresa = empresaFilter === 'all' || o.idEmpresa === empresaFilter;
-      const matchFlujo = flujoFilter === 'all' || o.idWorkflow === flujoFilter;
-      const proveedores = [o.idProveedor, ...o.partidas.map((p) => p.idProveedor)]
-        .map((id) => (id ? allProveedoresMap.get(id) : undefined));
+      const matchEstado = filtros.estado === 'all' || o.idEstado === Number(filtros.estado);
+      const matchCreador = filtros.creador === 'all' || o.idUsuarioCreador === filtros.creador;
+      const matchEmpresa = filtros.empresa === 'all' || o.idEmpresa === filtros.empresa;
+      const matchFlujo = filtros.flujo === 'all' || o.idWorkflow === filtros.flujo;
       const matchSearch =
         q.length === 0 ||
         [
@@ -1553,29 +1627,91 @@ export default function AutorizacionesOC() {
           o.razonSocialProveedor,
           o.notaFormaPago,
           o.notasGenerales,
-          ...proveedores.flatMap((p) => [p?.razonSocial, p?.detalle?.personaContactoNombre]),
           ...o.partidas.map((p) => p.descripcion),
         ].some((value) => value?.toLowerCase().includes(q));
       return matchEstado && matchCreador && matchEmpresa && matchFlujo && matchSearch;
     });
-  }, [
-    ordenes,
-    estadoFilter,
-    creadorFilter,
-    empresaFilter,
-    flujoFilter,
-    search,
-    allProveedoresMap,
-  ]);
+  }, [ordenes, filtros]);
+
+  const resumen = useMemo(() => {
+    const total = filtered.length;
+    const monto = filtered.reduce((acc, o) => acc + (o.total || 0), 0);
+
+    if (tab === 'pendientes') {
+      const hoy = new Date();
+      hoy.setHours(0, 0, 0, 0);
+      const en7Dias = new Date(hoy);
+      en7Dias.setDate(en7Dias.getDate() + 7);
+      const conLimite = (o: OrdenCompraResponse) => o.fechaLimitePago ? new Date(o.fechaLimitePago) : null;
+      const vencidas = filtered.filter((o) => {
+        const limite = conLimite(o);
+        return limite !== null && limite < hoy;
+      }).length;
+      const porVencer = filtered.filter((o) => {
+        const limite = conLimite(o);
+        return limite !== null && limite >= hoy && limite <= en7Dias;
+      }).length;
+
+      return [
+        { label: 'pendientes', value: total, dotClassName: 'bg-amber-500' },
+        { label: 'monto pendiente', value: formatCurrency(monto), dotClassName: 'bg-sky-500' },
+        { label: 'pago vencido', value: vencidas, dotClassName: 'bg-rose-500' },
+        { label: 'pago en 7 días', value: porVencer, dotClassName: 'bg-emerald-500' },
+      ];
+    }
+
+    const codigoAEstado = new Map(
+      workflowEstados.filter((e) => e.codigo).map((e) => [e.codigo as string, e.idEstado])
+    );
+    const idCerrada = codigoAEstado.get('CERRADA');
+    const idRechazada = codigoAEstado.get('RECHAZADA');
+    const idCancelada = codigoAEstado.get('CANCELADA');
+    const idPagada = codigoAEstado.get('PAGADA');
+    const contar = (idEstado: number | undefined) =>
+      idEstado === undefined ? 0 : filtered.filter((o) => o.idEstado === idEstado).length;
+
+    return [
+      { label: 'terminadas', value: total, dotClassName: 'bg-emerald-500' },
+      { label: 'monto total', value: formatCurrency(monto), dotClassName: 'bg-sky-500' },
+      { label: 'cerradas', value: contar(idCerrada), dotClassName: 'bg-slate-400' },
+      {
+        label: 'rechazadas o canceladas',
+        value: contar(idRechazada) + contar(idCancelada),
+        dotClassName: 'bg-rose-500',
+      },
+      { label: 'pagadas', value: contar(idPagada), dotClassName: 'bg-amber-500' },
+    ];
+  }, [filtered, tab, workflowEstados]);
+
+  const filtrosActivos = useMemo(() => {
+    let n = 0;
+    if (filtros.creador !== 'all') n++;
+    if (filtros.empresa !== 'all') n++;
+    if (filtros.flujo !== 'all') n++;
+    if (filtros.estado !== 'all') n++;
+    return n;
+  }, [filtros]);
+
+  const subtitleBandeja = useMemo(() => {
+    if (loadingOrdenes) return 'Cargando órdenes…';
+
+    if (tab === 'pendientes') {
+      return 'Órdenes que aún no están pagadas, cerradas, rechazadas ni canceladas.';
+    }
+
+    const base = 'Órdenes pagadas, cerradas, rechazadas o canceladas.';
+    const cargadas = ordenes.length;
+    return conteo.terminadas > cargadas
+      ? `${base} Se muestran las ${cargadas} más recientes de ${conteo.terminadas}.`
+      : base;
+  }, [loadingOrdenes, tab, conteo.terminadas, ordenes.length]);
 
   const columns: ColumnDef<OrdenCompraResponse>[] = useMemo(() => [
     {
       accessorKey: 'folio',
       header: 'Folio',
       cell: ({ row }) => {
-        const razonSocial = row.original.idProveedor
-          ? allProveedoresMap.get(row.original.idProveedor)?.razonSocial
-          : null;
+        const razonSocial = row.original.razonSocialProveedor;
         return (
           <div className="flex flex-col">
             <span className="font-medium">{row.original.folio}</span>
@@ -1690,116 +1826,195 @@ export default function AutorizacionesOC() {
         </div>
       ),
     },
-  ], [workflowEstados, navigate, allProveedoresMap]);
-
-  const alcanceAplicado = puedeVerTodas
-    ? 'todas'
-    : [
-        puedeVerPorEmpresa ? 'por empresa' : null,
-        puedeVerPorFlujo ? 'por flujo' : null,
-      ]
-        .filter(Boolean)
-        .join(' y ');
+  ], [workflowEstados, navigate]);
 
   return (
     <div className="space-y-6">
       {sinFirma && <SignatureAlert />}
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-        <div className="space-y-4 xl:col-span-12">
-          <Card>
-            <CardContent className="grid grid-cols-1 gap-3 pt-6 md:grid-cols-4 2xl:grid-cols-6">
-              <div className="relative md:col-span-2">
-                <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-                <Input
-                  className="pl-9"
-                  placeholder="Buscar por folio, proveedor, contacto, notas o partidas"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
-              </div>
-              <select
-                className="h-10 rounded-md border border-input bg-background px-3 text-sm"
-                value={estadoFilter}
-                onChange={(e) => setEstadoFilter(e.target.value)}
-              >
-                {estados.map((e) => (
-                  <option key={e} value={e}>
-                    {e === 'all'
-                      ? 'Todos los estados'
-                      : getEstadoInfo(Number(e)).nombre}
-                  </option>
-                ))}
-              </select>
-              {mostrarFiltroCreador && (
-                <select
-                  className="h-10 rounded-md border border-input bg-background px-3 text-sm"
-                  value={creadorFilter}
-                  onChange={(e) => setCreadorFilter(e.target.value === 'all' ? 'all' : Number(e.target.value))}
+      <CatalogoToolbar
+        left={
+          <>
+            <Tabs value={tab} onValueChange={(v) => setTab(v as TabBandeja)}>
+              <TabsList className="grid h-9 w-auto grid-cols-2 gap-1 rounded-lg bg-muted/60 p-1">
+                <TabsTrigger
+                  value="pendientes"
+                  className="group gap-1.5 rounded-lg border-0 px-2 text-xs font-semibold text-muted-foreground transition-colors data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-sm"
                 >
-                  <option value="all">Todos los creadores</option>
-                  {creadores.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.nombre}
-                    </option>
-                  ))}
-                </select>
-              )}
-              <select
-                className="h-10 rounded-md border border-input bg-background px-3 text-sm"
-                value={empresaFilter}
-                onChange={(e) => setEmpresaFilter(e.target.value === 'all' ? 'all' : Number(e.target.value))}
-              >
-                <option value="all">Todas las empresas</option>
-                {empresas.map((emp) => (
-                  <option key={emp.id} value={emp.id}>
-                    {emp.nombre}
-                  </option>
-                ))}
-              </select>
-              {mostrarFiltroFlujo && (
-                <select
-                  className="h-10 rounded-md border border-input bg-background px-3 text-sm"
-                  value={flujoFilter}
-                  onChange={(e) => setFlujoFilter(e.target.value === 'all' ? 'all' : Number(e.target.value))}
+                  Pendientes
+                  <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-bold text-foreground group-data-[state=active]:bg-primary-foreground group-data-[state=active]:text-primary">
+                    {conteo.pendientes}
+                  </span>
+                </TabsTrigger>
+                <TabsTrigger
+                  value="terminadas"
+                  className="group gap-1.5 rounded-lg border-0 px-2 text-xs font-semibold text-muted-foreground transition-colors data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-sm"
                 >
-                  <option value="all">Todos los flujos</option>
-                  {flujos.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.nombre}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </CardContent>
-          </Card>
+                  Terminadas
+                  <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-bold text-foreground group-data-[state=active]:bg-primary-foreground group-data-[state=active]:text-primary">
+                    {conteo.terminadas}
+                  </span>
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
+            {alcanceAplicado && (
+              <span className="hidden items-center gap-1.5 text-[11px] text-muted-foreground xl:inline-flex">
+                <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+                Alcance: {alcanceAplicado}
+              </span>
+            )}
+          </>
+        }
+        right={
+          <>
+            <div className="relative w-full sm:w-72">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <Input
+                className="h-9 rounded-lg border-slate-200 bg-slate-50/60 pl-8 text-xs dark:border-slate-800 dark:bg-slate-900/40"
+                placeholder="Buscar por folio, proveedor, notas o partidas"
+                value={filtros.search}
+                onChange={(e) => actualizarFiltro('search', e.target.value)}
+              />
+            </div>
+            <ResponsiveFilters
+              activeCount={filtrosActivos}
+              onClear={limpiarFiltros}
+              title="Filtros de la bandeja"
+              description="Acota las órdenes por creador, empresa, flujo y estado."
+              desktopWidthClassName="w-[420px]"
+            >
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {mostrarFiltroCreador && (
+                  <div className="space-y-1">
+                    <label htmlFor="filtro-creador" className="text-xs font-medium text-muted-foreground">Creador</label>
+                    <Select
+                      value={String(filtros.creador)}
+                      onValueChange={(v) => actualizarFiltro('creador', v === 'all' ? 'all' : Number(v))}
+                    >
+                      <SelectTrigger id="filtro-creador" className="h-9 rounded-lg border-slate-200 bg-slate-50/60 text-xs dark:border-slate-800 dark:bg-slate-900/40">
+                        <SelectValue placeholder="Todos los creadores" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">Todos los creadores</SelectItem>
+                        {creadores.map((c) => (
+                          <SelectItem key={c.id} value={String(c.id)}>
+                            {c.nombre}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
 
-          <DataTable
-            columns={columns}
-            data={filtered}
-            title="Órdenes pendientes para autorización"
-            subtitle={
-              loadingOrdenes
-                ? 'Cargando…'
-                : `Total: ${filtered.length}${alcanceAplicado ? ` · Alcance: ${alcanceAplicado}` : ''}`
-            }
-            pagination
-            pageSize={10}
-            loading={loadingOrdenes}
-            globalFilter={false}
-            showRefreshButton
-            onRefresh={fetchOrdenes}
-            filterConfig={{
-              tableId: 'autorizaciones-oc-v2',
-              searchableColumns: ['folio'],
-              defaultSearchColumns: ['folio'],
-            }}
-            onRowClick={(row) => { setSelectedId((row as OrdenCompraResponse).idOrden); setIsDetailDrawerOpen(true); }}
-            isRowSelected={(row) => (row as OrdenCompraResponse).idOrden === selectedId}
-            height={460}
-          />
-        </div>
-      </div>
+                <div className="space-y-1">
+                  <label htmlFor="filtro-empresa" className="text-xs font-medium text-muted-foreground">Empresa</label>
+                  <Select
+                    value={String(filtros.empresa)}
+                    onValueChange={(v) => actualizarFiltro('empresa', v === 'all' ? 'all' : Number(v))}
+                  >
+                    <SelectTrigger id="filtro-empresa" className="h-9 rounded-lg border-slate-200 bg-slate-50/60 text-xs dark:border-slate-800 dark:bg-slate-900/40">
+                      <SelectValue placeholder="Todas las empresas" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Todas las empresas</SelectItem>
+                      {empresas.map((emp) => (
+                        <SelectItem key={emp.id} value={String(emp.id)}>
+                          {emp.nombre}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                {mostrarFiltroFlujo && (
+                  <div className="space-y-1">
+                    <label htmlFor="filtro-flujo" className="text-xs font-medium text-muted-foreground">Flujo</label>
+                    <Select
+                      value={String(filtros.flujo)}
+                      onValueChange={(v) => actualizarFiltro('flujo', v === 'all' ? 'all' : Number(v))}
+                    >
+                      <SelectTrigger id="filtro-flujo" className="h-9 rounded-lg border-slate-200 bg-slate-50/60 text-xs dark:border-slate-800 dark:bg-slate-900/40">
+                        <SelectValue placeholder="Todos los flujos" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">Todos los flujos</SelectItem>
+                        {flujos.map((f) => (
+                          <SelectItem key={f.id} value={String(f.id)}>
+                            {f.nombre}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+
+                <div className="space-y-1">
+                  <label htmlFor="filtro-estado" className="text-xs font-medium text-muted-foreground">Estado</label>
+                  <Select
+                    value={filtros.estado}
+                    onValueChange={(v) => actualizarFiltro('estado', v)}
+                  >
+                    <SelectTrigger id="filtro-estado" className="h-9 rounded-lg border-slate-200 bg-slate-50/60 text-xs dark:border-slate-800 dark:bg-slate-900/40">
+                      <SelectValue placeholder="Todos los estados" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Todos los estados</SelectItem>
+                      {estadosDisponibles.map((e) => (
+                        <SelectItem key={e.idEstado} value={String(e.idEstado)}>
+                          {e.nombre ?? `Estado ${e.idEstado}`}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+            </ResponsiveFilters>
+          </>
+        }
+        onRefresh={() => { void fetchOrdenes(tab); void fetchConteo(); }}
+        refreshing={loadingOrdenes}
+        refreshLabel="Actualizar bandeja"
+      />
+
+      <ResumenCompacto items={resumen} loading={loadingOrdenes} />
+
+      {tab === 'pendientes' && (
+        <DataTable
+          columns={columns}
+          data={filtered}
+          title="Órdenes pendientes"
+          subtitle={subtitleBandeja}
+          showRowCount
+          showDensityToggle
+          showColumnToggle
+          pagination
+          pageSize={10}
+          loading={loadingOrdenes}
+          globalFilter={false}
+          onRowClick={(row) => { setSelectedId((row as OrdenCompraResponse).idOrden); setIsDetailDrawerOpen(true); }}
+          isRowSelected={(row) => (row as OrdenCompraResponse).idOrden === selectedId}
+          height={460}
+        />
+      )}
+
+      {tab === 'terminadas' && (
+        <DataTable
+          columns={columns}
+          data={filtered}
+          title="Órdenes terminadas"
+          subtitle={subtitleBandeja}
+          showRowCount
+          showDensityToggle
+          showColumnToggle
+          pagination
+          pageSize={10}
+          loading={loadingOrdenes}
+          globalFilter={false}
+          onRowClick={(row) => { setSelectedId((row as OrdenCompraResponse).idOrden); setIsDetailDrawerOpen(true); }}
+          isRowSelected={(row) => (row as OrdenCompraResponse).idOrden === selectedId}
+          height={460}
+        />
+      )}
 
       <Modal
         id="modal-detalle-oc"

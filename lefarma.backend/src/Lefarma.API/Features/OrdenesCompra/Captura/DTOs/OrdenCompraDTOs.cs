@@ -98,9 +98,16 @@ namespace Lefarma.API.Features.OrdenesCompra.Captura.DTOs
         public int? IdWorkflow { get; set; }
         public int? IdUsuarioCreador { get; set; }
         public bool? SoloEnvioConcentrado { get; set; }
+        public string? GrupoEstados { get; set; }
         public int? Max { get; set; }
         public string? OrderBy { get; set; } = "FechaCreacion";
         public string? OrderDirection { get; set; } = "desc";
+    }
+
+    public class OrdenCompraConteoResponse
+    {
+        public int Pendientes { get; set; }
+        public int Terminadas { get; set; }
     }
 
     public class CreateOrdenCompraRequest

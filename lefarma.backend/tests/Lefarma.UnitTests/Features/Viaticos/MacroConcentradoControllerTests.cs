@@ -1,6 +1,11 @@
 using System.Security.Claims;
 using System.Text;
+using ErrorOr;
 using FluentAssertions;
+using Lefarma.API.Domain.Entities.Config;
+using Lefarma.API.Domain.Entities.Operaciones;
+using Lefarma.API.Domain.Interfaces.Config;
+using Lefarma.API.Features.Config.Workflows.DTOs;
 using Lefarma.API.Features.Viaticos;
 using Lefarma.API.Features.Viaticos.DTOs;
 using Lefarma.API.Features.OrdenesCompra.Firmas;
@@ -9,6 +14,7 @@ using Lefarma.API.Shared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Xunit;
@@ -17,6 +23,9 @@ namespace Lefarma.UnitTests.Features.Viaticos;
 
 public class MacroConcentradoControllerTests
 {
+    private const int IdEstadoPreparacion = 20;
+    private const int IdPasoEnvio = 7;
+
     [Fact]
     public async Task Enviar_GuardaElPdfEnAppDocumentos()
     {
@@ -25,16 +34,42 @@ public class MacroConcentradoControllerTests
             .Options;
         var lefarmaOptions = new DbContextOptionsBuilder<ApplicationDbContext>()
             .UseInMemoryDatabase($"lefarma-{Guid.NewGuid()}")
+            .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning))
             .Options;
 
         await using var asokam = new AsokamDbContext(asokamOptions);
         await using var lefarma = new ApplicationDbContext(lefarmaOptions);
 
+        lefarma.WorkflowEstados.Add(new WorkflowEstados
+        {
+            IdEstado = IdEstadoPreparacion,
+            Codigo = "PREPARACION",
+            Nombre = "Preparación",
+            Activo = true
+        });
+        lefarma.OrdenesCompra.AddRange(
+            new OrdenCompra { IdOrden = 1, Folio = "OC-2026-00336", IdEstado = IdEstadoPreparacion, IdPasoActual = IdPasoEnvio, IdWorkflow = 1 },
+            new OrdenCompra { IdOrden = 2, Folio = "OC-2026-00335", IdEstado = IdEstadoPreparacion, IdPasoActual = IdPasoEnvio, IdWorkflow = 1 });
+        await lefarma.SaveChangesAsync();
+
+        var workflowRepo = new Mock<IWorkflowRepository>();
+        workflowRepo
+            .Setup(r => r.GetAccionesDisponiblesAsync(IdPasoEnvio))
+            .ReturnsAsync(new List<WorkflowAccion>
+            {
+                new WorkflowAccion { IdAccion = 11, IdPasoOrigen = IdPasoEnvio, IdTipoAccion = 1, EnviaConcentrado = true, Activo = true }
+            });
+
+        var firmasService = new Mock<IOrdenCompraFirmasService>();
+        firmasService
+            .Setup(s => s.FirmarAsync(It.IsAny<int>(), It.IsAny<FirmarRequest>(), It.IsAny<int>()))
+            .ReturnsAsync(ErrorOrFactory.From<FirmarResponse>(new FirmarResponse { Exitoso = true }));
+
         var controller = new MacroConcentradoController(
             lefarma,
             asokam,
-            Mock.Of<Lefarma.API.Domain.Interfaces.Config.IWorkflowRepository>(),
-            Mock.Of<IOrdenCompraFirmasService>(),
+            workflowRepo.Object,
+            firmasService.Object,
             NullLogger<MacroConcentradoController>.Instance)
         {
             ControllerContext = new ControllerContext

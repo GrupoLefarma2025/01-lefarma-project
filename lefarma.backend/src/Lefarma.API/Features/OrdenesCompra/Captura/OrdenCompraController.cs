@@ -56,6 +56,18 @@ namespace Lefarma.API.Features.OrdenesCompra.Captura
             { Success = true, Message = "Órdenes obtenidas exitosamente.", Data = data }));
         }
 
+        [HttpGet("conteo")]
+        [SwaggerOperation(Summary = "Contar ordenes de compra pendientes y terminadas")]
+        public async Task<IActionResult> GetConteo([FromQuery] OrdenCompraRequest? query)
+        {
+            query ??= new OrdenCompraRequest();
+
+            var alcance = await _visibilidad.ResolverAsync(GetUserId(), HttpContext.RequestAborted);
+            var result = await _service.GetConteoAsync(query, alcance, HttpContext.RequestAborted);
+            return result.ToActionResult(this, data => Ok(new ApiResponse<OrdenCompraConteoResponse>
+            { Success = true, Message = "Conteo de órdenes obtenido exitosamente.", Data = data }));
+        }
+
         [HttpGet("{id}")]
         [SwaggerOperation(Summary = "Obtener orden de compra por ID")]
         public async Task<IActionResult> GetById(int id)
