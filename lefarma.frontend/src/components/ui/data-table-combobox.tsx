@@ -160,7 +160,7 @@ export function DataTableComboBox(props: DataTableComboBoxProps) {
         <SelectTrigger
           id={triggerId}
           className={cn(
-            'h-9 w-full border-border bg-background',
+            'h-8 w-full rounded-full border-border/60 bg-background pl-3 pr-2 text-xs font-medium shadow-none transition-colors hover:bg-muted/40 data-[state=open]:bg-muted/60 focus:ring-2 focus:ring-ring/30 [&>svg]:h-3.5 [&>svg]:w-3.5 [&>svg]:opacity-60',
             error && 'border-destructive'
           )}
           aria-label={label}
@@ -169,9 +169,9 @@ export function DataTableComboBox(props: DataTableComboBoxProps) {
         >
           <SelectValue placeholder={placeholderActual} />
         </SelectTrigger>
-        <SelectContent>
+        <SelectContent className="rounded-xl border-border/70 shadow-xl">
           {opciones.map((opcion) => (
-            <SelectItem key={opcion.value} value={opcion.value}>
+            <SelectItem key={opcion.value} value={opcion.value} className="rounded-lg text-xs">
               {opcion.label}
             </SelectItem>
           ))}
