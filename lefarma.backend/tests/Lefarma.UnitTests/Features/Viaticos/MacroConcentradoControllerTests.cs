@@ -3,12 +3,14 @@ using System.Text;
 using FluentAssertions;
 using Lefarma.API.Features.Viaticos;
 using Lefarma.API.Features.Viaticos.DTOs;
+using Lefarma.API.Features.OrdenesCompra.Firmas;
 using Lefarma.API.Infrastructure.Data;
 using Lefarma.API.Shared.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 using Xunit;
 
 namespace Lefarma.UnitTests.Features.Viaticos;
@@ -31,6 +33,8 @@ public class MacroConcentradoControllerTests
         var controller = new MacroConcentradoController(
             lefarma,
             asokam,
+            Mock.Of<Lefarma.API.Domain.Interfaces.Config.IWorkflowRepository>(),
+            Mock.Of<IOrdenCompraFirmasService>(),
             NullLogger<MacroConcentradoController>.Instance)
         {
             ControllerContext = new ControllerContext

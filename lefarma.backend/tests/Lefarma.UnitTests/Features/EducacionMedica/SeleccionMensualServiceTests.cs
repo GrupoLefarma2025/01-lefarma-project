@@ -1356,7 +1356,7 @@ public class SeleccionMensualServiceTests
                             TipoAccionNombre = "Autorizar",
                         },
                     ])
-                    : ErrorOrFactory.From<IEnumerable<AccionDisponibleResponse>>([]));
+                    : ErrorOrFactory.From<IEnumerable<AccionDisponibleResponse>>(Array.Empty<AccionDisponibleResponse>()));
 
         var service = CreateService(repo, workflow: workflow, workflowQuery: queryMock, asokam: asokam);
         var lista = await service.GetAllAsync(null, null, idUsuario: 10);

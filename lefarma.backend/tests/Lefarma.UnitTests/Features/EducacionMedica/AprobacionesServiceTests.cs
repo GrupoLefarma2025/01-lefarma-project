@@ -60,7 +60,7 @@ public class AprobacionesServiceTests
             {
                 if (!pasosConAccion.Contains(idPasoActual))
                 {
-                    return ErrorOrFactory.From<IEnumerable<AccionDisponibleResponse>>([]);
+                    return ErrorOrFactory.From<IEnumerable<AccionDisponibleResponse>>(Array.Empty<AccionDisponibleResponse>());
                 }
 
                 return ErrorOrFactory.From<IEnumerable<AccionDisponibleResponse>>(
@@ -176,7 +176,7 @@ public class AprobacionesServiceTests
             {
                 if (!pasosConAccion.Contains(idPasoActual))
                 {
-                    return ErrorOrFactory.From<IEnumerable<AccionDisponibleResponse>>([]);
+                    return ErrorOrFactory.From<IEnumerable<AccionDisponibleResponse>>(Array.Empty<AccionDisponibleResponse>());
                 }
 
                 return ErrorOrFactory.From<IEnumerable<AccionDisponibleResponse>>(
