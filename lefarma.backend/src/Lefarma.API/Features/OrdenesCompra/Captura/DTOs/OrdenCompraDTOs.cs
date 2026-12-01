@@ -1,4 +1,5 @@
 using Lefarma.API.Domain.Entities.Operaciones;
+using Lefarma.API.Shared.Models;
 
 namespace Lefarma.API.Features.OrdenesCompra.Captura.DTOs
 {
@@ -94,11 +95,20 @@ namespace Lefarma.API.Features.OrdenesCompra.Captura.DTOs
     {
         public int? IdEmpresa { get; set; }
         public int? IdSucursal { get; set; }
+        public int? IdArea { get; set; }
+        public int? IdTipoGasto { get; set; }
         public int? IdEstado { get; set; }
         public int? IdWorkflow { get; set; }
         public int? IdUsuarioCreador { get; set; }
         public bool? SoloEnvioConcentrado { get; set; }
         public string? GrupoEstados { get; set; }
+        public string? Buscar { get; set; }
+        public int? AnioCreacion { get; set; }
+        public decimal? MontoMin { get; set; }
+        public decimal? MontoMax { get; set; }
+        public bool? SoloVencidas { get; set; }
+        public int Page { get; set; } = 1;
+        public int PageSize { get; set; } = 10;
         public int? Max { get; set; }
         public string? OrderBy { get; set; } = "FechaCreacion";
         public string? OrderDirection { get; set; } = "desc";
@@ -108,6 +118,35 @@ namespace Lefarma.API.Features.OrdenesCompra.Captura.DTOs
     {
         public int Pendientes { get; set; }
         public int Terminadas { get; set; }
+    }
+
+    public class OrdenCompraBandejaResumen
+    {
+        public int Total { get; set; }
+        public decimal MontoTotal { get; set; }
+        public int Vencidas { get; set; }
+        public int PorVencerSieteDias { get; set; }
+        public int Pagadas { get; set; }
+        public int Cerradas { get; set; }
+        public int Rechazadas { get; set; }
+        public int Canceladas { get; set; }
+    }
+
+    public class OrdenCompraBandejaResponse : PagedResult<OrdenCompraResponse>
+    {
+        public OrdenCompraBandejaResumen Resumen { get; set; } = new();
+    }
+
+    public class OrdenCompraCreadorResponse
+    {
+        public int IdUsuario { get; set; }
+        public string Nombre { get; set; } = string.Empty;
+    }
+
+    public class OrdenCompraFlujoResponse
+    {
+        public int IdWorkflow { get; set; }
+        public string Nombre { get; set; } = string.Empty;
     }
 
     public class CreateOrdenCompraRequest

@@ -68,6 +68,38 @@ namespace Lefarma.API.Features.OrdenesCompra.Captura
             { Success = true, Message = "Conteo de órdenes obtenido exitosamente.", Data = data }));
         }
 
+        [HttpGet("bandeja")]
+        [SwaggerOperation(Summary = "Bandeja de ordenes de compra paginada")]
+        public async Task<IActionResult> GetBandeja([FromQuery] OrdenCompraRequest? query)
+        {
+            query ??= new OrdenCompraRequest();
+
+            var alcance = await _visibilidad.ResolverAsync(GetUserId(), HttpContext.RequestAborted);
+            var result = await _service.GetBandejaAsync(query, alcance, HttpContext.RequestAborted);
+            return result.ToActionResult(this, data => Ok(new ApiResponse<OrdenCompraBandejaResponse>
+            { Success = true, Message = "Bandeja de órdenes obtenida exitosamente.", Data = data }));
+        }
+
+        [HttpGet("creadores")]
+        [SwaggerOperation(Summary = "Creadores de ordenes de compra visibles para el usuario")]
+        public async Task<IActionResult> GetCreadores()
+        {
+            var alcance = await _visibilidad.ResolverAsync(GetUserId(), HttpContext.RequestAborted);
+            var result = await _service.GetCreadoresAsync(alcance, HttpContext.RequestAborted);
+            return result.ToActionResult(this, data => Ok(new ApiResponse<IEnumerable<OrdenCompraCreadorResponse>>
+            { Success = true, Message = "Creadores obtenidos exitosamente.", Data = data }));
+        }
+
+        [HttpGet("flujos")]
+        [SwaggerOperation(Summary = "Flujos de ordenes de compra visibles para el usuario")]
+        public async Task<IActionResult> GetFlujos()
+        {
+            var alcance = await _visibilidad.ResolverAsync(GetUserId(), HttpContext.RequestAborted);
+            var result = await _service.GetFlujosAsync(alcance, HttpContext.RequestAborted);
+            return result.ToActionResult(this, data => Ok(new ApiResponse<IEnumerable<OrdenCompraFlujoResponse>>
+            { Success = true, Message = "Flujos obtenidos exitosamente.", Data = data }));
+        }
+
         [HttpGet("{id}")]
         [SwaggerOperation(Summary = "Obtener orden de compra por ID")]
         public async Task<IActionResult> GetById(int id)

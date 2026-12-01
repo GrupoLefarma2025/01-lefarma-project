@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { Modal } from '@/components/ui/modal';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -54,6 +55,8 @@ import {
   AlertCircle,
   XCircle,
   AlertTriangle,
+  CircleDollarSign,
+  CalendarClock,
   UserRound,
   Printer,
   MoveRight,
@@ -65,10 +68,9 @@ import {
   Pencil,
   Trash2,
   History,
-  ShieldCheck,
 } from 'lucide-react';
 import type { Archivo, ArchivoListItem } from '@/types/archivo.types';
-import type { FormaPago, ProveedorCuentaBancaria } from '@/types/catalogo.types';
+import type { FormaPago, ProveedorCuentaBancaria, TipoGasto } from '@/types/catalogo.types';
 import { FileUploader } from '@/components/archivos/FileUploader';
 import { FileViewer } from '@/components/archivos/FileViewer';
 import { archivoService } from '@/services/archivoService';
@@ -95,7 +97,10 @@ import { OrdenCompraPDF } from '@/components/ordenes/OrdenCompraPDF';
 import { toApiError } from '@/utils/errors';
 import { etiquetaResponsables, nombresResponsablesPaso, tituloPasoResponsable } from '@/utils/responsablesPaso';
 import { useAuthStore } from '@/shared/auth/authStore';
+import { authService } from '@/shared/auth/authService';
 import { SignatureAlert } from '@/components/common/SignatureAlert';
+import type { PaginationState } from '@tanstack/react-table';
+import type { Empresa } from '@/types/auth.types';
 
 interface AccionDisponibleResponse {
   idAccion: number;
@@ -497,12 +502,47 @@ interface OrdenCompraConteo {
   terminadas: number;
 }
 
+interface OrdenCompraBandejaResumen {
+  total: number;
+  montoTotal: number;
+  vencidas: number;
+  porVencerSieteDias: number;
+  pagadas: number;
+  cerradas: number;
+  rechazadas: number;
+  canceladas: number;
+}
+
+interface OrdenCompraBandejaResponse {
+  items: OrdenCompraResponse[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  resumen: OrdenCompraBandejaResumen;
+}
+
+interface OrdenCompraCreador {
+  idUsuario: number;
+  nombre: string;
+}
+
+interface OrdenCompraFlujo {
+  idWorkflow: number;
+  nombre: string;
+}
+
 interface FiltrosBandeja {
   search: string;
   creador: number | 'all';
   empresa: number | 'all';
   flujo: number | 'all';
   estado: string;
+  anio: string;
+  tipoGasto: number | 'all';
+  montoMin: string;
+  montoMax: string;
+  soloVencidas: boolean;
 }
 
 const FILTROS_INICIALES: FiltrosBandeja = {
@@ -511,11 +551,25 @@ const FILTROS_INICIALES: FiltrosBandeja = {
   empresa: 'all',
   flujo: 'all',
   estado: 'all',
+  anio: 'all',
+  tipoGasto: 'all',
+  montoMin: '',
+  montoMax: '',
+  soloVencidas: false,
 };
 
 const CODIGOS_TERMINADOS = ['PAGADA', 'CERRADA', 'RECHAZADA', 'CANCELADA'];
 
-const MAX_TERMINADAS = 500;
+const RESUMEN_VACIO: OrdenCompraBandejaResumen = {
+  total: 0,
+  montoTotal: 0,
+  vencidas: 0,
+  porVencerSieteDias: 0,
+  pagadas: 0,
+  cerradas: 0,
+  rechazadas: 0,
+  canceladas: 0,
+};
 
 export default function AutorizacionesOC() {
   usePageTitle('Autorizaciones OC', 'Bandeja de firmas y detalle de autorización');
@@ -530,9 +584,25 @@ export default function AutorizacionesOC() {
   const [loadingTerminadas, setLoadingTerminadas] = useState(true);
   const [ordenesPendientes, setOrdenesPendientes] = useState<OrdenCompraResponse[]>([]);
   const [ordenesTerminadas, setOrdenesTerminadas] = useState<OrdenCompraResponse[]>([]);
-  const [terminadasCargadas, setTerminadasCargadas] = useState(false);
   const [tab, setTab] = useState<TabBandeja>('pendientes');
   const [conteo, setConteo] = useState<OrdenCompraConteo>({ pendientes: 0, terminadas: 0 });
+  const [paginacion, setPaginacion] = useState<Record<TabBandeja, PaginationState>>({
+    pendientes: { pageIndex: 0, pageSize: 10 },
+    terminadas: { pageIndex: 0, pageSize: 10 },
+  });
+  const [totales, setTotales] = useState<Record<TabBandeja, number>>({ pendientes: 0, terminadas: 0 });
+  const [resumenes, setResumenes] = useState<Record<TabBandeja, OrdenCompraBandejaResumen>>({
+    pendientes: RESUMEN_VACIO,
+    terminadas: RESUMEN_VACIO,
+  });
+  const [busquedaDebounced, setBusquedaDebounced] = useState<Record<TabBandeja, string>>({
+    pendientes: '',
+    terminadas: '',
+  });
+  const [creadores, setCreadores] = useState<OrdenCompraCreador[]>([]);
+  const [flujosFiltro, setFlujosFiltro] = useState<OrdenCompraFlujo[]>([]);
+  const [empresas, setEmpresas] = useState<Empresa[]>([]);
+  const [tiposGasto, setTiposGasto] = useState<TipoGasto[]>([]);
   const [filtrosPorTab, setFiltrosPorTab] = useState<Record<TabBandeja, FiltrosBandeja>>({
     pendientes: FILTROS_INICIALES,
     terminadas: FILTROS_INICIALES,
@@ -608,9 +678,21 @@ export default function AutorizacionesOC() {
   const ordenes = tab === 'pendientes' ? ordenesPendientes : ordenesTerminadas;
   const loadingOrdenes = tab === 'pendientes' ? loadingPendientes : loadingTerminadas;
   const filtros = filtrosPorTab[tab];
-  const actualizarFiltro = <K extends keyof FiltrosBandeja>(clave: K, valor: FiltrosBandeja[K]) =>
+  const actualizarFiltro = <K extends keyof FiltrosBandeja>(clave: K, valor: FiltrosBandeja[K]) => {
     setFiltrosPorTab((prev) => ({ ...prev, [tab]: { ...prev[tab], [clave]: valor } }));
-  const limpiarFiltros = () => setFiltrosPorTab((prev) => ({ ...prev, [tab]: FILTROS_INICIALES }));
+    if (clave !== 'search') {
+      setPaginacion((prev) =>
+        prev[tab].pageIndex === 0 ? prev : { ...prev, [tab]: { ...prev[tab], pageIndex: 0 } }
+      );
+    }
+  };
+  const limpiarFiltros = () => {
+    setFiltrosPorTab((prev) => ({ ...prev, [tab]: FILTROS_INICIALES }));
+    setBusquedaDebounced((prev) => (prev[tab] === '' ? prev : { ...prev, [tab]: '' }));
+    setPaginacion((prev) =>
+      prev[tab].pageIndex === 0 ? prev : { ...prev, [tab]: { ...prev[tab], pageIndex: 0 } }
+    );
+  };
 
   const estadosDisponibles = useMemo(() => {
     const activos = workflowEstados.filter((e) => e.activo);
@@ -620,41 +702,10 @@ export default function AutorizacionesOC() {
     return visibles.sort((a, b) => a.idEstado - b.idEstado);
   }, [workflowEstados, tab]);
 
-  const creadores = useMemo(() => {
-    const map = new Map<number, string>();
-    ordenes.forEach((o) => {
-      if (o.idUsuarioCreador && o.solicitanteNombre) {
-        map.set(o.idUsuarioCreador, o.solicitanteNombre);
-      }
-    });
-    return Array.from(map.entries())
-      .sort((a, b) => a[1].localeCompare(b[1]))
-      .map(([id, nombre]) => ({ id, nombre }));
-  }, [ordenes]);
-
-  const empresas = useMemo(() => {
-    const map = new Map<number, string>();
-    ordenes.forEach((o) => {
-      if (o.empresaNombre) {
-        map.set(o.idEmpresa, o.empresaNombre);
-      }
-    });
-    return Array.from(map.entries())
-      .sort((a, b) => a[1].localeCompare(b[1]))
-      .map(([id, nombre]) => ({ id, nombre }));
-  }, [ordenes]);
-
-  const flujos = useMemo(() => {
-    const map = new Map<number, string>();
-    ordenes.forEach((o) => {
-      if (o.idWorkflow) {
-        map.set(o.idWorkflow, o.nombreWorkflow || `#${o.idWorkflow}`);
-      }
-    });
-    return Array.from(map.entries())
-      .sort((a, b) => a[1].localeCompare(b[1]))
-      .map(([id, nombre]) => ({ id, nombre }));
-  }, [ordenes]);
+  const aniosDisponibles = useMemo(() => {
+    const actual = new Date().getFullYear();
+    return Array.from({ length: 6 }, (_, i) => actual - i);
+  }, []);
 
   const getEstadoInfo = (idEstado: number | null | undefined) => {
     if (idEstado == null) return { nombre: 'Desconocido', color: '#94a3b8' };
@@ -664,19 +715,45 @@ export default function AutorizacionesOC() {
   const formatCurrency = (value: number) =>
     value.toLocaleString('es-MX', { style: 'currency', currency: 'MXN' });
 
-  const fetchOrdenes = useCallback(async (destino: TabBandeja) => {
+  const fetchOrdenes = useCallback(async (
+    destino: TabBandeja,
+    pagina: PaginationState,
+    filtrosDestino: FiltrosBandeja,
+    termino: string
+  ) => {
     const setLoading = destino === 'pendientes' ? setLoadingPendientes : setLoadingTerminadas;
-    const setFilas = destino === 'pendientes' ? setOrdenesPendientes : setOrdenesTerminadas;
     setLoading(true);
     try {
       const params = new URLSearchParams({
         grupoEstados: destino,
+        page: String(pagina.pageIndex + 1),
+        pageSize: String(pagina.pageSize),
         orderBy: 'fechaCreacion',
         orderDirection: 'desc',
       });
-      if (destino === 'terminadas') params.set('max', String(MAX_TERMINADAS));
-      const res = await API.get<ApiResponse<OrdenCompraResponse[]>>(`/ordenes?${params.toString()}`);
-      setFilas(res.data.data || []);
+      if (filtrosDestino.creador !== 'all') params.set('idUsuarioCreador', String(filtrosDestino.creador));
+      if (filtrosDestino.empresa !== 'all') params.set('idEmpresa', String(filtrosDestino.empresa));
+      if (filtrosDestino.flujo !== 'all') params.set('idWorkflow', String(filtrosDestino.flujo));
+      if (filtrosDestino.estado !== 'all') params.set('idEstado', filtrosDestino.estado);
+      if (filtrosDestino.anio !== 'all') params.set('anioCreacion', filtrosDestino.anio);
+      if (filtrosDestino.tipoGasto !== 'all') params.set('idTipoGasto', String(filtrosDestino.tipoGasto));
+      if (filtrosDestino.montoMin.trim()) params.set('montoMin', filtrosDestino.montoMin.trim());
+      if (filtrosDestino.montoMax.trim()) params.set('montoMax', filtrosDestino.montoMax.trim());
+      if (filtrosDestino.soloVencidas) params.set('soloVencidas', 'true');
+      if (termino.trim()) params.set('buscar', termino.trim());
+
+      const res = await API.get<ApiResponse<OrdenCompraBandejaResponse>>(
+        `/ordenes/bandeja?${params.toString()}`
+      );
+      const data = res.data.data;
+      const filas = data?.items ?? [];
+      if (destino === 'pendientes') {
+        setOrdenesPendientes(filas);
+      } else {
+        setOrdenesTerminadas(filas);
+      }
+      setTotales((prev) => ({ ...prev, [destino]: data?.totalCount ?? 0 }));
+      setResumenes((prev) => ({ ...prev, [destino]: data?.resumen ?? RESUMEN_VACIO }));
     } catch (error: unknown) {
       const err = toApiError(error);
       toast.error(err.message ?? 'Error al cargar bandeja de órdenes');
@@ -690,6 +767,36 @@ export default function AutorizacionesOC() {
       const res = await API.get<ApiResponse<OrdenCompraConteo>>('/ordenes/conteo');
       if (res.data.success && res.data.data) {
         setConteo(res.data.data);
+      }
+    } catch {
+    }
+  }, []);
+
+  const fetchCreadores = useCallback(async () => {
+    try {
+      const res = await API.get<ApiResponse<OrdenCompraCreador[]>>('/ordenes/creadores');
+      if (res.data.success && res.data.data) {
+        setCreadores(res.data.data);
+      }
+    } catch {
+    }
+  }, []);
+
+  const fetchFlujos = useCallback(async () => {
+    try {
+      const res = await API.get<ApiResponse<OrdenCompraFlujo[]>>('/ordenes/flujos');
+      if (res.data.success && res.data.data) {
+        setFlujosFiltro(res.data.data);
+      }
+    } catch {
+    }
+  }, []);
+
+  const fetchCatalogosFiltros = useCallback(async () => {
+    try {
+      const res = await API.get<ApiResponse<TipoGasto[]>>('/catalogos/TiposGasto');
+      if (res.data.success && res.data.data) {
+        setTiposGasto(res.data.data);
       }
     } catch {
     }
@@ -997,15 +1104,75 @@ export default function AutorizacionesOC() {
     fetchProfileSignature();
     void Promise.all([fetchEstados(), fetchAllWorkflowsFlow(), fetchFormasPago()]);
     void fetchConteo();
-    void fetchOrdenes('pendientes');
-  }, [fetchOrdenes, fetchConteo]);
+    void fetchCreadores();
+    void fetchFlujos();
+    void fetchCatalogosFiltros();
+    authService
+      .getEmpresas()
+      .then(setEmpresas)
+      .catch(() => setEmpresas([]));
+  }, [fetchConteo, fetchCreadores, fetchFlujos, fetchCatalogosFiltros]);
 
   useEffect(() => {
-    if (tab === 'terminadas' && !terminadasCargadas) {
-      setTerminadasCargadas(true);
-      void fetchOrdenes('terminadas');
-    }
-  }, [tab, terminadasCargadas, fetchOrdenes]);
+    const timer = window.setTimeout(() => {
+      setBusquedaDebounced((prev) =>
+        prev[tab] === filtros.search ? prev : { ...prev, [tab]: filtros.search }
+      );
+      setPaginacion((prev) =>
+        prev[tab].pageIndex === 0 ? prev : { ...prev, [tab]: { ...prev[tab], pageIndex: 0 } }
+      );
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [filtros.search, tab]);
+
+  const paginaIndex = paginacion[tab].pageIndex;
+  const paginaSize = paginacion[tab].pageSize;
+  const filtroCreador = filtrosPorTab[tab].creador;
+  const filtroEmpresa = filtrosPorTab[tab].empresa;
+  const filtroFlujo = filtrosPorTab[tab].flujo;
+  const filtroEstado = filtrosPorTab[tab].estado;
+  const filtroAnio = filtrosPorTab[tab].anio;
+  const filtroTipoGasto = filtrosPorTab[tab].tipoGasto;
+  const filtroMontoMin = filtrosPorTab[tab].montoMin;
+  const filtroMontoMax = filtrosPorTab[tab].montoMax;
+  const filtroSoloVencidas = filtrosPorTab[tab].soloVencidas;
+  const terminoBusqueda = busquedaDebounced[tab];
+
+  const paginaActual = useMemo(
+    () => ({ pageIndex: paginaIndex, pageSize: paginaSize }),
+    [paginaIndex, paginaSize]
+  );
+
+  const filtrosParaFetch = useMemo<FiltrosBandeja>(
+    () => ({
+      search: terminoBusqueda,
+      creador: filtroCreador,
+      empresa: filtroEmpresa,
+      flujo: filtroFlujo,
+      estado: filtroEstado,
+      anio: filtroAnio,
+      tipoGasto: filtroTipoGasto,
+      montoMin: filtroMontoMin,
+      montoMax: filtroMontoMax,
+      soloVencidas: filtroSoloVencidas,
+    }),
+    [
+      terminoBusqueda,
+      filtroCreador,
+      filtroEmpresa,
+      filtroFlujo,
+      filtroEstado,
+      filtroAnio,
+      filtroTipoGasto,
+      filtroMontoMin,
+      filtroMontoMax,
+      filtroSoloVencidas,
+    ]
+  );
+
+  useEffect(() => {
+    void fetchOrdenes(tab, paginaActual, filtrosParaFetch, terminoBusqueda);
+  }, [tab, paginaActual, filtrosParaFetch, terminoBusqueda, fetchOrdenes]);
 
   useEffect(() => {
     if (selectedId != null) fetchDetalle(selectedId);
@@ -1415,11 +1582,10 @@ export default function AutorizacionesOC() {
 
       toast.success(`Acción "${accionSeleccionada.tipoAccionNombre}" ejecutada correctamente`);
       cerrarModalFirma();
-      const refrescos: Promise<void>[] = [fetchOrdenes(tab), fetchDetalle(selectedOrden.idOrden)];
-      if (terminadasCargadas && tab === 'pendientes') {
-        refrescos.push(fetchOrdenes('terminadas'));
-      }
-      await Promise.all(refrescos);
+      await Promise.all([
+        fetchOrdenes(tab, paginacion[tab], filtrosPorTab[tab], busquedaDebounced[tab]),
+        fetchDetalle(selectedOrden.idOrden),
+      ]);
       void fetchConteo();
     } catch (error: unknown) {
       const err = toApiError(error);
@@ -1604,84 +1770,31 @@ export default function AutorizacionesOC() {
     }
   };
 
-  const alcanceAplicado = puedeVerTodas
-    ? 'todas'
-    : [
-        puedeVerPorEmpresa ? 'por empresa' : null,
-        puedeVerPorFlujo ? 'por flujo' : null,
-      ]
-        .filter(Boolean)
-        .join(' y ');
-
-  const filtered = useMemo(() => {
-    const q = filtros.search.trim().toLowerCase();
-    return ordenes.filter((o) => {
-      const matchEstado = filtros.estado === 'all' || o.idEstado === Number(filtros.estado);
-      const matchCreador = filtros.creador === 'all' || o.idUsuarioCreador === filtros.creador;
-      const matchEmpresa = filtros.empresa === 'all' || o.idEmpresa === filtros.empresa;
-      const matchFlujo = filtros.flujo === 'all' || o.idWorkflow === filtros.flujo;
-      const matchSearch =
-        q.length === 0 ||
-        [
-          o.folio,
-          o.razonSocialProveedor,
-          o.notaFormaPago,
-          o.notasGenerales,
-          ...o.partidas.map((p) => p.descripcion),
-        ].some((value) => value?.toLowerCase().includes(q));
-      return matchEstado && matchCreador && matchEmpresa && matchFlujo && matchSearch;
-    });
-  }, [ordenes, filtros]);
-
   const resumen = useMemo(() => {
-    const total = filtered.length;
-    const monto = filtered.reduce((acc, o) => acc + (o.total || 0), 0);
+    const r = resumenes[tab];
+    const icono = 'h-3.5 w-3.5 text-slate-400';
 
     if (tab === 'pendientes') {
-      const hoy = new Date();
-      hoy.setHours(0, 0, 0, 0);
-      const en7Dias = new Date(hoy);
-      en7Dias.setDate(en7Dias.getDate() + 7);
-      const conLimite = (o: OrdenCompraResponse) => o.fechaLimitePago ? new Date(o.fechaLimitePago) : null;
-      const vencidas = filtered.filter((o) => {
-        const limite = conLimite(o);
-        return limite !== null && limite < hoy;
-      }).length;
-      const porVencer = filtered.filter((o) => {
-        const limite = conLimite(o);
-        return limite !== null && limite >= hoy && limite <= en7Dias;
-      }).length;
-
       return [
-        { label: 'pendientes', value: total, dotClassName: 'bg-amber-500' },
-        { label: 'monto pendiente', value: formatCurrency(monto), dotClassName: 'bg-sky-500' },
-        { label: 'pago vencido', value: vencidas, dotClassName: 'bg-rose-500' },
-        { label: 'pago en 7 días', value: porVencer, dotClassName: 'bg-emerald-500' },
+        { label: 'pendientes', value: r.total, icon: <Clock className={icono} /> },
+        { label: 'monto pendiente', value: formatCurrency(r.montoTotal), icon: <CircleDollarSign className={icono} /> },
+        { label: 'pago vencido', value: r.vencidas, icon: <AlertTriangle className={icono} /> },
+        { label: 'pago en 7 días', value: r.porVencerSieteDias, icon: <CalendarClock className={icono} /> },
       ];
     }
 
-    const codigoAEstado = new Map(
-      workflowEstados.filter((e) => e.codigo).map((e) => [e.codigo as string, e.idEstado])
-    );
-    const idCerrada = codigoAEstado.get('CERRADA');
-    const idRechazada = codigoAEstado.get('RECHAZADA');
-    const idCancelada = codigoAEstado.get('CANCELADA');
-    const idPagada = codigoAEstado.get('PAGADA');
-    const contar = (idEstado: number | undefined) =>
-      idEstado === undefined ? 0 : filtered.filter((o) => o.idEstado === idEstado).length;
-
     return [
-      { label: 'terminadas', value: total, dotClassName: 'bg-emerald-500' },
-      { label: 'monto total', value: formatCurrency(monto), dotClassName: 'bg-sky-500' },
-      { label: 'cerradas', value: contar(idCerrada), dotClassName: 'bg-slate-400' },
+      { label: 'terminadas', value: r.total, icon: <History className={icono} /> },
+      { label: 'monto total', value: formatCurrency(r.montoTotal), icon: <CircleDollarSign className={icono} /> },
+      { label: 'cerradas', value: r.cerradas, icon: <CheckCircle2 className={icono} /> },
       {
         label: 'rechazadas o canceladas',
-        value: contar(idRechazada) + contar(idCancelada),
-        dotClassName: 'bg-rose-500',
+        value: r.rechazadas + r.canceladas,
+        icon: <XCircle className={icono} />,
       },
-      { label: 'pagadas', value: contar(idPagada), dotClassName: 'bg-amber-500' },
+      { label: 'pagadas', value: r.pagadas, icon: <Banknote className={icono} /> },
     ];
-  }, [filtered, tab, workflowEstados]);
+  }, [resumenes, tab]);
 
   const filtrosActivos = useMemo(() => {
     let n = 0;
@@ -1689,22 +1802,82 @@ export default function AutorizacionesOC() {
     if (filtros.empresa !== 'all') n++;
     if (filtros.flujo !== 'all') n++;
     if (filtros.estado !== 'all') n++;
+    if (filtros.anio !== 'all') n++;
+    if (filtros.tipoGasto !== 'all') n++;
+    if (filtros.montoMin.trim()) n++;
+    if (filtros.montoMax.trim()) n++;
+    if (filtros.soloVencidas) n++;
     return n;
   }, [filtros]);
+
+  const extraFilters = useMemo(() => {
+    const items: Array<{ id: string; label: string }> = [];
+
+    if (filtros.creador !== 'all') {
+      const nombre = creadores.find((c) => c.idUsuario === filtros.creador)?.nombre ?? `#${filtros.creador}`;
+      items.push({ id: 'creador', label: `Creador: ${nombre}` });
+    }
+    if (filtros.empresa !== 'all') {
+      const nombre = empresas.find((e) => Number(e.idEmpresa) === filtros.empresa)?.nombre ?? `#${filtros.empresa}`;
+      items.push({ id: 'empresa', label: `Empresa: ${nombre}` });
+    }
+    if (filtros.flujo !== 'all') {
+      const nombre = flujosFiltro.find((f) => f.idWorkflow === filtros.flujo)?.nombre ?? `#${filtros.flujo}`;
+      items.push({ id: 'flujo', label: `Flujo: ${nombre}` });
+    }
+    if (filtros.estado !== 'all') {
+      items.push({ id: 'estado', label: `Estado: ${getEstadoInfo(Number(filtros.estado)).nombre}` });
+    }
+    if (filtros.anio !== 'all') {
+      items.push({ id: 'anio', label: `Año: ${filtros.anio}` });
+    }
+    if (filtros.tipoGasto !== 'all') {
+      const nombre = tiposGasto.find((t) => t.idTipoGasto === filtros.tipoGasto)?.nombre ?? `#${filtros.tipoGasto}`;
+      items.push({ id: 'tipoGasto', label: `Tipo de gasto: ${nombre}` });
+    }
+    if (filtros.montoMin.trim()) {
+      items.push({ id: 'montoMin', label: `Monto ≥ ${formatCurrency(Number(filtros.montoMin))}` });
+    }
+    if (filtros.montoMax.trim()) {
+      items.push({ id: 'montoMax', label: `Monto ≤ ${formatCurrency(Number(filtros.montoMax))}` });
+    }
+    if (filtros.soloVencidas) {
+      items.push({ id: 'soloVencidas', label: 'Solo vencidas' });
+    }
+    if (busquedaDebounced[tab]) {
+      items.push({ id: 'search', label: `Búsqueda: "${busquedaDebounced[tab]}"` });
+    }
+
+    return items;
+  }, [filtros, creadores, empresas, flujosFiltro, tiposGasto, busquedaDebounced, tab, getEstadoInfo, formatCurrency]);
+
+  const quitarFiltro = (id: string) => {
+    switch (id) {
+      case 'creador': actualizarFiltro('creador', 'all'); break;
+      case 'empresa': actualizarFiltro('empresa', 'all'); break;
+      case 'flujo': actualizarFiltro('flujo', 'all'); break;
+      case 'estado': actualizarFiltro('estado', 'all'); break;
+      case 'anio': actualizarFiltro('anio', 'all'); break;
+      case 'tipoGasto': actualizarFiltro('tipoGasto', 'all'); break;
+      case 'montoMin': actualizarFiltro('montoMin', ''); break;
+      case 'montoMax': actualizarFiltro('montoMax', ''); break;
+      case 'soloVencidas': actualizarFiltro('soloVencidas', false); break;
+      case 'search':
+        setFiltrosPorTab((prev) => ({ ...prev, [tab]: { ...prev[tab], search: '' } }));
+        setBusquedaDebounced((prev) => ({ ...prev, [tab]: '' }));
+        break;
+    }
+  };
 
   const subtitleBandeja = useMemo(() => {
     if (loadingOrdenes) return 'Cargando órdenes…';
 
     if (tab === 'pendientes') {
-      return 'Órdenes que aún no están pagadas, cerradas, rechazadas ni canceladas.';
+      return 'Órdenes que requieren atención en autorización, pago o comprobación.';
     }
 
-    const base = 'Órdenes pagadas, cerradas, rechazadas o canceladas.';
-    const cargadas = ordenes.length;
-    return conteo.terminadas > cargadas
-      ? `${base} Se muestran las ${cargadas} más recientes de ${conteo.terminadas}.`
-      : base;
-  }, [loadingOrdenes, tab, conteo.terminadas, ordenes.length]);
+    return 'Historial de órdenes que ya concluyeron su ciclo.';
+  }, [loadingOrdenes, tab]);
 
   const columns: ColumnDef<OrdenCompraResponse>[] = useMemo(() => [
     {
@@ -1799,8 +1972,8 @@ export default function AutorizacionesOC() {
       size: 150,
     },
     {
-      id: 'actions',
-      header: 'Acción',
+      id: 'acciones',
+      header: '',
       cell: ({ row }) => (
         <div className="flex gap-1.5">
           <Button
@@ -1836,33 +2009,27 @@ export default function AutorizacionesOC() {
         left={
           <>
             <Tabs value={tab} onValueChange={(v) => setTab(v as TabBandeja)}>
-              <TabsList className="grid h-9 w-auto grid-cols-2 gap-1 rounded-lg bg-muted/60 p-1">
+              <TabsList className="grid h-10 w-auto grid-cols-2 gap-1 rounded-lg bg-muted/60 p-1">
                 <TabsTrigger
                   value="pendientes"
-                  className="group gap-1.5 rounded-lg border-0 px-2 text-xs font-semibold text-muted-foreground transition-colors data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-sm"
+                  className="group gap-1.5 rounded-lg border-0 px-3 text-sm font-semibold text-muted-foreground transition-colors data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-sm"
                 >
                   Pendientes
-                  <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-bold text-foreground group-data-[state=active]:bg-primary-foreground group-data-[state=active]:text-primary">
+                  <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-bold text-foreground group-data-[state=active]:bg-primary-foreground group-data-[state=active]:text-primary">
                     {conteo.pendientes}
                   </span>
                 </TabsTrigger>
                 <TabsTrigger
                   value="terminadas"
-                  className="group gap-1.5 rounded-lg border-0 px-2 text-xs font-semibold text-muted-foreground transition-colors data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-sm"
+                  className="group gap-1.5 rounded-lg border-0 px-3 text-sm font-semibold text-muted-foreground transition-colors data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-sm"
                 >
                   Terminadas
-                  <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-bold text-foreground group-data-[state=active]:bg-primary-foreground group-data-[state=active]:text-primary">
+                  <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-bold text-foreground group-data-[state=active]:bg-primary-foreground group-data-[state=active]:text-primary">
                     {conteo.terminadas}
                   </span>
                 </TabsTrigger>
               </TabsList>
             </Tabs>
-            {alcanceAplicado && (
-              <span className="hidden items-center gap-1.5 text-[11px] text-muted-foreground xl:inline-flex">
-                <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-                Alcance: {alcanceAplicado}
-              </span>
-            )}
           </>
         }
         right={
@@ -1897,7 +2064,7 @@ export default function AutorizacionesOC() {
                       <SelectContent>
                         <SelectItem value="all">Todos los creadores</SelectItem>
                         {creadores.map((c) => (
-                          <SelectItem key={c.id} value={String(c.id)}>
+                          <SelectItem key={c.idUsuario} value={String(c.idUsuario)}>
                             {c.nombre}
                           </SelectItem>
                         ))}
@@ -1918,7 +2085,7 @@ export default function AutorizacionesOC() {
                     <SelectContent>
                       <SelectItem value="all">Todas las empresas</SelectItem>
                       {empresas.map((emp) => (
-                        <SelectItem key={emp.id} value={String(emp.id)}>
+                        <SelectItem key={emp.idEmpresa} value={String(emp.idEmpresa)}>
                           {emp.nombre}
                         </SelectItem>
                       ))}
@@ -1938,8 +2105,8 @@ export default function AutorizacionesOC() {
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="all">Todos los flujos</SelectItem>
-                        {flujos.map((f) => (
-                          <SelectItem key={f.id} value={String(f.id)}>
+                        {flujosFiltro.map((f) => (
+                          <SelectItem key={f.idWorkflow} value={String(f.idWorkflow)}>
                             {f.nombre}
                           </SelectItem>
                         ))}
@@ -1967,30 +2134,121 @@ export default function AutorizacionesOC() {
                     </SelectContent>
                   </Select>
                 </div>
+                <div className="space-y-1">
+                  <label htmlFor="filtro-anio" className="text-xs font-medium text-muted-foreground">Año de creación</label>
+                  <Select
+                    value={filtros.anio}
+                    onValueChange={(v) => actualizarFiltro('anio', v)}
+                  >
+                    <SelectTrigger id="filtro-anio" className="h-9 rounded-lg border-slate-200 bg-slate-50/60 text-xs dark:border-slate-800 dark:bg-slate-900/40">
+                      <SelectValue placeholder="Todos los años" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Todos los años</SelectItem>
+                      {aniosDisponibles.map((anio) => (
+                        <SelectItem key={anio} value={String(anio)}>
+                          {anio}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="filtro-tipo-gasto" className="text-xs font-medium text-muted-foreground">Tipo de gasto</label>
+                  <Select
+                    value={String(filtros.tipoGasto)}
+                    onValueChange={(v) => actualizarFiltro('tipoGasto', v === 'all' ? 'all' : Number(v))}
+                  >
+                    <SelectTrigger id="filtro-tipo-gasto" className="h-9 rounded-lg border-slate-200 bg-slate-50/60 text-xs dark:border-slate-800 dark:bg-slate-900/40">
+                      <SelectValue placeholder="Todos los tipos" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Todos los tipos</SelectItem>
+                      {tiposGasto.map((tipo) => (
+                        <SelectItem key={tipo.idTipoGasto} value={String(tipo.idTipoGasto)}>
+                          {tipo.nombre}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="filtro-monto-min" className="text-xs font-medium text-muted-foreground">Monto mínimo</label>
+                  <Input
+                    id="filtro-monto-min"
+                    type="number"
+                    min={0}
+                    className="h-9 rounded-lg border-slate-200 bg-slate-50/60 text-xs dark:border-slate-800 dark:bg-slate-900/40"
+                    placeholder="0"
+                    value={filtros.montoMin}
+                    onChange={(e) => actualizarFiltro('montoMin', e.target.value)}
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="filtro-monto-max" className="text-xs font-medium text-muted-foreground">Monto máximo</label>
+                  <Input
+                    id="filtro-monto-max"
+                    type="number"
+                    min={0}
+                    className="h-9 rounded-lg border-slate-200 bg-slate-50/60 text-xs dark:border-slate-800 dark:bg-slate-900/40"
+                    placeholder="Sin límite"
+                    value={filtros.montoMax}
+                    onChange={(e) => actualizarFiltro('montoMax', e.target.value)}
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="filtro-solo-vencidas" className="text-xs font-medium text-muted-foreground">Solo vencidas</label>
+                  <div className="flex h-9 items-center gap-2">
+                    <Switch
+                      id="filtro-solo-vencidas"
+                      checked={filtros.soloVencidas}
+                      onCheckedChange={(v) => actualizarFiltro('soloVencidas', v)}
+                    />
+                    <span className="text-xs text-muted-foreground">Límite de pago anterior a hoy</span>
+                  </div>
+                </div>
               </div>
             </ResponsiveFilters>
           </>
         }
-        onRefresh={() => { void fetchOrdenes(tab); void fetchConteo(); }}
+        onRefresh={() => {
+          void fetchOrdenes(tab, paginacion[tab], filtrosPorTab[tab], busquedaDebounced[tab]);
+          void fetchConteo();
+        }}
         refreshing={loadingOrdenes}
         refreshLabel="Actualizar bandeja"
+        refreshVariant="primary"
       />
 
-      <ResumenCompacto items={resumen} loading={loadingOrdenes} />
+      <ResumenCompacto items={resumen} loading={loadingOrdenes} title="Resumen" dividers />
 
       {tab === 'pendientes' && (
         <DataTable
           columns={columns}
-          data={filtered}
+          data={ordenes}
           title="Órdenes pendientes"
           subtitle={subtitleBandeja}
           showRowCount
           showDensityToggle
           showColumnToggle
+          striped
           pagination
-          pageSize={10}
+          manualPagination
+          totalCount={totales.pendientes}
+          paginationState={paginacion.pendientes}
+          onPaginationChange={(state) =>
+            setPaginacion((prev) => ({ ...prev, pendientes: state }))
+          }
+          pageSize={paginacion.pendientes.pageSize}
           loading={loadingOrdenes}
           globalFilter={false}
+          extraFilters={extraFilters}
+          onRemoveExtraFilter={quitarFiltro}
+          onClearExtraFilters={limpiarFiltros}
           onRowClick={(row) => { setSelectedId((row as OrdenCompraResponse).idOrden); setIsDetailDrawerOpen(true); }}
           isRowSelected={(row) => (row as OrdenCompraResponse).idOrden === selectedId}
           height={460}
@@ -2000,16 +2258,26 @@ export default function AutorizacionesOC() {
       {tab === 'terminadas' && (
         <DataTable
           columns={columns}
-          data={filtered}
+          data={ordenes}
           title="Órdenes terminadas"
           subtitle={subtitleBandeja}
           showRowCount
           showDensityToggle
           showColumnToggle
+          striped
           pagination
-          pageSize={10}
+          manualPagination
+          totalCount={totales.terminadas}
+          paginationState={paginacion.terminadas}
+          onPaginationChange={(state) =>
+            setPaginacion((prev) => ({ ...prev, terminadas: state }))
+          }
+          pageSize={paginacion.terminadas.pageSize}
           loading={loadingOrdenes}
           globalFilter={false}
+          extraFilters={extraFilters}
+          onRemoveExtraFilter={quitarFiltro}
+          onClearExtraFilters={limpiarFiltros}
           onRowClick={(row) => { setSelectedId((row as OrdenCompraResponse).idOrden); setIsDetailDrawerOpen(true); }}
           isRowSelected={(row) => (row as OrdenCompraResponse).idOrden === selectedId}
           height={460}

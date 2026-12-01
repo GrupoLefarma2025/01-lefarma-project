@@ -5,20 +5,18 @@ import { MemoryRouter } from 'react-router-dom';
 import AutorizacionesOC from './AutorizacionesOC';
 import type { OrdenCompraResponse, OrdenCompraPartidaResponse } from '@/types/ordenCompra.types';
 
-const renderBandeja = () =>
-  render(
-    <MemoryRouter>
-      <AutorizacionesOC />
-    </MemoryRouter>
-  );
-
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
   profileSignature: vi.fn(),
+  getEmpresas: vi.fn(),
 }));
 
 vi.mock('@/shared/api/apiClient', () => ({
   API: { get: mocks.get, post: vi.fn() },
+}));
+
+vi.mock('@/shared/auth/authService', () => ({
+  authService: { getEmpresas: mocks.getEmpresas },
 }));
 
 vi.mock('@/shared/auth/authStore', () => ({
@@ -63,6 +61,13 @@ vi.mock('@/components/facturas/SubirComprobanteModal', () => ({
 vi.mock('@/components/facturas/SubirComprobantePagoModal', () => ({
   SubirComprobantePagoModal: () => null,
 }));
+
+const renderBandeja = () =>
+  render(
+    <MemoryRouter>
+      <AutorizacionesOC />
+    </MemoryRouter>
+  );
 
 const partida: OrdenCompraPartidaResponse = {
   idPartida: 1,
@@ -110,48 +115,89 @@ const orden: OrdenCompraResponse = {
   partidas: [partida],
 };
 
+const resumen = {
+  total: 25,
+  montoTotal: 5800,
+  vencidas: 2,
+  porVencerSieteDias: 1,
+  pagadas: 0,
+  cerradas: 0,
+  rechazadas: 0,
+  canceladas: 0,
+};
+
 const urlDe = (url: string) => url.split('?')[0];
 const paramsDe = (url: string) => new URLSearchParams(url.split('?')[1] ?? '');
+const llamadasBandeja = () =>
+  mocks.get.mock.calls.map((c) => String(c[0])).filter((u) => urlDe(u) === '/ordenes/bandeja');
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.getEmpresas.mockResolvedValue([
+    {
+      idEmpresa: 1,
+      nombre: 'Lefarma SA',
+      codigo: 'L',
+      activo: true,
+      puedeSeleccionarEmpresas: true,
+    },
+  ]);
   mocks.get.mockImplementation((url: string) => {
     const base = urlDe(url);
+    const params = paramsDe(url);
+
     if (base === '/ordenes/conteo') {
       return Promise.resolve({
         data: { success: true, data: { pendientes: 3, terminadas: 12 } },
       });
     }
-    if (base === '/ordenes') {
-      const grupo = paramsDe(url).get('grupoEstados');
+    if (base === '/ordenes/creadores') {
       return Promise.resolve({
-        data: { success: true, data: grupo === 'pendientes' ? [orden] : [] },
+        data: { success: true, data: [{ idUsuario: 9, nombre: 'Persona Solicitante' }] },
+      });
+    }
+    if (base === '/ordenes/flujos') {
+      return Promise.resolve({
+        data: { success: true, data: [{ idWorkflow: 1, nombre: 'OC estándar' }] },
+      });
+    }
+    if (base === '/ordenes/bandeja') {
+      const grupo = params.get('grupoEstados');
+      const page = Number(params.get('page') ?? '1');
+      const items = grupo === 'pendientes' && page === 1 ? [orden] : [];
+      return Promise.resolve({
+        data: {
+          success: true,
+          data: {
+            items,
+            totalCount: grupo === 'pendientes' ? 25 : 0,
+            page,
+            pageSize: 10,
+            totalPages: 3,
+            resumen,
+          },
+        },
       });
     }
     return Promise.resolve({ data: { success: true, data: [] } });
   });
 });
 
-describe('AutorizacionesOC — bandeja por pestañas', () => {
+describe('AutorizacionesOC — bandeja paginada', () => {
   it('carga solo pendientes y el conteo al montar, sin pedir el padrón de proveedores', async () => {
     renderBandeja();
 
-    await waitFor(() =>
-      expect(screen.getByText('OC-0001')).toBeInTheDocument()
-    );
+    await waitFor(() => expect(screen.getByText('OC-0001')).toBeInTheDocument());
 
-    const urlsOrdenes = mocks.get.mock.calls
-      .map((c) => String(c[0]))
-      .filter((u) => urlDe(u) === '/ordenes');
+    const llamadas = llamadasBandeja();
+    expect(llamadas).toHaveLength(1);
+    expect(paramsDe(llamadas[0]).get('grupoEstados')).toBe('pendientes');
+    expect(paramsDe(llamadas[0]).get('page')).toBe('1');
+    expect(paramsDe(llamadas[0]).get('pageSize')).toBe('10');
 
-    expect(urlsOrdenes).toHaveLength(1);
-    expect(paramsDe(urlsOrdenes[0]).get('grupoEstados')).toBe('pendientes');
-
-    const conteo = mocks.get.mock.calls.find((c) => String(c[0]) === '/ordenes/conteo');
-    expect(conteo).toBeTruthy();
-
+    expect(mocks.get.mock.calls.some((c) => String(c[0]) === '/ordenes/conteo')).toBe(true);
+    expect(mocks.get.mock.calls.some((c) => String(c[0]) === '/ordenes/creadores')).toBe(true);
     expect(mocks.get.mock.calls.some((c) => String(c[0]) === '/catalogos/Proveedores')).toBe(false);
-
     expect(screen.getByText('Proveedor PROVEEDOR DEMO SA')).toBeInTheDocument();
   });
 
@@ -165,43 +211,107 @@ describe('AutorizacionesOC — bandeja por pestañas', () => {
     expect(within(tabTerminadas).getByText('12')).toBeInTheDocument();
   });
 
-  it('carga terminadas bajo demanda con max y no vuelve a pedirlas', async () => {
+  it('pide terminadas al abrir la pestaña, con página 1 y sin tope', async () => {
     const usuario = userEvent.setup();
     renderBandeja();
 
     await waitFor(() => expect(screen.getByText('OC-0001')).toBeInTheDocument());
+    expect(llamadasBandeja().some((u) => paramsDe(u).get('grupoEstados') === 'terminadas')).toBe(false);
 
     await usuario.click(screen.getByRole('tab', { name: /Terminadas/ }));
 
     await waitFor(() => {
-      const terminadas = mocks.get.mock.calls.filter(
-        (c) => paramsDe(String(c[0])).get('grupoEstados') === 'terminadas'
+      const terminadas = llamadasBandeja().filter(
+        (u) => paramsDe(u).get('grupoEstados') === 'terminadas'
       );
       expect(terminadas).toHaveLength(1);
-      expect(paramsDe(String(terminadas[0][0])).get('max')).toBe('500');
+      expect(paramsDe(terminadas[0]).get('page')).toBe('1');
+      expect(paramsDe(terminadas[0]).get('max')).toBeNull();
     });
-
-    await usuario.click(screen.getByRole('tab', { name: /Pendientes/ }));
-    await usuario.click(screen.getByRole('tab', { name: /Terminadas/ }));
-
-    const terminadas = mocks.get.mock.calls.filter(
-      (c) => paramsDe(String(c[0])).get('grupoEstados') === 'terminadas'
-    );
-    expect(terminadas).toHaveLength(1);
   });
 
-  it('conserva los filtros al cambiar de pestaña', async () => {
+  it('pide la siguiente página al servidor', async () => {
     const usuario = userEvent.setup();
     renderBandeja();
 
     await waitFor(() => expect(screen.getByText('OC-0001')).toBeInTheDocument());
 
-    const busqueda = screen.getByPlaceholderText(/Buscar por folio/i);
-    await usuario.type(busqueda, 'algo');
+    await usuario.click(screen.getByRole('button', { name: '›' }));
+
+    await waitFor(() => {
+      expect(llamadasBandeja().some((u) => paramsDe(u).get('page') === '2')).toBe(true);
+    });
+  });
+
+  it('envía el filtro de empresa al servidor y reinicia la página', async () => {
+    const usuario = userEvent.setup();
+    renderBandeja();
+
+    await waitFor(() => expect(screen.getByText('OC-0001')).toBeInTheDocument());
+
+    await usuario.click(screen.getAllByRole('button', { name: /Filtros/i })[0]);
+    await usuario.click(await screen.findByLabelText('Empresa'));
+    await usuario.click(await screen.findByRole('option', { name: 'Lefarma SA' }));
+
+    await waitFor(() => {
+      const conEmpresa = llamadasBandeja().find(
+        (u) => paramsDe(u).get('idEmpresa') === '1'
+      );
+      expect(conEmpresa).toBeTruthy();
+      expect(paramsDe(conEmpresa!).get('page')).toBe('1');
+    });
+  });
+
+  it('envía el filtro de año de creación al servidor', async () => {
+    const usuario = userEvent.setup();
+    renderBandeja();
+
+    await waitFor(() => expect(screen.getByText('OC-0001')).toBeInTheDocument());
+
+    await usuario.click(screen.getAllByRole('button', { name: /Filtros/i })[0]);
+    await usuario.click(await screen.findByLabelText('Año de creación'));
+    await usuario.click(await screen.findByRole('option', { name: '2025' }));
+
+    await waitFor(() => {
+      expect(llamadasBandeja().some((u) => paramsDe(u).get('anioCreacion') === '2025')).toBe(true);
+    });
+  });
+
+  it('muestra el filtro activo como chip y permite quitarlo', async () => {
+    const usuario = userEvent.setup();
+    renderBandeja();
+
+    await waitFor(() => expect(screen.getByText('OC-0001')).toBeInTheDocument());
+
+    await usuario.click(screen.getAllByRole('button', { name: /Filtros/i })[0]);
+    await usuario.click(await screen.findByLabelText('Empresa'));
+    await usuario.click(await screen.findByRole('option', { name: 'Lefarma SA' }));
+
+    const chip = await screen.findByText('Empresa: Lefarma SA');
+    expect(chip).toBeInTheDocument();
+
+    await usuario.click(within(chip).getByRole('button'));
+
+    await waitFor(() => expect(screen.queryByText('Empresa: Lefarma SA')).not.toBeInTheDocument());
+  });
+
+  it('busca en el servidor con debounce y conserva filtros por pestaña', async () => {
+    const usuario = userEvent.setup();
+    renderBandeja();
+
+    await waitFor(() => expect(screen.getByText('OC-0001')).toBeInTheDocument());
+
+    await usuario.type(screen.getByPlaceholderText(/Buscar por folio/i), 'algo');
+
+    await waitFor(
+      () => {
+        expect(llamadasBandeja().some((u) => paramsDe(u).get('buscar') === 'algo')).toBe(true);
+      },
+      { timeout: 2500 }
+    );
 
     await usuario.click(screen.getByRole('tab', { name: /Terminadas/ }));
 
-    const busquedaTerminadas = screen.getByPlaceholderText(/Buscar por folio/i);
-    expect(busquedaTerminadas).toHaveValue('');
+    expect(screen.getByPlaceholderText(/Buscar por folio/i)).toHaveValue('');
   });
 });
