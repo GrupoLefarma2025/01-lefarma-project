@@ -1934,11 +1934,17 @@ export default function AutorizacionesOC() {
     {
       id: 'descripcionPartidas',
       header: 'Descripcion',
-      cell: ({ row }) => (
-        <span className="text-xs text-muted-foreground line-clamp-2 max-w-[200px]">
-          {row.original.partidas?.map(p => p.descripcion).filter(Boolean).join(', ') || '-'}
-        </span>
-      ),
+      cell: ({ row }) => {
+        const descripcion = row.original.partidas?.map((p) => p.descripcion).filter(Boolean).join(', ') || '-';
+        return (
+          <span
+            title={descripcion}
+            className="text-xs text-muted-foreground line-clamp-2 max-w-[200px]"
+          >
+            {descripcion}
+          </span>
+        );
+      },
       size: 200,
     },
     {
