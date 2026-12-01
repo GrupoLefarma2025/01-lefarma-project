@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
   Boxes,
   Braces,
   ChevronDown,
@@ -8,20 +7,13 @@ import {
   Copy,
   Database,
   Eye,
-  History,
   KeyRound,
-  MoreHorizontal,
-  Pencil,
   Plus,
-  Power,
-  PowerOff,
   RefreshCw,
-  Search,
   Server,
   Settings2,
   SlidersHorizontal,
   SquareTerminal,
-  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { usePageTitle } from '@/hooks/usePageTitle';
@@ -29,7 +21,6 @@ import { usePermissionVersion } from '@/utils/permissions';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -39,7 +30,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { DataTable, type ColumnDef } from '@/components/ui/data-table';
+import { DataTable, type ColumnDef, type GrupoCabeceroDataTable } from '@/components/ui/data-table';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -49,8 +40,9 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { InlineLoader } from '@/components/ui/inline-loader';
 import { EmptyState } from '@/components/ui/EmptyState';
+import type { FilaConsulta, FiltroConsulta } from '@/components/ui/data-table-source/types';
+import type { ColumnFilter } from '@/types/table.types';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -64,14 +56,13 @@ import {
 import {
   desactivarVariable,
   listarModulos,
-  listarVariables,
+  listarNamespaces,
   reactivarVariable,
 } from '../services/configuracionAdminApi';
 import {
   DESTINOS,
   PERMISOS_CONFIGURACION,
   TIPOS_DATO,
-  type DestinoConfig,
   type ModuloConfig,
   type VariableConfiguracion,
 } from '../types';
@@ -80,17 +71,15 @@ import {
   esCancelado,
   esConflicto,
   esErrorReintentable,
-  etiquetaTipo,
   formatearFecha,
   mensajeError,
   namespaceDeClave,
-  namespacesDeVariables,
   nuevoIdOperacion,
-  resumirValor,
   tienePermiso,
   tipoDatoBackend,
 } from '../utils';
 import { colorDeModulo, colorTextoContraste } from '../colores';
+import { variableDesdeFila } from '../variablesDesdeFila';
 import { VariableEditorDialog } from '../components/VariableEditorDialog';
 import { HistoryDialog } from '../components/HistoryDialog';
 import { IntegracionesPanel } from '../components/IntegracionesPanel';
@@ -98,6 +87,16 @@ import { ModulosPanel } from '../components/ModulosPanel';
 import { TipoVariable } from '../components/TipoVariable';
 import { ValorVariable } from '../components/ValorVariable';
 import { DestinosVariable } from '../components/DestinosVariable';
+import { ConfiguracionTablaDialog } from '../components/ConfiguracionTablaDialog';
+import {
+  COLUMNAS_CONFIGURABLES,
+  COLUMNAS_TECNICAS,
+  FILTROS_CONFIGURABLES,
+  cargarConfiguracionTabla,
+  filtrosDeColumnas,
+  guardarConfiguracionTabla,
+  type ConfiguracionTablaServidor,
+} from '../configuracionTabla';
 import {
   copiarAlPortapapeles,
   etiquetaLenguajeApi,
@@ -111,6 +110,60 @@ import {
 
 type FiltroActivo = 'todos' | 'activas' | 'inactivas';
 type FiltroActualizado = 'todos' | 'hoy' | '7d' | '30d';
+
+const CABECEROS_SUPERIORES: GrupoCabeceroDataTable[] = [
+  {
+    id: 'definicion',
+    titulo: 'Definición',
+    columnas: ['nombre', 'clave', 'descripcion', 'modulo', 'namespace', 'tipoDato'],
+    tono: 'indigo',
+  },
+  {
+    id: 'operacion',
+    titulo: 'Operación',
+    columnas: ['valor', 'activo', 'destinos'],
+    tono: 'ambar',
+  },
+];
+
+const CABECEROS_MEDIOS: GrupoCabeceroDataTable[] = [
+  {
+    id: 'identificacion',
+    titulo: 'Identificación',
+    columnas: ['nombre', 'clave', 'descripcion'],
+    tono: 'indigo',
+  },
+  {
+    id: 'clasificacion',
+    titulo: 'Clasificación',
+    columnas: ['modulo', 'namespace', 'tipoDato'],
+    tono: 'cian',
+  },
+  {
+    id: 'estado',
+    titulo: 'Estado',
+    columnas: ['valor', 'activo'],
+    tono: 'ambar',
+  },
+  {
+    id: 'disponibilidad',
+    titulo: 'Disponibilidad',
+    columnas: ['destinos'],
+    tono: 'esmeralda',
+  },
+];
+
+function filtrarCabeceros(
+  grupos: GrupoCabeceroDataTable[],
+  columnasVisibles: Set<string>
+): GrupoCabeceroDataTable[] {
+  return grupos
+    .map((grupo) => ({
+      ...grupo,
+      columnas: grupo.columnas.filter((columna) => columnasVisibles.has(columna)),
+    }))
+    .filter((grupo) => grupo.columnas.length > 0);
+}
 
 const ICONO_SNIPPET: Record<SnippetCodigo, typeof Code2> = {
   frontend: Code2,
@@ -137,7 +190,7 @@ interface SnippetVisible {
 
 export function ConfiguracionVariablesPage() {
   usePageTitle('Configuración');
-  usePermissionVersion(); 
+  usePermissionVersion();
 
   const puedeCrear = tienePermiso(PERMISOS_CONFIGURACION.crear);
   const puedeActualizar = tienePermiso(PERMISOS_CONFIGURACION.actualizar);
@@ -155,10 +208,13 @@ export function ConfiguracionVariablesPage() {
   const [actualizadoFiltro, setActualizadoFiltro] = useState<FiltroActualizado>('todos');
   const [refreshKey, setRefreshKey] = useState(0);
   const [tabActiva, setTabActiva] = useState('variables');
+  const [configuracionTabla, setConfiguracionTabla] = useState<ConfiguracionTablaServidor>(() =>
+    cargarConfiguracionTabla()
+  );
+  const [configuracionAbierta, setConfiguracionAbierta] = useState(false);
+  const [filtrosColumna, setFiltrosColumna] = useState<ColumnFilter[]>([]);
 
-  const [variables, setVariables] = useState<VariableConfiguracion[]>([]);
-  const [cargando, setCargando] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [totalVariables, setTotalVariables] = useState(0);
 
   const [modulos, setModulos] = useState<ModuloConfig[]>([]);
   const [cargandoModulos, setCargandoModulos] = useState(true);
@@ -175,34 +231,6 @@ export function ConfiguracionVariablesPage() {
     const temporizador = setTimeout(() => setBuscarDebounced(buscar.trim()), 350);
     return () => clearTimeout(temporizador);
   }, [buscar]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-
-    (async () => {
-      setCargando(true);
-      setError(null);
-      try {
-        const datos = await listarVariables(
-          {
-            buscar: buscarDebounced,
-            tipo: tipo === 'todos' ? '' : tipoDatoBackend(tipo),
-            destino: destino === 'todos' ? '' : (destino as DestinoConfig),
-            activo: activo === 'todos' ? '' : activo === 'activas',
-          },
-          controller.signal,
-        );
-        setVariables(datos);
-      } catch (err) {
-        if (esCancelado(err)) return;
-        setError(mensajeError(err, 'No se pudieron cargar las variables.'));
-      } finally {
-        if (!controller.signal.aborted) setCargando(false);
-      }
-    })();
-
-    return () => controller.abort();
-  }, [buscarDebounced, tipo, destino, activo, refreshKey]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -227,6 +255,14 @@ export function ConfiguracionVariablesPage() {
     setRefreshKey((actual) => actual + 1);
   }, []);
 
+  const cargarOpcionesNamespace = useCallback(async (signal: AbortSignal) => {
+    const valores = await listarNamespaces(signal);
+    return [
+      { value: 'todos', label: 'Todos los namespaces' },
+      ...valores.map((valor) => ({ value: valor, label: valor })),
+    ];
+  }, []);
+
   const hayFiltros =
     buscar.trim() !== '' ||
     namespaceFiltro !== 'todos' ||
@@ -236,47 +272,22 @@ export function ConfiguracionVariablesPage() {
     activo !== 'todos' ||
     actualizadoFiltro !== 'todos';
 
-  const namespaces = namespacesDeVariables(variables);
-  if (namespaceFiltro !== 'todos' && !namespaces.includes(namespaceFiltro)) {
-    namespaces.push(namespaceFiltro);
-  }
-
   const moduloGlobal = modulos.find((modulo) => modulo.clave === 'global') ?? null;
   const modulosPorId = new Map(modulos.map((modulo) => [modulo.idModulo, modulo]));
 
   const moduloDeVariable = (variable: VariableConfiguracion): ModuloConfig | null =>
-    variable.idModulo != null
-      ? (modulosPorId.get(variable.idModulo) ?? null)
-      : moduloGlobal;
+    variable.idModulo != null ? (modulosPorId.get(variable.idModulo) ?? null) : moduloGlobal;
 
-  let desdeActualizado: number | null = null;
-  if (actualizadoFiltro !== 'todos') {
+  const desdeActualizado = useMemo(() => {
+    if (actualizadoFiltro === 'todos') return null;
     const limite = new Date();
     if (actualizadoFiltro === 'hoy') {
       limite.setHours(0, 0, 0, 0);
     } else {
       limite.setDate(limite.getDate() - (actualizadoFiltro === '7d' ? 7 : 30));
     }
-    desdeActualizado = limite.getTime();
-  }
-
-  const fechaEnMs = (variable: VariableConfiguracion): number => {
-    const fecha = new Date(variable.fechaModificacion).getTime();
-    return Number.isNaN(fecha) ? 0 : fecha;
-  };
-
-  const variablesVisibles = variables.filter((variable) => {
-    if (namespaceFiltro !== 'todos' && namespaceDeClave(variable.clave) !== namespaceFiltro) {
-      return false;
-    }
-    if (moduloFiltro !== 'todos' && moduloDeVariable(variable)?.idModulo !== Number(moduloFiltro)) {
-      return false;
-    }
-    if (desdeActualizado !== null && fechaEnMs(variable) < desdeActualizado) {
-      return false;
-    }
-    return true;
-  });
+    return limite.toISOString();
+  }, [actualizadoFiltro]);
 
   const limpiarFiltros = () => {
     setBuscar('');
@@ -286,6 +297,99 @@ export function ConfiguracionVariablesPage() {
     setDestino('todos');
     setActivo('todos');
     setActualizadoFiltro('todos');
+  };
+
+  const columnasVisiblesConfig = useMemo(
+    () => new Set(configuracionTabla.columnasVisibles),
+    [configuracionTabla.columnasVisibles]
+  );
+
+  const visibilidadTabla = useMemo(() => {
+    const visibilidad: Record<string, boolean> = {};
+    for (const columna of COLUMNAS_CONFIGURABLES) {
+      visibilidad[columna.id] = columnasVisiblesConfig.has(columna.id);
+    }
+    for (const columna of COLUMNAS_TECNICAS) {
+      visibilidad[columna] = false;
+    }
+    return visibilidad;
+  }, [columnasVisiblesConfig]);
+
+  const columnasFiltrables = useMemo(
+    () =>
+      COLUMNAS_CONFIGURABLES.filter(
+        (columna) =>
+          columna.filtrable &&
+          columnasVisiblesConfig.has(columna.id) &&
+          !configuracionTabla.columnasNoFiltrables.includes(columna.id)
+      ).map((columna) => columna.id),
+    [columnasVisiblesConfig, configuracionTabla.columnasNoFiltrables]
+  );
+
+  const filtrosColumnasServidor = useMemo(() => {
+    const permitidas = new Set(columnasFiltrables);
+    return filtrosDeColumnas(
+      filtrosColumna.filter((filtro) => permitidas.has(filtro.columnId))
+    );
+  }, [columnasFiltrables, filtrosColumna]);
+
+  const filtrosVariables: FiltroConsulta[] = [];
+  if (tipo !== 'todos') {
+    filtrosVariables.push({ campo: 'tipoDato', op: 'eq', valor: tipoDatoBackend(tipo) });
+  }
+  if (destino !== 'todos') {
+    const destinoSeleccionado = DESTINOS.find((opcion) => opcion.clave === destino);
+    if (destinoSeleccionado) {
+      filtrosVariables.push({ campo: destinoSeleccionado.campo, op: 'eq', valor: true });
+    }
+  }
+  if (activo !== 'todos') {
+    filtrosVariables.push({ campo: 'activo', op: 'eq', valor: activo === 'activas' });
+  }
+  if (namespaceFiltro !== 'todos') {
+    filtrosVariables.push({ campo: 'namespace', op: 'eq', valor: namespaceFiltro });
+  }
+  if (moduloFiltro !== 'todos') {
+    const idModulo = Number(moduloFiltro);
+    if (Number.isFinite(idModulo)) {
+      filtrosVariables.push({ campo: 'idModulo', op: 'eq', valor: idModulo });
+    }
+  }
+  if (desdeActualizado) {
+    filtrosVariables.push({
+      campo: 'fechaModificacion',
+      op: 'gte',
+      valor: desdeActualizado,
+    });
+  }
+  filtrosVariables.push(...filtrosColumnasServidor);
+
+  const cabecerasSuperioresVisibles = useMemo(
+    () =>
+      configuracionTabla.mostrarCabeceras
+        ? filtrarCabeceros(CABECEROS_SUPERIORES, columnasVisiblesConfig)
+        : undefined,
+    [configuracionTabla.mostrarCabeceras, columnasVisiblesConfig]
+  );
+
+  const cabecerasMediasVisibles = useMemo(
+    () =>
+      configuracionTabla.mostrarCabeceras
+        ? filtrarCabeceros(CABECEROS_MEDIOS, columnasVisiblesConfig)
+        : undefined,
+    [configuracionTabla.mostrarCabeceras, columnasVisiblesConfig]
+  );
+
+  const aplicarConfiguracionTabla = (nueva: ConfiguracionTablaServidor) => {
+    setConfiguracionTabla(nueva);
+    guardarConfiguracionTabla(nueva);
+    if (!nueva.filtrosVisibles.includes('namespace')) setNamespaceFiltro('todos');
+    if (!nueva.filtrosVisibles.includes('modulo')) setModuloFiltro('todos');
+    if (!nueva.filtrosVisibles.includes('tipo')) setTipo('todos');
+    if (!nueva.filtrosVisibles.includes('destino')) setDestino('todos');
+    if (!nueva.filtrosVisibles.includes('estado')) setActivo('todos');
+    if (!nueva.filtrosVisibles.includes('actualizado')) setActualizadoFiltro('todos');
+    setConfiguracionAbierta(false);
   };
 
   const abrirCrear = () => {
@@ -326,7 +430,7 @@ export function ConfiguracionVariablesPage() {
     }
   };
 
-  const abrirSnippet = (variable: VariableConfiguracion, tipo: SnippetCodigo) => {
+  const abrirSnippet = useCallback((variable: VariableConfiguracion, tipo: SnippetCodigo) => {
     const lenguaje = tipo === 'api' ? lenguajeApiPredeterminado(variable) : undefined;
     setSnippetVisible({
       variable,
@@ -334,26 +438,29 @@ export function ConfiguracionVariablesPage() {
       codigo: generarSnippet(variable, tipo, lenguaje),
       lenguaje,
     });
-  };
+  }, []);
 
-  const copiarCodigo = async (variable: VariableConfiguracion, tipo: SnippetCodigo) => {
-    const lenguaje = tipo === 'api' ? lenguajeApiPredeterminado(variable) : undefined;
-    const codigo = generarSnippet(variable, tipo, lenguaje);
-    const copiado = await copiarAlPortapapeles(codigo);
+  const copiarCodigo = useCallback(
+    async (variable: VariableConfiguracion, tipo: SnippetCodigo) => {
+      const lenguaje = tipo === 'api' ? lenguajeApiPredeterminado(variable) : undefined;
+      const codigo = generarSnippet(variable, tipo, lenguaje);
+      const copiado = await copiarAlPortapapeles(codigo);
 
-    if (copiado) {
-      toast.success(`Código ${NOMBRE_SNIPPET[tipo]} copiado al portapapeles.`);
-      return;
-    }
+      if (copiado) {
+        toast.success(`Código ${NOMBRE_SNIPPET[tipo]} copiado al portapapeles.`);
+        return;
+      }
 
-    toast.error('El navegador bloqueó el portapapeles.', {
-      description: 'Puedes abrir el código y copiarlo manualmente.',
-      action: {
-        label: 'Ver código',
-        onClick: () => abrirSnippet(variable, tipo),
-      },
-    });
-  };
+      toast.error('El navegador bloqueó el portapapeles.', {
+        description: 'Puedes abrir el código y copiarlo manualmente.',
+        action: {
+          label: 'Ver código',
+          onClick: () => abrirSnippet(variable, tipo),
+        },
+      });
+    },
+    [abrirSnippet]
+  );
 
   const cerrarPorConflicto = () => {
     setEditor(null);
@@ -381,16 +488,11 @@ export function ConfiguracionVariablesPage() {
 
       delete operacionesRef.current[claveOperacion];
       setEstadoPendiente(null);
-      toast.success(
-        variable.activo
-          ? 'Variable desactivada.'
-          : 'Variable reactivada.',
-        {
-          description: variable.activo
-            ? 'Los consumidores dejarán de recibirla.'
-            : 'Volverá a entregarse a sus destinos.',
-        },
-      );
+      toast.success(variable.activo ? 'Variable desactivada.' : 'Variable reactivada.', {
+        description: variable.activo
+          ? 'Los consumidores dejarán de recibirla.'
+          : 'Volverá a entregarse a sus destinos.',
+      });
       recargar();
     } catch (err) {
       if (esCancelado(err)) return;
@@ -420,206 +522,128 @@ export function ConfiguracionVariablesPage() {
     }
   };
 
-  const accionesDisponibles = puedeActualizar || puedeHistorial;
-
-  const columnas: ColumnDef<VariableConfiguracion>[] = [
-    {
-      id: 'nombre',
-      header: 'Variable',
-      accessorFn: (variable) => variable.nombre,
-      cell: ({ row }) => {
-        const variable = row.original;
-        return (
-          <div className="flex min-w-[220px] flex-col gap-0.5">
-            <span className="text-sm font-medium">{variable.nombre}</span>
-            <code className="w-fit rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-              {variable.clave}
-            </code>
-            {variable.descripcion && (
-              <span className="line-clamp-1 max-w-[320px] text-[11px] text-muted-foreground">
-                {variable.descripcion}
-              </span>
-            )}
-          </div>
-        );
-      },
+  const renderersVariables = {
+    nombre: (fila: FilaConsulta) => {
+      const variable = variableDesdeFila(fila);
+      return (
+        <div className="flex min-w-[220px] flex-col gap-0.5">
+          <span className="text-sm font-medium">{variable.nombre}</span>
+          <code className="w-fit rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+            {variable.clave}
+          </code>
+          {variable.descripcion && (
+            <span className="line-clamp-1 max-w-[320px] text-[11px] text-muted-foreground">
+              {variable.descripcion}
+            </span>
+          )}
+        </div>
+      );
     },
-    {
-      id: 'modulo',
-      header: 'Módulo',
-      accessorFn: (variable) => moduloDeVariable(variable)?.clave ?? '',
-      cell: ({ row }) => {
-        const modulo = moduloDeVariable(row.original);
-        if (!modulo) {
-          return <span className="text-xs text-muted-foreground">—</span>;
-        }
-        const color = colorDeModulo(modulo.color, modulo.clave);
-        return (
-          <Badge
-            variant="outline"
-            className="whitespace-nowrap border-transparent font-mono text-[10px]"
-            style={{ backgroundColor: color, color: colorTextoContraste(color) }}
-            title={modulo.nombre}
-          >
-            {modulo.clave}
-          </Badge>
-        );
-      },
-    },
-    {
-      id: 'namespace',
-      header: 'Namespace',
-      accessorFn: (variable) => namespaceDeClave(variable.clave),
-      cell: ({ row }) => (
-        <Badge variant="outline" className="whitespace-nowrap font-mono text-[10px]">
-          {namespaceDeClave(row.original.clave)}
-        </Badge>
-      ),
-    },
-    {
-      id: 'tipo',
-      header: 'Tipo',
-      accessorFn: (variable) => etiquetaTipo(variable.tipoDato),
-      cell: ({ row }) => (
-        <TipoVariable tipo={row.original.tipoDato} esquema={row.original.esquema} />
-      ),
-    },
-    {
-      id: 'valor',
-      header: 'Valor',
-      enableSorting: false,
-      accessorFn: (variable) => resumirValor(variable.valor),
-      cell: ({ row }) => <ValorVariable variable={row.original} />,
-    },
-    {
-      id: 'destinos',
-      header: 'Destinos',
-      enableSorting: false,
-      accessorFn: (variable) =>
-        DESTINOS.filter((destino) => variable[destino.campo])
-          .map((destino) => destino.etiqueta)
-          .join(' '),
-      cell: ({ row }) => <DestinosVariable variable={row.original} />,
-    },
-    {
-      id: 'estado',
-      header: 'Estado',
-      accessorFn: (variable) => (variable.activo ? 'Activa' : 'Inactiva'),
-      sortingFn: (a, b) => Number(a.original.activo) - Number(b.original.activo),
-      cell: ({ row }) => (
+    modulo: (fila: FilaConsulta) => {
+      const modulo = moduloDeVariable(variableDesdeFila(fila));
+      if (!modulo) {
+        return <span className="text-xs text-muted-foreground">—</span>;
+      }
+      const color = colorDeModulo(modulo.color, modulo.clave);
+      return (
         <Badge
           variant="outline"
-          className={
-            row.original.activo
-              ? 'border-emerald-500/40 text-emerald-600 dark:text-emerald-400'
-              : 'border-border text-muted-foreground'
-          }
+          className="whitespace-nowrap border-transparent font-mono text-[10px]"
+          style={{ backgroundColor: color, color: colorTextoContraste(color) }}
+          title={modulo.nombre}
         >
-          {row.original.activo ? 'Activa' : 'Inactiva'}
+          {modulo.clave}
         </Badge>
-      ),
+      );
     },
-    {
-      id: 'version',
-      header: 'Versión',
-      accessorFn: (variable) => variable.version,
-      filterFn: (row, columnId, filterValue) =>
-        String(row.getValue(columnId) ?? '').includes(String(filterValue).trim()),
-      cell: ({ row }) => (
-        <span className="font-mono text-[11px] text-muted-foreground">
-          v{row.original.version}
-        </span>
-      ),
-    },
-    {
-      id: 'actualizado',
-      header: 'Actualizado',
-      accessorFn: (variable) => formatearFecha(variable.fechaModificacion, true),
-      sortingFn: (a, b) => fechaEnMs(a.original) - fechaEnMs(b.original),
-      cell: ({ row }) => (
-        <span className="whitespace-nowrap text-xs text-muted-foreground">
-          {formatearFecha(row.original.fechaModificacion, true)}
-        </span>
-      ),
-    },
-    {
-      id: 'acciones',
-      header: () => <span className="block w-full text-right">Acciones</span>,
-      enableSorting: false,
-      cell: ({ row }) => {
-        const variable = row.original;
+    namespace: (fila: FilaConsulta) => (
+      <Badge variant="outline" className="whitespace-nowrap font-mono text-[10px]">
+        {namespaceDeClave(variableDesdeFila(fila).clave)}
+      </Badge>
+    ),
+    valor: (fila: FilaConsulta) => <ValorVariable variable={variableDesdeFila(fila)} />,
+    version: (fila: FilaConsulta) => (
+      <span className="font-mono text-[11px] text-muted-foreground">
+        v{variableDesdeFila(fila).version}
+      </span>
+    ),
+  };
 
-        return (
-          <div className="flex items-center justify-end gap-1">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8"
-                  aria-label={`Copiar código de uso de ${variable.nombre}`}
-                  title="Copiar código de uso"
-                >
-                  <Copy className="h-4 w-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-64">
-                <DropdownMenuLabel className="space-y-0.5">
-                  <span className="block text-xs font-medium">Copiar código de uso</span>
-                  <span className="block truncate font-mono text-[10px] font-normal text-muted-foreground">
-                    {variable.clave}
-                  </span>
-                </DropdownMenuLabel>
-                <DropdownMenuSeparator />
-                {opcionesSnippet(variable).map((opcion) => {
-                  const Icono = ICONO_SNIPPET[opcion.tipo];
-                  return (
-                    <DropdownMenuItem
-                      key={opcion.tipo}
-                      disabled={!opcion.disponible}
-                      onSelect={() => {
-                        if (opcion.disponible) {
-                          void copiarCodigo(variable, opcion.tipo);
-                        }
-                      }}
-                      title={
-                        opcion.disponible
-                          ? `Copiar ejemplo para ${opcion.etiqueta}`
-                          : `La variable no tiene activo el destino ${opcion.etiqueta}`
-                      }
-                    >
-                      <Icono className="mr-2 h-4 w-4 shrink-0" />
-                      <span className="flex min-w-0 flex-col">
-                        <span className="text-xs font-medium">{opcion.etiqueta}</span>
-                        <span className="truncate font-mono text-[10px] font-normal text-muted-foreground">
-                          {opcion.disponible ? opcion.descripcion : 'Destino no habilitado'}
-                        </span>
-                      </span>
-                    </DropdownMenuItem>
-                  );
-                })}
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  onSelect={() => {
-                    const primero = opcionesSnippet(variable).find(
-                      (opcion) => opcion.disponible,
-                    );
-                    if (primero) abrirSnippet(variable, primero.tipo);
-                  }}
-                >
-                  <Eye className="mr-2 h-4 w-4 shrink-0" />
-                  <span className="flex min-w-0 flex-col">
-                    <span className="text-xs font-medium">Ver código completo</span>
-                    <span className="text-[10px] font-normal text-muted-foreground">
-                      Abrir la ventana con el código
-                    </span>
-                  </span>
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+  const accionesVariables = {
+    editar: (fila: FilaConsulta) => abrirEditar(variableDesdeFila(fila)),
+    historial: (fila: FilaConsulta) => abrirHistorial(variableDesdeFila(fila)),
+    desactivar: (fila: FilaConsulta) => {
+      if (!puedeActualizar) return;
+      setEstadoPendiente(variableDesdeFila(fila));
+    },
+    reactivar: (fila: FilaConsulta) => {
+      if (!puedeActualizar) return;
+      setEstadoPendiente(variableDesdeFila(fila));
+    },
+  };
 
-            {accionesDisponibles ? (
+  const columnasExtraVariables = useMemo<ColumnDef<FilaConsulta, unknown>[]>(() => {
+    const columnas: ColumnDef<FilaConsulta, unknown>[] = [
+      {
+        id: 'tipoDato',
+        header: 'Tipo',
+        enableSorting: true,
+        meta: { despuesDe: 'namespace' },
+        cell: ({ row }) => {
+          const variable = variableDesdeFila(row.original);
+          return <TipoVariable tipo={variable.tipoDato} esquema={variable.esquema} />;
+        },
+      },
+      {
+        id: 'destinos',
+        header: 'Destinos',
+        enableSorting: false,
+        meta: { despuesDe: 'activo' },
+        cell: ({ row }) => <DestinosVariable variable={variableDesdeFila(row.original)} />,
+      },
+      {
+        id: 'activo',
+        header: 'Estado',
+        enableSorting: true,
+        meta: { despuesDe: 'valor' },
+        cell: ({ row }) => {
+          const activo = variableDesdeFila(row.original).activo;
+          return (
+            <Badge
+              variant="outline"
+              className={
+                activo
+                  ? 'border-emerald-500/40 text-emerald-600 dark:text-emerald-400'
+                  : 'border-border text-muted-foreground'
+              }
+            >
+              {activo ? 'Activa' : 'Inactiva'}
+            </Badge>
+          );
+        },
+      },
+      {
+        id: 'fechaModificacion',
+        header: 'Actualizado',
+        enableSorting: true,
+        meta: { despuesDe: 'version' },
+        cell: ({ row }) => (
+          <span className="whitespace-nowrap text-xs text-muted-foreground">
+            {formatearFecha(variableDesdeFila(row.original).fechaModificacion, true)}
+          </span>
+        ),
+      },
+      {
+        id: 'copiar',
+        header: '',
+        enableSorting: false,
+        enableHiding: false,
+        size: 48,
+        cell: ({ row }) => {
+          const variable = variableDesdeFila(row.original);
+
+          return (
+            <div className="flex items-center justify-end">
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
@@ -627,56 +651,73 @@ export function ConfiguracionVariablesPage() {
                     variant="ghost"
                     size="icon"
                     className="h-8 w-8"
-                    aria-label={`Acciones para ${variable.nombre}`}
+                    aria-label={`Copiar código de uso de ${variable.nombre}`}
+                    title="Copiar código de uso"
                   >
-                    <MoreHorizontal className="h-4 w-4" />
+                    <Copy className="h-4 w-4" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-48">
-                  <DropdownMenuLabel className="truncate text-[11px] font-normal text-muted-foreground">
-                    {variable.clave}
+                <DropdownMenuContent align="end" className="w-64">
+                  <DropdownMenuLabel className="space-y-0.5">
+                    <span className="block text-xs font-medium">Copiar código de uso</span>
+                    <span className="block truncate font-mono text-[10px] font-normal text-muted-foreground">
+                      {variable.clave}
+                    </span>
                   </DropdownMenuLabel>
                   <DropdownMenuSeparator />
-                  {puedeActualizar && (
-                    <DropdownMenuItem onSelect={() => abrirEditar(variable)}>
-                      <Pencil className="mr-2 h-3.5 w-3.5" />
-                      Editar
-                    </DropdownMenuItem>
-                  )}
-                  {puedeHistorial && (
-                    <DropdownMenuItem onSelect={() => abrirHistorial(variable)}>
-                      <History className="mr-2 h-3.5 w-3.5" />
-                      Historial
-                    </DropdownMenuItem>
-                  )}
-                  {puedeActualizar && (
-                    <>
-                      <DropdownMenuSeparator />
+                  {opcionesSnippet(variable).map((opcion) => {
+                    const Icono = ICONO_SNIPPET[opcion.tipo];
+                    return (
                       <DropdownMenuItem
-                        onSelect={() => setEstadoPendiente(variable)}
-                        className={
-                          variable.activo ? 'text-destructive focus:text-destructive' : ''
+                        key={opcion.tipo}
+                        disabled={!opcion.disponible}
+                        onSelect={() => {
+                          if (opcion.disponible) {
+                            void copiarCodigo(variable, opcion.tipo);
+                          }
+                        }}
+                        title={
+                          opcion.disponible
+                            ? `Copiar ejemplo para ${opcion.etiqueta}`
+                            : `La variable no tiene activo el destino ${opcion.etiqueta}`
                         }
                       >
-                        {variable.activo ? (
-                          <PowerOff className="mr-2 h-3.5 w-3.5" />
-                        ) : (
-                          <Power className="mr-2 h-3.5 w-3.5" />
-                        )}
-                        {variable.activo ? 'Desactivar' : 'Reactivar'}
+                        <Icono className="mr-2 h-4 w-4 shrink-0" />
+                        <span className="flex min-w-0 flex-col">
+                          <span className="text-xs font-medium">{opcion.etiqueta}</span>
+                          <span className="truncate font-mono text-[10px] font-normal text-muted-foreground">
+                            {opcion.disponible ? opcion.descripcion : 'Destino no habilitado'}
+                          </span>
+                        </span>
                       </DropdownMenuItem>
-                    </>
-                  )}
+                    );
+                  })}
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      const primero = opcionesSnippet(variable).find((opcion) => opcion.disponible);
+                      if (primero) abrirSnippet(variable, primero.tipo);
+                    }}
+                  >
+                    <Eye className="mr-2 h-4 w-4 shrink-0" />
+                    <span className="flex min-w-0 flex-col">
+                      <span className="text-xs font-medium">Ver código completo</span>
+                      <span className="text-[10px] font-normal text-muted-foreground">
+                        Abrir la ventana con el código
+                      </span>
+                    </span>
+                  </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
-            ) : (
-              <span className="w-8 text-center text-xs text-muted-foreground">—</span>
-            )}
-          </div>
-        );
+            </div>
+          );
+        },
       },
-    },
-  ];
+    ];
+    return columnas.filter(
+      (columna) => columna.id === 'copiar' || columnasVisiblesConfig.has(String(columna.id))
+    );
+  }, [abrirSnippet, copiarCodigo, columnasVisiblesConfig]);
 
   const contenidoVariables = (
     <div className="space-y-4">
@@ -715,7 +756,7 @@ export function ConfiguracionVariablesPage() {
               Ejemplos para Frontend, Backend, SQL Server y otros sistemas.
             </span>
           </span>
-          <span className="hidden shrink-0 items-center rounded-full border border-border bg-muted/60 px-2 py-0.5 text-[10px] font-medium text-muted-foreground sm:inline-flex">
+          <span className="bg-muted/60 hidden shrink-0 items-center rounded-full border border-border px-2 py-0.5 text-[10px] font-medium text-muted-foreground sm:inline-flex">
             Guía rápida
           </span>
           <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 group-open:rotate-180" />
@@ -762,160 +803,132 @@ export function ConfiguracionVariablesPage() {
           </div>
         </div>
         <p className="border-t border-border px-4 py-2 text-[11px] text-muted-foreground">
-          El botón <Copy className="inline h-3 w-3" /> de cada fila copia el ejemplo exacto con
-          la clave y el tipo de esa variable.
+          El botón <Copy className="inline h-3 w-3" /> de cada fila copia el ejemplo exacto con la
+          clave y el tipo de esa variable.
         </p>
       </details>
 
       <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
-        {}
-        <div className="flex flex-wrap items-center gap-2 border-b border-border bg-muted/20 p-2.5">
-          <div className="relative min-w-[240px] flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={buscar}
-              onChange={(e) => setBuscar(e.target.value)}
-              placeholder="Buscar por namespace, nombre o clave…"
-              className="h-9 border-border bg-background pl-9"
-              aria-label="Buscar variables"
-            />
-          </div>
-
-          <Select value={namespaceFiltro} onValueChange={setNamespaceFiltro}>
-            <SelectTrigger
-              className="h-9 w-[170px] border-border bg-background"
-              aria-label="Filtrar por namespace"
-            >
-              <SelectValue placeholder="Namespace" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="todos">Todos los namespaces</SelectItem>
-              {namespaces.map((namespace) => (
-                <SelectItem key={namespace} value={namespace}>
-                  {namespace}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
-          <Select value={moduloFiltro} onValueChange={setModuloFiltro}>
-            <SelectTrigger
-              className="h-9 w-[170px] border-border bg-background"
-              aria-label="Filtrar por módulo"
-            >
-              <SelectValue placeholder="Módulo" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="todos">Todos los módulos</SelectItem>
-              {modulos.map((modulo) => (
-                <SelectItem key={modulo.idModulo} value={String(modulo.idModulo)}>
-                  {modulo.nombre}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
-          <Select value={tipo} onValueChange={setTipo}>
-            <SelectTrigger
-              className="h-9 w-[160px] border-border bg-background"
-              aria-label="Filtrar por tipo"
-            >
-              <SelectValue placeholder="Tipo" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="todos">Todos los tipos</SelectItem>
-              {TIPOS_DATO.map((opcion) => (
-                <SelectItem key={opcion.valor} value={opcion.valor}>
-                  {opcion.etiqueta}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
-          <Select value={destino} onValueChange={setDestino}>
-            <SelectTrigger
-              className="h-9 w-[160px] border-border bg-background"
-              aria-label="Filtrar por destino"
-            >
-              <SelectValue placeholder="Destino" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="todos">Todos los destinos</SelectItem>
-              {DESTINOS.map((opcion) => (
-                <SelectItem key={opcion.clave} value={opcion.clave}>
-                  {opcion.etiqueta}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
-          <Select value={activo} onValueChange={(valor) => setActivo(valor as FiltroActivo)}>
-            <SelectTrigger
-              className="h-9 w-[140px] border-border bg-background"
-              aria-label="Filtrar por estado"
-            >
-              <SelectValue placeholder="Estado" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="todos">Todas</SelectItem>
-              <SelectItem value="activas">Activas</SelectItem>
-              <SelectItem value="inactivas">Inactivas</SelectItem>
-            </SelectContent>
-          </Select>
-
-          <Select
-            value={actualizadoFiltro}
-            onValueChange={(valor) => setActualizadoFiltro(valor as FiltroActualizado)}
-          >
-            <SelectTrigger
-              className="h-9 w-[150px] border-border bg-background"
-              aria-label="Filtrar por fecha de actualización"
-            >
-              <SelectValue placeholder="Actualizado" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="todos">Cualquier fecha</SelectItem>
-              <SelectItem value="hoy">Actualizadas hoy</SelectItem>
-              <SelectItem value="7d">Últimos 7 días</SelectItem>
-              <SelectItem value="30d">Últimos 30 días</SelectItem>
-            </SelectContent>
-          </Select>
-
-          <div className="ml-auto flex items-center gap-1.5">
-            {hayFiltros && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="h-9 gap-1.5 text-xs"
-                onClick={limpiarFiltros}
-              >
-                <X className="h-3.5 w-3.5" />
-                Limpiar
-              </Button>
-            )}
-          </div>
-        </div>
-
-        {}
-        {cargando && variables.length === 0 ? (
-          <InlineLoader message="Cargando variables…" />
-        ) : error ? (
-          <div className="flex flex-col items-center justify-center gap-3 px-4 py-12 text-center">
-            <AlertTriangle className="h-8 w-8 text-destructive" />
-            <div>
-              <p className="text-sm font-medium text-destructive">{error}</p>
-              <p className="text-xs text-muted-foreground">
-                Verifica la conexión e inténtalo de nuevo.
-              </p>
-            </div>
-            <Button type="button" variant="outline" onClick={recargar}>
-              <RefreshCw className="h-4 w-4" />
-              Reintentar
-            </Button>
-          </div>
-        ) : variablesVisibles.length === 0 ? (
-          <div className="p-4">
+        <DataTable
+          toolbar={{
+            search: {
+              value: buscar,
+              onValueChange: setBuscar,
+              placeholder: 'Buscar por namespace, nombre o clave…',
+              ariaLabel: 'Buscar variables',
+            },
+            comboboxes: [
+              {
+                id: 'namespace',
+                label: 'Filtrar por namespace',
+                value: namespaceFiltro,
+                onValueChange: setNamespaceFiltro,
+                loadOptions: cargarOpcionesNamespace,
+                refreshKey,
+                placeholder: 'Namespace',
+                className: 'w-[160px]',
+              },
+              {
+                id: 'modulo',
+                label: 'Filtrar por módulo',
+                value: moduloFiltro,
+                onValueChange: setModuloFiltro,
+                options: [
+                  { value: 'todos', label: 'Todos los módulos' },
+                  ...modulos.map((modulo) => ({
+                    value: String(modulo.idModulo),
+                    label: modulo.nombre,
+                  })),
+                ],
+                placeholder: 'Módulo',
+                className: 'w-[160px]',
+              },
+              {
+                id: 'tipo',
+                label: 'Filtrar por tipo',
+                value: tipo,
+                onValueChange: setTipo,
+                options: [
+                  { value: 'todos', label: 'Todos los tipos' },
+                  ...TIPOS_DATO.map((opcion) => ({
+                    value: opcion.valor,
+                    label: opcion.etiqueta,
+                  })),
+                ],
+                placeholder: 'Tipo',
+                className: 'w-[150px]',
+              },
+              {
+                id: 'destino',
+                label: 'Filtrar por destino',
+                value: destino,
+                onValueChange: setDestino,
+                options: [
+                  { value: 'todos', label: 'Todos los destinos' },
+                  ...DESTINOS.map((opcion) => ({
+                    value: opcion.clave,
+                    label: opcion.etiqueta,
+                  })),
+                ],
+                placeholder: 'Destino',
+                className: 'w-[150px]',
+              },
+              {
+                id: 'estado',
+                label: 'Filtrar por estado',
+                value: activo,
+                onValueChange: (valor: string) => setActivo(valor as FiltroActivo),
+                options: [
+                  { value: 'todos', label: 'Todas' },
+                  { value: 'activas', label: 'Activas' },
+                  { value: 'inactivas', label: 'Inactivas' },
+                ],
+                placeholder: 'Estado',
+                className: 'w-[120px]',
+              },
+              {
+                id: 'actualizado',
+                label: 'Filtrar por fecha de actualización',
+                value: actualizadoFiltro,
+                onValueChange: (valor: string) => setActualizadoFiltro(valor as FiltroActualizado),
+                options: [
+                  { value: 'todos', label: 'Cualquier fecha' },
+                  { value: 'hoy', label: 'Actualizadas hoy' },
+                  { value: '7d', label: 'Últimos 7 días' },
+                  { value: '30d', label: 'Últimos 30 días' },
+                ],
+                placeholder: 'Actualizado',
+                className: 'w-[140px]',
+              },
+            ].filter((combobox) => configuracionTabla.filtrosVisibles.includes(combobox.id)),
+            showClear: hayFiltros,
+            onClear: limpiarFiltros,
+          }}
+          source={{
+            fuente: 'configuracion.variables',
+            buscar: buscarDebounced,
+            filtros: filtrosVariables,
+            orden: [configuracionTabla.ordenInicial],
+            columnasNoOrdenables: configuracionTabla.columnasNoOrdenables,
+            renderers: renderersVariables,
+            acciones: accionesVariables,
+            columnasExtra: columnasExtraVariables,
+            refreshKey,
+          }}
+          extraExtracabeceros={cabecerasSuperioresVisibles}
+          extraCabeceros={cabecerasMediasVisibles}
+          columnVisibilityState={visibilidadTabla}
+          filterableColumns={columnasFiltrables}
+          filterTableId="configuracion.variables.columnas"
+          onColumnFiltersChange={setFiltrosColumna}
+          showRowCount
+          showRefreshButton
+          onConfigureTable={() => setConfiguracionAbierta(true)}
+          configureTableLabel="Configurar tabla"
+          onRefresh={recargar}
+          onTotalChange={setTotalVariables}
+          collapsible={false}
+          emptyState={
             <EmptyState
               icon={<Settings2 className="h-10 w-10" />}
               title={hayFiltros ? 'Sin resultados' : 'Aún no hay variables'}
@@ -927,40 +940,20 @@ export function ConfiguracionVariablesPage() {
                     : 'Aún no hay variables configuradas.'
               }
             />
-          </div>
-        ) : (
-          <DataTable
-            columns={columnas}
-            data={variablesVisibles}
-            title="Variables"
-            subtitle={
-              hayFiltros
-                ? `${variablesVisibles.length} de ${variables.length} variables con los filtros aplicados`
-                : undefined
-            }
-            showRowCount
-            showRefreshButton
-            onRefresh={recargar}
-            collapsible={false}
-            initialSorting={[{ id: 'actualizado', desc: true }]}
-            filterConfig={{
-              tableId: 'configuracion-variables',
-              searchableColumns: [
-                'nombre',
-                'modulo',
-                'namespace',
-                'tipo',
-                'valor',
-                'destinos',
-                'estado',
-                'version',
-                'actualizado',
-              ],
-            }}
-            className="rounded-none border-0 shadow-none"
-          />
-        )}
+          }
+          className="rounded-none border-0 shadow-none"
+        />
       </div>
+
+      {configuracionAbierta && (
+        <ConfiguracionTablaDialog
+          initial={configuracionTabla}
+          columnas={COLUMNAS_CONFIGURABLES}
+          filtros={FILTROS_CONFIGURABLES}
+          onAplicar={aplicarConfiguracionTabla}
+          onCerrar={() => setConfiguracionAbierta(false)}
+        />
+      )}
     </div>
   );
 
@@ -980,10 +973,10 @@ export function ConfiguracionVariablesPage() {
                   'rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums',
                   tabActiva === 'variables'
                     ? 'bg-primary text-primary-foreground'
-                    : 'bg-muted text-muted-foreground',
+                    : 'bg-muted text-muted-foreground'
                 )}
               >
-                {variables.length}
+                {totalVariables}
               </span>
             </TabsTrigger>
             <TabsTrigger
@@ -997,7 +990,7 @@ export function ConfiguracionVariablesPage() {
                   'rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums',
                   tabActiva === 'modulos'
                     ? 'bg-primary text-primary-foreground'
-                    : 'bg-muted text-muted-foreground',
+                    : 'bg-muted text-muted-foreground'
                 )}
               >
                 {modulos.length}
@@ -1082,9 +1075,7 @@ export function ConfiguracionVariablesPage() {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={procesandoEstado !== null}>
-              Cancelar
-            </AlertDialogCancel>
+            <AlertDialogCancel disabled={procesandoEstado !== null}>Cancelar</AlertDialogCancel>
             <AlertDialogAction
               disabled={procesandoEstado !== null}
               onClick={(event) => {
@@ -1093,13 +1084,11 @@ export function ConfiguracionVariablesPage() {
               }}
               className={
                 estadoPendiente?.activo
-                  ? 'bg-destructive text-destructive-foreground hover:bg-destructive/90'
+                  ? 'hover:bg-destructive/90 bg-destructive text-destructive-foreground'
                   : undefined
               }
             >
-              {procesandoEstado !== null && (
-                <RefreshCw className="mr-1 h-4 w-4 animate-spin" />
-              )}
+              {procesandoEstado !== null && <RefreshCw className="mr-1 h-4 w-4 animate-spin" />}
               {procesandoEstado !== null
                 ? 'Aplicando…'
                 : estadoPendiente?.activo
@@ -1120,9 +1109,7 @@ export function ConfiguracionVariablesPage() {
         subtitle={
           snippetVisible
             ? `${NOMBRE_SNIPPET[snippetVisible.tipo]}${
-                snippetVisible.lenguaje
-                  ? ` · ${etiquetaLenguajeApi(snippetVisible.lenguaje)}`
-                  : ''
+                snippetVisible.lenguaje ? ` · ${etiquetaLenguajeApi(snippetVisible.lenguaje)}` : ''
               } · ${snippetVisible.variable.clave}`
             : undefined
         }
@@ -1149,10 +1136,7 @@ export function ConfiguracionVariablesPage() {
             {snippetVisible.tipo === 'api' && (
               <div className="flex flex-wrap items-end gap-2">
                 <div className="space-y-1">
-                  <label
-                    htmlFor="snippet-lenguaje"
-                    className="text-xs font-medium text-foreground"
-                  >
+                  <label htmlFor="snippet-lenguaje" className="text-xs font-medium text-foreground">
                     Lenguaje
                   </label>
                   <Select

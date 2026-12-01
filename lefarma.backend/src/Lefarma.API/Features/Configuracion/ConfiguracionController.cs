@@ -57,6 +57,25 @@ public class ConfiguracionController : ControllerBase
         }));
     }
 
+    [HttpGet("namespaces")]
+    [HasPermission(Permissions.Configuracion.View)]
+    [SwaggerOperation(
+        Summary = "Listar namespaces de configuración",
+        Description = "Devuelve los namespaces distintos calculados a partir de la clave de cada variable.")]
+    [SwaggerResponse(200, "Namespaces obtenidos", typeof(ApiResponse<List<string>>))]
+    [SwaggerResponse(403, "Sin permiso configuracion.view")]
+    public async Task<IActionResult> ListarNamespaces(CancellationToken ct)
+    {
+        var result = await _service.ListarNamespacesAsync(ct);
+
+        return result.ToActionResult(this, data => Ok(new ApiResponse<List<string>>
+        {
+            Success = true,
+            Message = "Namespaces de configuración obtenidos exitosamente.",
+            Data = data
+        }));
+    }
+
     [HttpGet("{id:long}")]
     [HasPermission(Permissions.Configuracion.View)]
     [SwaggerOperation(

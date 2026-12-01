@@ -84,6 +84,18 @@ export function ColumnFilterPopover({
             setOpen={setOpen}
           />
         )}
+        {filterType === 'date' && (
+          <DateFilterPopover
+            columnId={columnId}
+            columnName={columnName}
+            onApplyFilter={onApplyFilter}
+            onClearFilter={onClearFilter}
+            activeFilter={activeFilter}
+            hasActiveFilter={hasActiveFilter}
+            open={open}
+            setOpen={setOpen}
+          />
+        )}
         {filterType === 'select' && (
           <SelectFilterPopover
             columnId={columnId}
@@ -356,6 +368,89 @@ function TextFilterPopover({
             )}
           </div>
         </>
+      )}
+    </div>
+  );
+}
+
+interface DateFilterPopoverProps {
+  columnId: string;
+  columnName: string;
+  activeFilter?: ColumnFilter;
+  onApplyFilter: (filter: ColumnFilter) => void;
+  onClearFilter: () => void;
+  hasActiveFilter: boolean;
+  open: boolean;
+  setOpen: (open: boolean) => void;
+}
+
+function DateFilterPopover({
+  columnId,
+  columnName,
+  activeFilter,
+  onApplyFilter,
+  onClearFilter,
+  hasActiveFilter,
+  setOpen,
+}: DateFilterPopoverProps) {
+  const valores = Array.isArray(activeFilter?.value)
+    ? activeFilter.value.map(String)
+    : activeFilter?.value
+      ? [String(activeFilter.value)]
+      : [];
+  const [desde, setDesde] = useState(valores[0] ?? '');
+  const [hasta, setHasta] = useState(valores[1] ?? '');
+
+  const aplicar = () => {
+    if (!desde && !hasta) return;
+    const valor = desde && hasta ? [desde, hasta] : desde || hasta;
+    onApplyFilter({
+      columnId,
+      type: 'date',
+      operator: desde && hasta ? 'between' : desde ? 'gte' : 'lte',
+      value: valor,
+      displayLabel: `${desde || '…'} a ${hasta || '…'}`,
+    });
+    setOpen(false);
+  };
+
+  const limpiar = () => {
+    onClearFilter();
+    setDesde('');
+    setHasta('');
+    setOpen(false);
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between">
+        <div className="font-medium text-sm">Filtro: {columnName}</div>
+        <Button variant="ghost" size="sm" className="h-6 w-6 p-0" onClick={() => setOpen(false)}>
+          <X className="h-3.5 w-3.5" />
+        </Button>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <div className="space-y-1">
+          <Label className="text-xs">Desde</Label>
+          <Input type="date" value={desde} onChange={(event) => setDesde(event.target.value)} />
+        </div>
+        <div className="space-y-1">
+          <Label className="text-xs">Hasta</Label>
+          <Input type="date" value={hasta} onChange={(event) => setHasta(event.target.value)} />
+        </div>
+      </div>
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="ghost" size="sm" onClick={limpiar}>
+          Limpiar
+        </Button>
+        <Button type="button" size="sm" onClick={aplicar} disabled={!desde && !hasta}>
+          Aceptar
+        </Button>
+      </div>
+      {hasActiveFilter && (
+        <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={limpiar}>
+          Quitar filtro
+        </Button>
       )}
     </div>
   );

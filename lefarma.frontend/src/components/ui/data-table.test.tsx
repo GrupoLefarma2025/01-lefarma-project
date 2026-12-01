@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { DataTable, type ColumnDef } from './data-table';
@@ -16,8 +16,45 @@ const COLUMNS: ColumnDef<Persona, unknown>[] = [
 
 const DATOS: Persona[] = [{ nombre: 'Ana', puesto: 'RH' }];
 
-const bodyRows = (container: HTMLElement) =>
-  Array.from(container.querySelectorAll('tbody tr'));
+const bodyRows = (container: HTMLElement) => Array.from(container.querySelectorAll('tbody tr'));
+
+const headerRows = (container: HTMLElement) => Array.from(container.querySelectorAll('thead tr'));
+
+const expectCabeceraCompleta = (container: HTMLElement, titulos: string[], columnas: number) => {
+  const hojas = Array.from(container.querySelectorAll('thead th[scope="col"]')).map(
+    (th) => th.textContent?.trim() ?? ''
+  );
+  expect(hojas.sort()).toEqual([...titulos].sort());
+
+  const filas = headerRows(container);
+  const ocupadas = filas.map(() => new Set<number>());
+
+  filas.forEach((fila, indiceFila) => {
+    let posicion = 0;
+    Array.from(fila.querySelectorAll('th')).forEach((th) => {
+      while (ocupadas[indiceFila].has(posicion)) posicion += 1;
+      const colSpan = Number(th.getAttribute('colspan') ?? 1);
+      const rowSpan = Number(th.getAttribute('rowspan') ?? 1);
+
+      for (let filaCubierta = indiceFila; filaCubierta < indiceFila + rowSpan; filaCubierta += 1) {
+        expect(ocupadas[filaCubierta]).toBeDefined();
+        if (!ocupadas[filaCubierta]) continue;
+        for (let columna = posicion; columna < posicion + colSpan; columna += 1) {
+          expect(ocupadas[filaCubierta].has(columna)).toBe(false);
+          ocupadas[filaCubierta].add(columna);
+        }
+      }
+
+      posicion += colSpan;
+    });
+  });
+
+  ocupadas.forEach((filaOcupada) => expect(filaOcupada.size).toBe(columnas));
+};
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe('DataTable', () => {
   it('con `loader` pinta un skeleton por columna visible', () => {
@@ -67,8 +104,7 @@ describe('DataTable', () => {
       screen.getByText(
         (_contenido, elemento) =>
           elemento?.tagName === 'SPAN' &&
-          (elemento.textContent ?? '').replace(/\s+/g, ' ').trim() ===
-            'Mostrando 1 de 95 registros'
+          (elemento.textContent ?? '').replace(/\s+/g, ' ').trim() === 'Mostrando 1 de 95 registros'
       )
     ).toBeInTheDocument();
   });
@@ -147,6 +183,30 @@ describe('DataTable · filtro por valores (estilo Excel)', () => {
     expect(screen.getByText('uno')).toBeInTheDocument();
   });
 
+  it('expone el embudo y emite el filtro al consumidor en modo servidor', async () => {
+    const user = userEvent.setup();
+    const onColumnFiltersChange = vi.fn();
+    const { container } = render(
+      <DataTable
+        columns={COLUMNAS_MODULO}
+        data={DATOS_MODULO}
+        manualFiltering
+        filterableColumns={['modulo']}
+        filterTableId="prueba-filtrable-servidor"
+        onColumnFiltersChange={onColumnFiltersChange}
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Filtrar Módulo' }));
+    await user.click(screen.getByRole('checkbox', { name: 'configuracion' }));
+    await user.click(screen.getByRole('button', { name: 'Aceptar' }));
+
+    expect(bodyRows(container)).toHaveLength(3);
+    expect(onColumnFiltersChange).toHaveBeenLastCalledWith([
+      expect.objectContaining({ columnId: 'modulo', value: ['configuracion'] }),
+    ]);
+  });
+
   it('con filtrado manual no filtra las filas en el cliente', async () => {
     const user = userEvent.setup();
     const { container } = render(
@@ -200,5 +260,545 @@ describe('DataTable · filtro por valores (estilo Excel)', () => {
     expect(screen.getByText('uno')).toBeInTheDocument();
     expect(screen.getByText('dos')).toBeInTheDocument();
     expect(screen.queryByText('tres')).toBeNull();
+  });
+});
+
+describe('DataTable · cabeceras agrupadas', () => {
+  interface Letras {
+    a: string;
+    b: string;
+    c: string;
+    d: string;
+    e: string;
+    f: string;
+  }
+
+  const COLUMNAS_LETRAS: ColumnDef<Letras, unknown>[] = [
+    { accessorKey: 'a', header: 'A' },
+    { accessorKey: 'b', header: 'B' },
+    { accessorKey: 'c', header: 'C' },
+    { accessorKey: 'd', header: 'D' },
+    { accessorKey: 'e', header: 'E' },
+    { accessorKey: 'f', header: 'F' },
+  ];
+
+  const DATOS_LETRAS: Letras[] = [{ a: '1', b: '2', c: '3', d: '4', e: '5', f: '6' }];
+
+  it('sin props nuevas conserva una sola fila de encabezados', () => {
+    const { container } = render(<DataTable columns={COLUMNS} data={DATOS} />);
+
+    expect(headerRows(container)).toHaveLength(1);
+    expect(container.querySelectorAll('thead th[scope]')).toHaveLength(0);
+  });
+
+  it('con extraCabeceros pinta dos niveles y mantiene ordenables las hojas', async () => {
+    const onSortingChange = vi.fn();
+    const user = userEvent.setup();
+    const { container } = render(
+      <DataTable
+        columns={COLUMNS}
+        data={DATOS}
+        extraCabeceros={[{ id: 'datos', titulo: 'Datos', columnas: ['nombre', 'puesto'] }]}
+        manualSorting
+        sortingState={[]}
+        onSortingChange={onSortingChange}
+      />
+    );
+
+    expect(headerRows(container)).toHaveLength(2);
+    const grupo = screen.getByText('Datos').closest('th');
+    expect(grupo).toHaveAttribute('scope', 'colgroup');
+    expect(grupo).toHaveAttribute('colspan', '2');
+
+    await user.click(screen.getByText('Nombre'));
+    expect(onSortingChange).toHaveBeenCalledWith([{ id: 'nombre', desc: false }]);
+  });
+
+  it('colorea cada grupo con su tono y cicla los tonos cuando no se indica', () => {
+    const { container } = render(
+      <DataTable
+        columns={COLUMNAS_LETRAS.slice(0, 3)}
+        data={DATOS_LETRAS}
+        extraCabeceros={[
+          { id: 'primero', titulo: 'Primero', columnas: ['a'] },
+          { id: 'segundo', titulo: 'Segundo', columnas: ['b'], tono: 'esmeralda' },
+          { id: 'tercero', titulo: 'Tercero', columnas: ['c'] },
+        ]}
+      />
+    );
+
+    const capsula = (titulo: string) => {
+      const celda = screen.getByText(titulo).closest('th');
+      return celda?.querySelector('span');
+    };
+
+    expect(capsula('Primero')?.className).toContain('bg-indigo-100/90');
+    expect(capsula('Segundo')?.className).toContain('bg-emerald-100/90');
+    expect(capsula('Tercero')?.className).toContain('bg-amber-100/90');
+    expect(capsula('Tercero')?.querySelector('span[aria-hidden="true"]')).not.toBeNull();
+    expect(headerRows(container)).toHaveLength(2);
+  });
+
+  it('con extraCabeceros y extraExtracabeceros pinta tres niveles con spans correctos', () => {
+    interface Registro {
+      fechaCreacion: string;
+      fechaInicio: string;
+      monto: number;
+      estatus: string;
+    }
+
+    const COLUMNAS_REGISTRO: ColumnDef<Registro, unknown>[] = [
+      { accessorKey: 'fechaCreacion', header: 'Fecha creación' },
+      { accessorKey: 'fechaInicio', header: 'Fecha inicio' },
+      { accessorKey: 'monto', header: 'Monto' },
+      { accessorKey: 'estatus', header: 'Estatus' },
+    ];
+
+    const DATOS_REGISTRO: Registro[] = [
+      { fechaCreacion: '2026-01-01', fechaInicio: '2026-01-02', monto: 10, estatus: 'Activo' },
+    ];
+
+    const { container } = render(
+      <DataTable
+        columns={COLUMNAS_REGISTRO}
+        data={DATOS_REGISTRO}
+        extraCabeceros={[
+          { id: 'fechas', titulo: 'Fechas', columnas: ['fechaCreacion', 'fechaInicio'] },
+          { id: 'importe', titulo: 'Importe', columnas: ['monto'] },
+        ]}
+        extraExtracabeceros={[
+          {
+            id: 'resumen',
+            titulo: 'Resumen',
+            columnas: ['fechaCreacion', 'fechaInicio', 'monto'],
+          },
+        ]}
+      />
+    );
+
+    const filas = headerRows(container);
+    expect(filas).toHaveLength(3);
+
+    const resumen = screen.getByText('Resumen').closest('th');
+    expect(resumen).toHaveAttribute('scope', 'colgroup');
+    expect(resumen).toHaveAttribute('colspan', '3');
+
+    const fechas = screen.getByText('Fechas').closest('th');
+    expect(fechas).toHaveAttribute('colspan', '2');
+    const importe = screen.getByText('Importe').closest('th');
+    expect(importe).toHaveAttribute('colspan', '1');
+
+    const estatus = screen.getByText('Estatus').closest('th');
+    expect(estatus).toHaveAttribute('scope', 'col');
+    expect(estatus).toHaveAttribute('rowspan', '3');
+    expect(filas[0].querySelectorAll('th')).toHaveLength(2);
+    expect(filas[1].querySelectorAll('th')).toHaveLength(2);
+    expect(filas[2].querySelectorAll('th')).toHaveLength(3);
+  });
+
+  it('permite grupos medios sin superior y los coloca en la primera fila con rowSpan 2', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { container } = render(
+      <DataTable
+        columns={COLUMNAS_LETRAS.slice(0, 4)}
+        data={DATOS_LETRAS}
+        extraCabeceros={[
+          { id: 'izquierda', titulo: 'Izquierda', columnas: ['a'] },
+          { id: 'derecha', titulo: 'Derecha', columnas: ['c'] },
+        ]}
+        extraExtracabeceros={[{ id: 'superior', titulo: 'Superior', columnas: ['a', 'b'] }]}
+      />
+    );
+
+    const derecha = screen.getByText('Derecha').closest('th');
+    expect(derecha).toHaveAttribute('scope', 'colgroup');
+    expect(derecha).toHaveAttribute('rowspan', '2');
+    expect(headerRows(container)[0]).toContainElement(derecha);
+    expect(warn).not.toHaveBeenCalled();
+    expectCabeceraCompleta(container, ['A', 'B', 'C', 'D'], 4);
+  });
+
+  it('ignora un grupo medio que intersecta parcialmente al superior', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { container } = render(
+      <DataTable
+        columns={COLUMNAS_LETRAS.slice(0, 4)}
+        data={DATOS_LETRAS}
+        extraCabeceros={[{ id: 'parcial', titulo: 'Parcial', columnas: ['b', 'c'] }]}
+        extraExtracabeceros={[{ id: 'superior', titulo: 'Superior', columnas: ['a', 'b'] }]}
+      />
+    );
+
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('no está contenido'));
+    expect(screen.queryByText('Parcial')).toBeNull();
+    expectCabeceraCompleta(container, ['A', 'B', 'C', 'D'], 4);
+  });
+
+  it('mantiene columnas no agrupadas antes, entre y después de los grupos', () => {
+    const { container } = render(
+      <DataTable
+        columns={COLUMNAS_LETRAS}
+        data={DATOS_LETRAS}
+        extraCabeceros={[
+          { id: 'izquierda', titulo: 'Izquierda', columnas: ['b', 'c'] },
+          { id: 'derecha', titulo: 'Derecha', columnas: ['e'] },
+        ]}
+      />
+    );
+
+    expectCabeceraCompleta(container, ['A', 'B', 'C', 'D', 'E', 'F'], 6);
+
+    const sinGrupoA = screen.getByText('A').closest('th');
+    expect(sinGrupoA).toHaveAttribute('rowspan', '2');
+    expect(sinGrupoA?.className).toContain('align-bottom');
+
+    const sinGrupoD = screen.getByText('D').closest('th');
+    expect(sinGrupoD?.className).toContain('border-l');
+    expect(sinGrupoD?.className).toContain('align-bottom');
+  });
+
+  it('reduce el span del grupo medio y del superior al ocultar una hoja', async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <DataTable
+        columns={COLUMNAS_LETRAS.slice(0, 4)}
+        data={DATOS_LETRAS}
+        showColumnToggle
+        extraCabeceros={[
+          { id: 'izquierda', titulo: 'Izquierda', columnas: ['a', 'b'] },
+          { id: 'derecha', titulo: 'Derecha', columnas: ['c', 'd'] },
+        ]}
+        extraExtracabeceros={[
+          { id: 'superior', titulo: 'Superior', columnas: ['a', 'b', 'c', 'd'] },
+        ]}
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Configurar columnas' }));
+    await user.click(screen.getByRole('checkbox', { name: 'B' }));
+
+    expect(screen.getByText('Superior').closest('th')).toHaveAttribute('colspan', '3');
+    expect(screen.getByText('Izquierda').closest('th')).toHaveAttribute('colspan', '1');
+    expect(screen.getByText('Derecha').closest('th')).toHaveAttribute('colspan', '2');
+    expectCabeceraCompleta(container, ['A', 'C', 'D'], 3);
+  });
+
+  it('muestra el configurador de columnas con etiqueta textual cuando se solicita', async () => {
+    const user = userEvent.setup();
+    render(
+      <DataTable
+        columns={COLUMNS}
+        data={DATOS}
+        showColumnToggle
+        columnToggleLabel="Configurar tabla"
+      />
+    );
+
+    const boton = screen.getByRole('button', { name: 'Configurar tabla' });
+    expect(boton).toHaveTextContent('Configurar tabla');
+
+    await user.click(boton);
+    expect(screen.getByRole('checkbox', { name: 'Nombre' })).toBeVisible();
+  });
+
+  it('respeta la visibilidad controlada por el consumidor', () => {
+    render(
+      <DataTable
+        columns={COLUMNS}
+        data={DATOS}
+        columnVisibilityState={{ nombre: true, puesto: false, acciones: true }}
+      />
+    );
+
+    expect(screen.getByRole('columnheader', { name: 'Nombre' })).toBeVisible();
+    expect(screen.queryByRole('columnheader', { name: 'Puesto' })).toBeNull();
+  });
+
+  it('delega la configuración de tabla cuando el consumidor proporciona la acción', async () => {
+    const user = userEvent.setup();
+    const onConfigureTable = vi.fn();
+    render(
+      <DataTable
+        columns={COLUMNS}
+        data={DATOS}
+        onConfigureTable={onConfigureTable}
+        configureTableLabel="Configurar tabla"
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Configurar tabla' }));
+
+    expect(onConfigureTable).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('checkbox', { name: 'Nombre' })).toBeNull();
+  });
+
+  it('reevalúa el solapamiento sobre las columnas visibles al ocultar la compartida', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const user = userEvent.setup();
+    const { container } = render(
+      <DataTable
+        columns={COLUMNAS_LETRAS.slice(0, 3)}
+        data={DATOS_LETRAS}
+        showColumnToggle
+        extraCabeceros={[
+          { id: 'g1', titulo: 'G1', columnas: ['a', 'b'] },
+          { id: 'g2', titulo: 'G2', columnas: ['b', 'c'] },
+        ]}
+      />
+    );
+
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('se solapan'));
+    expect(screen.queryByText('G2')).toBeNull();
+
+    warn.mockClear();
+    await user.click(screen.getByRole('button', { name: 'Configurar columnas' }));
+    await user.click(screen.getByRole('checkbox', { name: 'B' }));
+
+    expect(screen.getByText('G2')).toBeInTheDocument();
+    expect(warn).not.toHaveBeenCalled();
+    expectCabeceraCompleta(container, ['A', 'C'], 2);
+  });
+
+  it('reevalúa la contigüidad sobre las columnas visibles al ocultar la intermedia', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const user = userEvent.setup();
+    const { container } = render(
+      <DataTable
+        columns={COLUMNAS_LETRAS.slice(0, 3)}
+        data={DATOS_LETRAS}
+        showColumnToggle
+        extraCabeceros={[{ id: 'extremos', titulo: 'Extremos', columnas: ['a', 'c'] }]}
+      />
+    );
+
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('bloque contiguo'));
+    expect(screen.queryByText('Extremos')).toBeNull();
+
+    warn.mockClear();
+    await user.click(screen.getByRole('button', { name: 'Configurar columnas' }));
+    await user.click(screen.getByRole('checkbox', { name: 'B' }));
+
+    expect(screen.getByText('Extremos')).toBeInTheDocument();
+    expect(warn).not.toHaveBeenCalled();
+    expectCabeceraCompleta(container, ['A', 'C'], 2);
+  });
+
+  it('recalcula el span con columnas ocultas y elimina el grupo totalmente oculto', async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <DataTable
+        columns={COLUMNS}
+        data={DATOS}
+        showColumnToggle
+        extraCabeceros={[{ id: 'datos', titulo: 'Datos', columnas: ['nombre', 'puesto'] }]}
+      />
+    );
+
+    expect(screen.getByText('Datos').closest('th')).toHaveAttribute('colspan', '2');
+
+    await user.click(screen.getByRole('button', { name: 'Configurar columnas' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Puesto' }));
+    expect(screen.getByText('Datos').closest('th')).toHaveAttribute('colspan', '1');
+
+    await user.click(screen.getByRole('checkbox', { name: 'Nombre' }));
+    expect(screen.queryByText('Datos')).toBeNull();
+    expect(headerRows(container)[0].querySelectorAll('th')).toHaveLength(1);
+  });
+
+  it('ignora un grupo no contiguo y avisa sin corromper los encabezados', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { container } = render(
+      <DataTable
+        columns={COLUMNS}
+        data={DATOS}
+        extraCabeceros={[{ id: 'invalido', titulo: 'Inválido', columnas: ['nombre', 'acciones'] }]}
+      />
+    );
+
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('bloque contiguo'));
+    expect(headerRows(container)).toHaveLength(1);
+    expect(container.querySelectorAll('thead th')).toHaveLength(COLUMNS.length);
+    expect(screen.queryByText('Inválido')).toBeNull();
+  });
+
+  it('ignora ids desconocidos y solapamientos conservando las columnas normales', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { container } = render(
+      <DataTable
+        columns={COLUMNS}
+        data={DATOS}
+        extraCabeceros={[
+          { id: 'conocido', titulo: 'Conocido', columnas: ['nombre', 'puesto'] },
+          { id: 'desconocido', titulo: 'Desconocido', columnas: ['inexistente'] },
+          { id: 'solapado', titulo: 'Solapado', columnas: ['puesto', 'acciones'] },
+        ]}
+      />
+    );
+
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('no existe'));
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('se solapan'));
+    expect(screen.getByText('Conocido').closest('th')).toHaveAttribute('colspan', '2');
+    expect(screen.getByText('Acciones').closest('th')).toHaveAttribute('scope', 'col');
+    expect(screen.queryByText('Desconocido')).toBeNull();
+    expect(screen.queryByText('Solapado')).toBeNull();
+    expect(headerRows(container)).toHaveLength(2);
+  });
+
+  it('ignora columnas repetidas y la columna de selección dentro de un grupo', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { container } = render(
+      <DataTable
+        columns={COLUMNS}
+        data={DATOS}
+        enableRowSelection
+        extraCabeceros={[
+          { id: 'repetido', titulo: 'Repetido', columnas: ['nombre', 'nombre'] },
+          { id: 'seleccion', titulo: 'Selección', columnas: ['select', 'puesto'] },
+        ]}
+      />
+    );
+
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('repite'));
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('selección'));
+    expect(headerRows(container)).toHaveLength(1);
+    expect(screen.getByRole('checkbox', { name: 'Seleccionar todos' })).toBeInTheDocument();
+    expect(screen.queryByText('Repetido')).toBeNull();
+    expect(screen.queryByText('Selección')).toBeNull();
+  });
+
+  it('permite agrupar una columna de datos con id select sin selección activa', () => {
+    interface FilaSelect {
+      nombre: string;
+    }
+
+    const columnas: ColumnDef<FilaSelect, unknown>[] = [
+      { id: 'select', header: 'Select', cell: () => <span>dato</span> },
+      { accessorKey: 'nombre', header: 'Nombre' },
+    ];
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { container } = render(
+      <DataTable
+        columns={columnas}
+        data={[{ nombre: 'Ana' }]}
+        extraCabeceros={[{ id: 'datos', titulo: 'Datos', columnas: ['select', 'nombre'] }]}
+      />
+    );
+
+    expect(warn).not.toHaveBeenCalled();
+    expect(screen.getByText('Datos').closest('th')).toHaveAttribute('colspan', '2');
+    expectCabeceraCompleta(container, ['Select', 'Nombre'], 2);
+  });
+
+  it('conserva el filtro de una hoja dentro de cabeceras agrupadas', async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <DataTable
+        columns={COLUMNS}
+        data={[
+          { nombre: 'Ana', puesto: 'RH' },
+          { nombre: 'Beto', puesto: 'TI' },
+        ]}
+        extraCabeceros={[{ id: 'datos', titulo: 'Datos', columnas: ['nombre', 'puesto'] }]}
+        filterConfig={{ tableId: 'prueba-grupo-filtro', searchableColumns: ['nombre'] }}
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Filtrar Nombre' }));
+    await user.click(screen.getByRole('button', { name: 'Texto' }));
+    await user.type(screen.getByPlaceholderText('Ingrese valor...'), 'Ana');
+    await user.click(screen.getByRole('button', { name: 'Aplicar' }));
+
+    expect(bodyRows(container)).toHaveLength(1);
+    expect(screen.getByText('Ana')).toBeInTheDocument();
+    expect(screen.queryByText('Beto')).toBeNull();
+  });
+
+  it('mantiene la selección fuera de los grupos', () => {
+    const { container } = render(
+      <DataTable
+        columns={COLUMNS}
+        data={DATOS}
+        enableRowSelection
+        extraCabeceros={[{ id: 'datos', titulo: 'Datos', columnas: ['nombre', 'puesto'] }]}
+      />
+    );
+
+    const seleccion = screen.getByRole('checkbox', { name: 'Seleccionar todos' }).closest('th');
+    expect(seleccion).toHaveAttribute('scope', 'col');
+    expect(seleccion).toHaveAttribute('rowspan', '2');
+    expect(screen.getByText('Datos').closest('th')).toHaveAttribute('colspan', '2');
+    expect(headerRows(container)).toHaveLength(2);
+  });
+
+  it('ignora extraExtracabeceros si falta extraCabeceros y avisa', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { container } = render(
+      <DataTable
+        columns={COLUMNS}
+        data={DATOS}
+        extraExtracabeceros={[{ id: 'resumen', titulo: 'Resumen', columnas: ['nombre', 'puesto'] }]}
+      />
+    );
+
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('extraCabeceros'));
+    expect(headerRows(container)).toHaveLength(1);
+    expect(screen.queryByText('Resumen')).toBeNull();
+  });
+});
+
+describe('DataTable · cabeceras agrupadas antes de que llegue el esquema', () => {
+  interface ValorNombre {
+    nombre: string;
+    valor: string;
+  }
+
+  const COLUMNAS_VALOR: ColumnDef<ValorNombre, unknown>[] = [
+    { accessorKey: 'nombre', header: 'Nombre' },
+    { accessorKey: 'valor', header: 'Valor' },
+  ];
+
+  const GRUPO_DATOS = [{ id: 'datos', titulo: 'Datos', columnas: ['nombre', 'valor'] }];
+
+  const renderTabla = (
+    columns: ColumnDef<ValorNombre, unknown>[],
+    extraCabeceros: { id: string; titulo: string; columnas: string[] }[]
+  ) => <DataTable columns={columns} data={[]} pagination={false} extraCabeceros={extraCabeceros} />;
+
+  it('no advierte con columnas vacías al primer render y pinta el grupo al llegar las columnas', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { container, rerender } = render(renderTabla([], GRUPO_DATOS));
+
+    expect(warn).not.toHaveBeenCalled();
+    expect(screen.queryByText('Datos')).toBeNull();
+
+    rerender(renderTabla(COLUMNAS_VALOR, GRUPO_DATOS));
+
+    expect(warn).not.toHaveBeenCalled();
+    const grupo = screen.getByText('Datos').closest('th');
+    expect(grupo).toHaveAttribute('scope', 'colgroup');
+    expect(grupo).toHaveAttribute('colspan', '2');
+    expect(headerRows(container)).toHaveLength(2);
+  });
+
+  it('sí advierte cuando el grupo referencia una columna inexistente', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    render(
+      <DataTable
+        columns={COLUMNAS_VALOR}
+        data={[]}
+        pagination={false}
+        extraCabeceros={[
+          ...GRUPO_DATOS,
+          { id: 'fantasma', titulo: 'Fantasma', columnas: ['inexistente'] },
+        ]}
+      />
+    );
+
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('la columna "inexistente" no existe')
+    );
+    expect(screen.queryByText('Fantasma')).toBeNull();
+    expect(screen.getByText('Datos').closest('th')).toHaveAttribute('colspan', '2');
   });
 });

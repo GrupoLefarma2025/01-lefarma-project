@@ -9,6 +9,9 @@ public interface IConfiguracionService
         ConfiguracionFiltros filtros,
         CancellationToken ct = default);
 
+    Task<ErrorOr<List<string>>> ListarNamespacesAsync(
+        CancellationToken ct = default);
+
     Task<ErrorOr<ConfigVariableResponse>> ObtenerAsync(
         long id,
         CancellationToken ct = default);
