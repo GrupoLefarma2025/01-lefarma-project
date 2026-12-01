@@ -33,7 +33,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { DataTable, type ColumnDef } from '@/components/ui/data-table';
+import { DataTable, type ColumnDef, type GrupoCabeceroDataTable } from '@/components/ui/data-table';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -62,14 +62,13 @@ import {
 import {
   desactivarVariable,
   listarModulos,
-  listarVariables,
+  listarNamespaces,
   reactivarVariable,
 } from '../services/configuracionAdminApi';
 import {
   DESTINOS,
   PERMISOS_CONFIGURACION,
   TIPOS_DATO,
-  type DestinoConfig,
   type ModuloConfig,
   type VariableConfiguracion,
 } from '../types';
@@ -81,7 +80,6 @@ import {
   formatearFecha,
   mensajeError,
   namespaceDeClave,
-  namespacesDeVariables,
   nuevoIdOperacion,
   tienePermiso,
   tipoDatoBackend,
@@ -127,6 +125,42 @@ const COLUMNAS_OCULTAS = [
 ];
 const ORDEN_INICIAL: OrdenConsulta[] = [{ campo: 'fechaModificacion', desc: true }];
 
+const CABECEROS_SUPERIORES: GrupoCabeceroDataTable[] = [
+  {
+    id: 'definicion',
+    titulo: 'Definición',
+    columnas: ['nombre', 'modulo', 'namespace', 'tipoDato'],
+  },
+  {
+    id: 'operacion',
+    titulo: 'Operación',
+    columnas: ['valor', 'activo', 'destinos'],
+  },
+];
+
+const CABECEROS_MEDIOS: GrupoCabeceroDataTable[] = [
+  {
+    id: 'identificacion',
+    titulo: 'Identificación',
+    columnas: ['nombre'],
+  },
+  {
+    id: 'clasificacion',
+    titulo: 'Clasificación',
+    columnas: ['modulo', 'namespace', 'tipoDato'],
+  },
+  {
+    id: 'estado',
+    titulo: 'Estado',
+    columnas: ['valor', 'activo'],
+  },
+  {
+    id: 'disponibilidad',
+    titulo: 'Disponibilidad',
+    columnas: ['destinos'],
+  },
+];
+
 const ICONO_SNIPPET: Record<SnippetCodigo, typeof Code2> = {
   frontend: Code2,
   console: SquareTerminal,
@@ -171,7 +205,8 @@ export function ConfiguracionVariablesPage() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [tabActiva, setTabActiva] = useState('variables');
 
-  const [variables, setVariables] = useState<VariableConfiguracion[]>([]);
+  const [namespaces, setNamespaces] = useState<string[]>([]);
+  const [totalVariables, setTotalVariables] = useState(0);
 
   const [modulos, setModulos] = useState<ModuloConfig[]>([]);
   const [cargandoModulos, setCargandoModulos] = useState(true);
@@ -192,24 +227,16 @@ export function ConfiguracionVariablesPage() {
   useEffect(() => {
     const controller = new AbortController();
 
-    listarVariables(
-      {
-        buscar: buscarDebounced,
-        tipo: tipo === 'todos' ? '' : tipoDatoBackend(tipo),
-        destino: destino === 'todos' ? '' : (destino as DestinoConfig),
-        activo: activo === 'todos' ? '' : activo === 'activas',
-      },
-      controller.signal
-    )
+    listarNamespaces(controller.signal)
       .then((datos) => {
-        if (!controller.signal.aborted) setVariables(datos);
+        if (!controller.signal.aborted) setNamespaces(datos);
       })
       .catch((err: unknown) => {
         if (esCancelado(err)) return;
       });
 
     return () => controller.abort();
-  }, [buscarDebounced, tipo, destino, activo, refreshKey]);
+  }, [refreshKey]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -243,10 +270,10 @@ export function ConfiguracionVariablesPage() {
     activo !== 'todos' ||
     actualizadoFiltro !== 'todos';
 
-  const namespaces = namespacesDeVariables(variables);
-  if (namespaceFiltro !== 'todos' && !namespaces.includes(namespaceFiltro)) {
-    namespaces.push(namespaceFiltro);
-  }
+  const namespacesVisibles =
+    namespaceFiltro !== 'todos' && !namespaces.includes(namespaceFiltro)
+      ? [...namespaces, namespaceFiltro]
+      : namespaces;
 
   const moduloGlobal = modulos.find((modulo) => modulo.clave === 'global') ?? null;
   const modulosPorId = new Map(modulos.map((modulo) => [modulo.idModulo, modulo]));
@@ -511,7 +538,7 @@ export function ConfiguracionVariablesPage() {
         id: 'destinos',
         header: 'Destinos',
         enableSorting: false,
-        meta: { despuesDe: 'valor' },
+        meta: { despuesDe: 'activo' },
         cell: ({ row }) => <DestinosVariable variable={variableDesdeFila(row.original)} />,
       },
       {
@@ -741,7 +768,7 @@ export function ConfiguracionVariablesPage() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="todos">Todos los namespaces</SelectItem>
-              {namespaces.map((namespace) => (
+              {namespacesVisibles.map((namespace) => (
                 <SelectItem key={namespace} value={namespace}>
                   {namespace}
                 </SelectItem>
@@ -861,10 +888,13 @@ export function ConfiguracionVariablesPage() {
             columnasExtra: columnasExtraVariables,
             refreshKey,
           }}
+          extraExtracabeceros={CABECEROS_SUPERIORES}
+          extraCabeceros={CABECEROS_MEDIOS}
           title="Variables"
           showRowCount
           showRefreshButton
           onRefresh={recargar}
+          onTotalChange={setTotalVariables}
           collapsible={false}
           emptyState={
             <EmptyState
@@ -904,7 +934,7 @@ export function ConfiguracionVariablesPage() {
                     : 'bg-muted text-muted-foreground'
                 )}
               >
-                {variables.length}
+                {totalVariables}
               </span>
             </TabsTrigger>
             <TabsTrigger

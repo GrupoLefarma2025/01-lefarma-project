@@ -673,3 +673,68 @@ describe('DataTable · cabeceras agrupadas', () => {
     expect(screen.queryByText('Resumen')).toBeNull();
   });
 });
+
+describe('DataTable · cabeceras agrupadas antes de que llegue el esquema', () => {
+  interface ValorNombre {
+    nombre: string;
+    valor: string;
+  }
+
+  const COLUMNAS_VALOR: ColumnDef<ValorNombre, unknown>[] = [
+    { accessorKey: 'nombre', header: 'Nombre' },
+    { accessorKey: 'valor', header: 'Valor' },
+  ];
+
+  const GRUPO_DATOS = [
+    { id: 'datos', titulo: 'Datos', columnas: ['nombre', 'valor'] },
+  ];
+
+  const renderTabla = (
+    columns: ColumnDef<ValorNombre, unknown>[],
+    extraCabeceros: { id: string; titulo: string; columnas: string[] }[]
+  ) => (
+    <DataTable
+      columns={columns}
+      data={[]}
+      pagination={false}
+      extraCabeceros={extraCabeceros}
+    />
+  );
+
+  it('no advierte con columnas vacías al primer render y pinta el grupo al llegar las columnas', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { container, rerender } = render(renderTabla([], GRUPO_DATOS));
+
+    expect(warn).not.toHaveBeenCalled();
+    expect(screen.queryByText('Datos')).toBeNull();
+
+    rerender(renderTabla(COLUMNAS_VALOR, GRUPO_DATOS));
+
+    expect(warn).not.toHaveBeenCalled();
+    const grupo = screen.getByText('Datos').closest('th');
+    expect(grupo).toHaveAttribute('scope', 'colgroup');
+    expect(grupo).toHaveAttribute('colspan', '2');
+    expect(headerRows(container)).toHaveLength(2);
+  });
+
+  it('sí advierte cuando el grupo referencia una columna inexistente', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    render(
+      <DataTable
+        columns={COLUMNAS_VALOR}
+        data={[]}
+        pagination={false}
+        extraCabeceros={[
+          ...GRUPO_DATOS,
+          { id: 'fantasma', titulo: 'Fantasma', columnas: ['inexistente'] },
+        ]}
+      />
+    );
+
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('la columna "inexistente" no existe')
+    );
+    expect(screen.queryByText('Fantasma')).toBeNull();
+    expect(screen.getByText('Datos').closest('th')).toHaveAttribute('colspan', '2');
+  });
+});

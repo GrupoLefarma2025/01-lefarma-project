@@ -647,6 +647,13 @@ function DataTableBase<TData>({
 
     const columnasVisibles = table.getVisibleLeafColumns();
     const idsConocidos = new Set(table.getAllLeafColumns().map((columna) => columna.id));
+    if (idsConocidos.size === 0) {
+      return {
+        filas: [] as CeldaCabeceroAgrupada<TData>[][],
+        advertencias,
+        activo: false,
+      };
+    }
     const posiciones = new Map(
       columnasVisibles.map((columna, posicion) => [columna.id, posicion])
     );
@@ -1373,11 +1380,21 @@ export type DataTableConFuenteProps = Omit<
   source: DataTableSource;
   columns?: never;
   data?: never;
+  onTotalChange?: (total: number) => void;
 };
 
-function DataTableConFuente({ source, pagination = true, getRowId, ...rest }: DataTableConFuenteProps) {
+function DataTableConFuente({ source, pagination = true, getRowId, onTotalChange, ...rest }: DataTableConFuenteProps) {
   const estado = useServerSource(source);
   const rowKey = estado.esquema?.rowKey;
+  const totalRef = useRef(onTotalChange);
+
+  useEffect(() => {
+    totalRef.current = onTotalChange;
+  }, [onTotalChange]);
+
+  useEffect(() => {
+    totalRef.current?.(estado.totalCount);
+  }, [estado.totalCount]);
 
   return (
     <DataTableBase<FilaConsulta>
