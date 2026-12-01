@@ -460,7 +460,7 @@ namespace Lefarma.API.Features.OrdenesCompra.Captura
 
                 var tipoImpuestoIds = (item.Partidas ?? Enumerable.Empty<OrdenCompraPartida>())
                     .Where(p => p.IdTipoImpuesto.HasValue)
-                    .Select(p => p.IdTipoImpuesto.Value)
+                    .Select(p => p.IdTipoImpuesto!.Value)
                     .Distinct()
                     .ToList();
 
@@ -602,7 +602,7 @@ namespace Lefarma.API.Features.OrdenesCompra.Captura
 
                 var tipoImpuestoIds = request.Partidas
                     .Where(p => p.IdTipoImpuesto.HasValue)
-                    .Select(p => p.IdTipoImpuesto.Value)
+                    .Select(p => p.IdTipoImpuesto!.Value)
                     .Distinct()
                     .ToList();
 
@@ -679,7 +679,7 @@ namespace Lefarma.API.Features.OrdenesCompra.Captura
                     IdUsuarioCreador = idUsuario,
                     IdEstado = 1, 
                     IdWorkflow = workflow.IdWorkflow,
-                    IdPasoActual = pasoInicio?.IdPaso,
+                    IdPasoActual = pasoInicio.IdPaso,
                     IdProveedor = request.IdProveedor,
                     IdsCuentasBancarias = SerializeCuentasYFormasPago(null, request.IdsCuentasBancarias, request.IdsFormaPago, request.NumeroMensualidades),
                     SinDatosFiscales = request.SinDatosFiscales,
@@ -831,7 +831,7 @@ namespace Lefarma.API.Features.OrdenesCompra.Captura
 
                 var tipoImpuestoIdsUpdate = request.Partidas
                     .Where(p => p.IdTipoImpuesto.HasValue)
-                    .Select(p => p.IdTipoImpuesto.Value)
+                    .Select(p => p.IdTipoImpuesto!.Value)
                     .Distinct()
                     .ToList();
 

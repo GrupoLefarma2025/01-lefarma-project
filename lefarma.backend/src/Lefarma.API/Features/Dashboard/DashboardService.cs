@@ -163,7 +163,7 @@ namespace Lefarma.API.Features.Dashboard
                 .ToDictionaryAsync(e => e.IdEmpresa, e => e.RazonSocial);
 
             return ocData
-                .GroupBy(oc => empresas.TryGetValue(oc.IdEmpresa, out var nombre) ? nombre : "Sin empresa")
+                .GroupBy(oc => empresas.TryGetValue(oc.IdEmpresa, out var nombre) && nombre != null ? nombre : "Sin empresa")
                 .Select(g => new DistribucionItem { Name = g.Key, Value = g.Sum(x => x.Total * x.TipoCambioAplicado) })
                 .OrderByDescending(x => x.Value)
                 .Take(8)
@@ -281,7 +281,7 @@ namespace Lefarma.API.Features.Dashboard
                     : "Desconocido";
 
                 var accionNombre = acciones.TryGetValue(b.IdAccion, out var a)
-                    ? a.NombreAccion
+                    ? a.NombreAccion ?? "Accion desconocida"
                     : "Accion desconocida";
 
                 var tipoAccion = acciones.TryGetValue(b.IdAccion, out var ac)
@@ -300,7 +300,7 @@ return new ActividadRecienteItem
             }).ToList();
         }
 
-        private static string MapTipo(string tipoAccion) => tipoAccion switch
+        private static string MapTipo(string? tipoAccion) => tipoAccion switch
         {
             "APROBACION" => "success",
             "RECHAZO" => "error",

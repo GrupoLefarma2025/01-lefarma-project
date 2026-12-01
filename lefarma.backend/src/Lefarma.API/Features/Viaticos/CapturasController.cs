@@ -709,7 +709,7 @@ public class CapturasController : ControllerBase
             return BadRequest(new ApiResponse<object>
             {
                 Success = false,
-                Message = error,
+                Message = error ?? "Archivo inválido.",
             });
         }
 
@@ -720,7 +720,7 @@ public class CapturasController : ControllerBase
             return BadRequest(new ApiResponse<object>
             {
                 Success = false,
-                Message = errorGuardado,
+                Message = errorGuardado ?? "No se pudo guardar la captura.",
             });
         }
 
@@ -773,7 +773,7 @@ public class CapturasController : ControllerBase
             return BadRequest(new ApiResponse<object>
             {
                 Success = false,
-                Message = validacion,
+                Message = validacion ?? "Archivo inválido.",
             });
         }
 
@@ -784,7 +784,7 @@ public class CapturasController : ControllerBase
             return BadRequest(new ApiResponse<object>
             {
                 Success = false,
-                Message = errorGuardado,
+                Message = errorGuardado ?? "No se pudo guardar la captura.",
             });
         }
 

@@ -126,7 +126,7 @@ public class AprobacionesController : ControllerBase
             .ToDictionary(
                 g => g.Key,
                 g => TotalesCotizacion.Calcular(
-                    g.Select(o => (o.Precio, o.DatosJson, o.Fuente))));
+                    g.Select(o => (o.Precio, o.DatosJson, (string?)o.Fuente))));
 
         var idsSolicitantes = filas
             .Select(f => f.IdUsuarioSolicitante)

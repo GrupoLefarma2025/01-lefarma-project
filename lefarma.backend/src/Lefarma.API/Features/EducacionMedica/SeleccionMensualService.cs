@@ -160,15 +160,17 @@ public class SeleccionMensualService : ISeleccionMensualService
         int idUsuario,
         CancellationToken ct)
     {
-        if (!await AsegurarWorkflowInicialAsync(seleccion, idUsuario, ct))
+        if (!await AsegurarWorkflowInicialAsync(seleccion, idUsuario, ct)
+            || seleccion.IdWorkflow is not int idWorkflow
+            || seleccion.IdPasoActual is not int idPasoActual)
         {
             return [];
         }
 
         var resultado = await _workflowQuery.GetAccionesDisponiblesAsync(
-            seleccion.IdWorkflow.Value,
+            idWorkflow,
             seleccion.IdSeleccionMensual,
-            seleccion.IdPasoActual.Value,
+            idPasoActual,
             idUsuario,
             CodigoProceso.EDUCACION_MEDICA_SELECCION,
             seleccion,
@@ -1156,15 +1158,17 @@ public class SeleccionMensualService : ISeleccionMensualService
             return Error.NotFound("SeleccionMensual.NotFound", "La selección solicitada no existe.");
         }
 
-        if (!await AsegurarWorkflowInicialAsync(seleccion, idUsuario, ct))
+        if (!await AsegurarWorkflowInicialAsync(seleccion, idUsuario, ct)
+            || seleccion.IdWorkflow is not int idWorkflow
+            || seleccion.IdPasoActual is not int idPasoActual)
         {
             return ErrorOrFactory.From(Enumerable.Empty<AccionDisponibleResponse>());
         }
 
         return await _workflowQuery.GetAccionesDisponiblesAsync(
-            seleccion.IdWorkflow.Value,
+            idWorkflow,
             seleccion.IdSeleccionMensual,
-            seleccion.IdPasoActual.Value,
+            idPasoActual,
             idUsuario,
             CodigoProceso.EDUCACION_MEDICA_SELECCION,
             seleccion,

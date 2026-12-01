@@ -25,7 +25,7 @@ public class CreateProveedorRequestValidator : AbstractValidator<CreateProveedor
         RuleFor(x => x.UsoCfdi)
             .MaximumLength(10).WithMessage("El uso del CFDI no puede tener más de 10 caracteres");
 
-        RuleFor(x => x.Detalle)
+        RuleFor(x => x.Detalle!)
             .SetValidator(new CreateProveedorDetalleRequestValidator())
             .When(x => x.Detalle != null);
     }
@@ -76,7 +76,7 @@ public class UpdateProveedorRequestValidator : AbstractValidator<UpdateProveedor
         RuleFor(x => x.UsoCfdi)
             .MaximumLength(10).WithMessage("El uso del CFDI no puede tener más de 10 caracteres");
 
-        RuleFor(x => x.Detalle)
+        RuleFor(x => x.Detalle!)
             .SetValidator(new UpdateProveedorDetalleRequestValidator())
             .When(x => x.Detalle != null);
     }

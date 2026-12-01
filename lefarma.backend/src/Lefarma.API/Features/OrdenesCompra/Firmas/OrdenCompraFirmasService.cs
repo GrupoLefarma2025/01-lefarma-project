@@ -145,7 +145,7 @@ namespace Lefarma.API.Features.OrdenesCompra.Firmas
                     workflowConfig, request.IdAccion, resultado.NuevoIdPaso);
 
                 var variables = ConstruirVariablesNotificacion(orden);
-                var partidasHtml = notificacion.IncluirPartidas
+                var partidasHtml = notificacion?.IncluirPartidas == true
                     ? BuildPartidasTable(orden.Partidas,
                         orden.Moneda?.Simbolo, orden.Moneda?.PosicionIzquierda ?? true,
                         notificacion.Canales.FirstOrDefault(c => c.Activo && !string.IsNullOrWhiteSpace(c.ListadoRowHtml))?.ListadoRowHtml)
@@ -166,10 +166,10 @@ namespace Lefarma.API.Features.OrdenesCompra.Firmas
                 EnrichWideEvent("Firmar", entityId: idOrden, nombre: orden.Folio,
                     additionalContext: new Dictionary<string, object>
                     {
-                        ["estadoAnterior"] = estadoAnterior,
+                        ["estadoAnterior"] = estadoAnterior!,
                         ["nuevoEstado"] = orden.IdEstado,
                         ["idAccion"] = request.IdAccion,
-                        ["idPasoDestino"] = resultado.NuevoIdPaso
+                        ["idPasoDestino"] = resultado.NuevoIdPaso!
                     });
 
                 return new FirmarResponse

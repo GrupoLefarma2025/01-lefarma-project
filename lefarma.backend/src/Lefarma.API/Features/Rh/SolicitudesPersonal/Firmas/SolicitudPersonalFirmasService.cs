@@ -206,8 +206,8 @@ public class SolicitudPersonalFirmasService : BaseService, ISolicitudPersonalFir
             EnrichWideEvent("Firmar", entityId: idSolicitud, nombre: solicitud.Folio,
                 additionalContext: new Dictionary<string, object>
                 {
-                    ["estadoAnterior"] = estadoAnterior,
-                    ["nuevoEstado"] = nuevoEstado?.Codigo,
+                    ["estadoAnterior"] = estadoAnterior!,
+                    ["nuevoEstado"] = nuevoEstado?.Codigo!,
                     ["idAccion"] = request.IdAccion
                 });
 

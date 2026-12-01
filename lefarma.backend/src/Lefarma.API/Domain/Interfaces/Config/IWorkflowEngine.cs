@@ -17,7 +17,7 @@ namespace Lefarma.API.Domain.Interfaces.Config
         IWorkflowEntity Entidad,
         int IdAccion,
         int IdUsuario,
-        OrdenCompra Orden,
+        OrdenCompra? Orden,
         string? Comentario,
         Dictionary<string, object>? DatosAdicionales = null
     );

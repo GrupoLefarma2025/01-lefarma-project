@@ -6,9 +6,9 @@ namespace Lefarma.API.Features.Rh.SolicitudesPersonal.DTOs
     public class TipoSolicitudResponse
     {
         public int IdTipoSolicitud { get; set; }
-        public string Nombre { get; set; }
-        public string Clave { get; set; }
-        public string Categoria { get; set; }
+        public string Nombre { get; set; } = string.Empty;
+        public string Clave { get; set; } = string.Empty;
+        public string Categoria { get; set; } = string.Empty;
         public string? Descripcion { get; set; }
         public bool EsIncidencia { get; set; }
         public bool EsPermiso { get; set; }

@@ -208,7 +208,7 @@ namespace Lefarma.API.Features.Config.Engine
             var snapshot = new Dictionary<string, object?>
             {
                 ["idWorkflow"] = workflow.IdWorkflow,
-                ["idPasoAnterior"] = accion.PasoOrigen.IdPaso,
+                ["idPasoAnterior"] = accion.IdPasoOrigen,
                 ["idPasoNuevo"] = nuevoPaso?.IdPaso,
                 ["idEstadoNuevo"] = nuevoPaso?.IdEstado,
                 ["datosAdicionales"] = ctx.DatosAdicionales,
@@ -221,7 +221,7 @@ namespace Lefarma.API.Features.Config.Engine
                 IdEntidad = ctx.IdEntidad,
                 IdOrden = ctx.TipoEntidad == CodigoProceso.ORDEN_COMPRA ? ctx.IdEntidad : null, 
                 IdWorkflow = workflow.IdWorkflow,
-                IdPaso = nuevoPaso?.IdPaso ?? accion.PasoOrigen.IdPaso,
+                IdPaso = nuevoPaso?.IdPaso ?? accion.IdPasoOrigen,
                 IdAccion = accion.IdAccion,
                 IdUsuario = ctx.IdUsuario,
                 Comentario = ctx.Comentario,

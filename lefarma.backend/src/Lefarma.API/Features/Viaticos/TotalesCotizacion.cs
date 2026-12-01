@@ -16,7 +16,7 @@ public static class TotalesCotizacion
         IEnumerable<SolicitudOpcion> opciones) =>
         Calcular(opciones
             .Where(o => o.FueElegida)
-            .Select(o => (o.Precio, o.DatosJson, o.Fuente)));
+            .Select(o => (o.Precio, o.DatosJson, (string?)o.Fuente)));
 
     public static (decimal? Cotizado, decimal? Estimado, decimal? Total) Calcular(
         IEnumerable<(decimal? Precio, string? DatosJson, string? Fuente)> opciones)

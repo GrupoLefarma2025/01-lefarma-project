@@ -122,7 +122,7 @@ public sealed class SatValidationService : ISatValidationService
                 CodigoEstatus: codigo,
                 EstatusCancelacion: string.IsNullOrWhiteSpace(cancelacion) ? null : cancelacion);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
             return new SatValidacionResult(false, null, null, null);
         }

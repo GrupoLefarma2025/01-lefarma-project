@@ -1373,7 +1373,7 @@ var result = rawList.Select(m => new WorkflowMappingResponse
             try
             {
                 var condicion = await _context.WorkflowCondiciones
-                    .Include(c => c.Accion).ThenInclude(a => a.PasoOrigen)
+                    .Include(c => c.Accion).ThenInclude(a => a!.PasoOrigen)
                     .FirstOrDefaultAsync(c => c.IdCondicion == idCondicion);
 
                 if (condicion == null)

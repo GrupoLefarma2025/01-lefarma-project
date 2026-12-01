@@ -337,7 +337,7 @@ public class DeteccionVuelosController : ControllerBase
             {
                 DatosJson = request.SolicitudDatos is { ValueKind: JsonValueKind.Object } datosSolicitud
                     ? datosSolicitud.GetRawText()
-                    : null,
+                    : "{}",
             };
             var opcion = new SolicitudOpcion
             {

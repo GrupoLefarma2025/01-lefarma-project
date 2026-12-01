@@ -104,7 +104,7 @@ public async Task<ErrorOr<IEnumerable<ProveedorResponse>>> GetAllAsync(Proveedor
             });
             return response;
         }
-        catch (Exception ex)
+        catch (Exception)
         {
             return CommonErrors.DatabaseError("obtener los proveedores");
         }

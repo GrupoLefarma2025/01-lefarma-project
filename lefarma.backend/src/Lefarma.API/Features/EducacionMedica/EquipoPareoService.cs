@@ -46,7 +46,7 @@ public class EquipoPareoService : IEquipoPareoService
         var dtos = equipos
             .Select(e => e.ToResponse(
                 nombres,
-                regionesActuales.GetValueOrDefault(e.IdEquipo),
+                regionesActuales.GetValueOrDefault(e.IdEquipo) ?? [],
                 nombresRegiones.GetValueOrDefault(e.IdRegion)))
             .ToList();
 
