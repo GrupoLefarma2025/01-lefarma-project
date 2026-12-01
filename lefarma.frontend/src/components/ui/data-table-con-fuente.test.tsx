@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { consultar, obtenerEsquema } from './data-table-source/consultasApi';
 import type { ConsultaEsquema, ConsultaResultado } from './data-table-source/types';
 import { DataTable } from './data-table';
@@ -20,6 +21,15 @@ const ESQUEMA: ConsultaEsquema = {
       id: 'nombre',
       etiqueta: 'Variable',
       tipo: 'texto',
+      ordenable: true,
+      filtrable: true,
+      buscable: true,
+      opciones: null,
+    },
+    {
+      id: 'clave',
+      etiqueta: 'Clave',
+      tipo: 'codigo',
       ordenable: true,
       filtrable: true,
       buscable: true,
@@ -56,5 +66,34 @@ describe('DataTable con fuente del servidor', () => {
     );
 
     await waitFor(() => expect(onTotalChange).toHaveBeenLastCalledWith(3));
+  });
+
+  it('agrega y quita columnas desde el selector', async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <DataTable
+        source={{
+          fuente: 'configuracion.variables',
+          columnas: ['nombre'],
+          columnasOcultas: ['clave'],
+        }}
+        showColumnToggle
+      />
+    );
+
+    const encabezados = () =>
+      Array.from(container.querySelectorAll('thead th')).map((th) => th.textContent?.trim() ?? '');
+
+    await waitFor(() => expect(encabezados()).toEqual(['Variable']));
+
+    await user.click(screen.getByRole('button', { name: 'Configurar columnas' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Clave' }));
+
+    await waitFor(() => expect(encabezados()).toEqual(['Variable', 'Clave']));
+
+    await user.click(screen.getByRole('checkbox', { name: 'Variable' }));
+
+    await waitFor(() => expect(encabezados()).toEqual(['Clave']));
+    expect(screen.getByRole('checkbox', { name: 'Clave' })).toBeDisabled();
   });
 });

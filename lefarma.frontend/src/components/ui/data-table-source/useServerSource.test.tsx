@@ -130,7 +130,7 @@ describe('useServerSource', () => {
     );
   });
 
-  it('usa source.columnas como columnas visibles y pide también las ocultas', async () => {
+  it('respeta el orden de source.columnas y deja disponibles las ocultas', async () => {
     const { result } = renderHook(() =>
       useServerSource({
         fuente: FUENTE,
@@ -150,18 +150,41 @@ describe('useServerSource', () => {
     expect(result.current.columnas.map((columna) => columna.id)).toEqual([
       'activo',
       'nombre',
+      'clave',
       'acciones',
     ]);
+    expect(result.current.visibilidadInicial).toEqual({ clave: false });
   });
 
-  it('no pinta las columnas ocultas cuando no se limita source.columnas', async () => {
+  it('marca como no visibles las columnas ocultas cuando no se limita source.columnas', async () => {
     const { result } = renderHook(() =>
       useServerSource({ fuente: FUENTE, columnasOcultas: ['clave'] })
     );
 
     await waitFor(() => expect(result.current.loading).toBe(false));
 
-    expect(result.current.columnas.map((columna) => columna.id)).toEqual(['nombre', 'activo']);
+    expect(result.current.columnas.map((columna) => columna.id)).toEqual([
+      'nombre',
+      'activo',
+      'clave',
+    ]);
+    expect(result.current.visibilidadInicial).toEqual({ clave: false });
+  });
+
+  it('no duplica ni oculta una columna oculta que el frontend reemplaza con una extra', async () => {
+    const { result } = renderHook(() =>
+      useServerSource({
+        fuente: FUENTE,
+        columnas: ['nombre'],
+        columnasOcultas: ['clave'],
+        columnasExtra: [{ id: 'clave', header: 'Clave', cell: () => <span>clave</span> }],
+      })
+    );
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(result.current.columnas.map((columna) => columna.id)).toEqual(['nombre', 'clave']);
+    expect(result.current.visibilidadInicial).toEqual({});
   });
 
   it('inserta las columnas extra del frontend en la posición indicada', async () => {

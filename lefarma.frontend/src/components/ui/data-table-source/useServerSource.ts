@@ -46,6 +46,7 @@ export interface EstadoServidorTabla<TFila> {
   sorting: SortingState;
   setSorting: (updater: Updater<SortingState>) => void;
   columnas: ColumnDef<TFila, unknown>[];
+  visibilidadInicial: Record<string, boolean>;
 }
 
 function serializar(valor: unknown): string {
@@ -258,21 +259,44 @@ export function useServerSource<TFila = FilaConsulta>(
     });
   }, [source.columnasExtra]);
 
-  const columnasVisibles = useMemo<ColumnaEsquema[]>(() => {
+  const idsColumnasExtra = useMemo(
+    () => new Set((source.columnasExtra ?? []).map((columna) => String(columna.id ?? ''))),
+    [source.columnasExtra]
+  );
+
+  const ocultasEfectivas = useMemo(
+    () => (source.columnasOcultas ?? []).filter((id) => !idsColumnasExtra.has(id)),
+    [source.columnasOcultas, idsColumnasExtra]
+  );
+
+  const visibilidadInicial = useMemo(
+    () => Object.fromEntries(ocultasEfectivas.map((id) => [id, false])),
+    [ocultasEfectivas]
+  );
+
+  const columnasTabla = useMemo<ColumnaEsquema[]>(() => {
     if (!esquema) return [];
-    const ocultas = new Set(source.columnasOcultas ?? []);
+    const porId = new Map(esquema.columnas.map((columna) => [columna.id, columna]));
+    const ocultas = new Set(ocultasEfectivas);
     const pedidas = source.columnas ?? [];
+
     if (pedidas.length === 0) {
-      return esquema.columnas.filter((columna) => !ocultas.has(columna.id));
+      return esquema.columnas.filter((columna) => !idsColumnasExtra.has(columna.id));
     }
 
-    const porId = new Map(esquema.columnas.map((columna) => [columna.id, columna]));
-    return pedidas.flatMap((id) => {
-      if (ocultas.has(id)) return [];
+    const solicitadas = new Set(pedidas);
+    const declaradas = pedidas.flatMap((id) => {
+      if (ocultas.has(id) || idsColumnasExtra.has(id)) return [];
       const columna = porId.get(id);
       return columna ? [columna] : [];
     });
-  }, [esquema, source.columnas, source.columnasOcultas]);
+    const adicionales = ocultasEfectivas.flatMap((id) => {
+      if (solicitadas.has(id)) return [];
+      const columna = porId.get(id);
+      return columna ? [columna] : [];
+    });
+    return [...declaradas, ...adicionales];
+  }, [esquema, source.columnas, ocultasEfectivas, idsColumnasExtra]);
 
   const pendiente = resultado?.clave !== claveConsulta;
   const loading = errorEsquema === null && (esquema === null || pendiente);
@@ -282,7 +306,7 @@ export function useServerSource<TFila = FilaConsulta>(
   const columnas = useMemo(() => {
     if (!esquema) return [];
     // eslint-disable-next-line react-hooks/refs
-    return columnasDesdeEsquema<TFila>(columnasVisibles, {
+    return columnasDesdeEsquema<TFila>(columnasTabla, {
       rowKey: esquema.rowKey,
       accionesEsquema: esquema.acciones,
       accionesPorFila,
@@ -290,7 +314,7 @@ export function useServerSource<TFila = FilaConsulta>(
       renderizar,
       ejecutarAccion,
     });
-  }, [esquema, columnasVisibles, accionesPorFila, columnasExtra, renderizar, ejecutarAccion]);
+  }, [esquema, columnasTabla, accionesPorFila, columnasExtra, renderizar, ejecutarAccion]);
 
   return {
     esquema,
@@ -303,5 +327,6 @@ export function useServerSource<TFila = FilaConsulta>(
     sorting,
     setSorting,
     columnas,
+    visibilidadInicial,
   };
 }

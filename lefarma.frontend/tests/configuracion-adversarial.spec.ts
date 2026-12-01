@@ -113,7 +113,7 @@ test.setTimeout(90_000);
 test.describe('Configuración · E2E adversarial', () => {
   let observacion: Observacion | null = null;
 
-  test.afterEach(async ({}, testInfo) => {
+  test.afterEach(async (_fixtures, testInfo) => {
     if (!observacion || testInfo.status === testInfo.expectedStatus) return;
     await testInfo.attach('observaciones-configuracion', {
       body: JSON.stringify(observacion, null, 2),
@@ -166,6 +166,46 @@ test.describe('Configuración · E2E adversarial', () => {
     );
 
     await expect(page.getByText('Aún no hay variables', { exact: true })).toBeVisible();
+
+    afirmarSinRuido(observacion);
+  });
+
+  test('el selector de columnas agrega, quita y mantiene los grupos consistentes', async ({
+    page,
+  }) => {
+    await iniciarSesion(page);
+    observacion = observar(page);
+
+    await irAConfiguracion(page);
+    await esperarTablaCargada(page);
+
+    const filasCabecero = page.locator('thead').first().locator('tr');
+    const hojas = filasCabecero.nth(2).locator('th[scope="col"]');
+    const grupoClasificacion = page.locator('thead th[scope="colgroup"]', {
+      hasText: 'Clasificación',
+    });
+
+    const botonColumnas = page.getByRole('button', { name: 'Configurar columnas' });
+    await expect(botonColumnas).toBeVisible();
+    await botonColumnas.click();
+
+    const casillaClave = page.getByRole('checkbox', { name: 'Clave' });
+    await expect(casillaClave).not.toBeChecked();
+    await casillaClave.check();
+    await expect(page.locator('thead th[scope="col"]', { hasText: 'Clave' })).toBeVisible();
+
+    await casillaClave.uncheck();
+    await expect(page.locator('thead th[scope="col"]', { hasText: 'Clave' })).toHaveCount(0);
+
+    const casillaTipo = page.getByRole('checkbox', { name: 'Tipo' });
+    await expect(grupoClasificacion).toHaveAttribute('colspan', '3');
+    await casillaTipo.uncheck();
+    await expect(hojas.filter({ hasText: 'Tipo' })).toHaveCount(0);
+    await expect(grupoClasificacion).toHaveAttribute('colspan', '2');
+
+    await casillaTipo.check();
+    await expect(hojas.filter({ hasText: 'Tipo' })).toBeVisible();
+    await expect(grupoClasificacion).toHaveAttribute('colspan', '3');
 
     afirmarSinRuido(observacion);
   });

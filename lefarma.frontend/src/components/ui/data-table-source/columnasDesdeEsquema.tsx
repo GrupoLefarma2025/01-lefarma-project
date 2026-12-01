@@ -215,6 +215,7 @@ export function columnasDesdeEsquema<TFila>(
     id: 'acciones',
     header: () => <span className="block w-full text-right">Acciones</span>,
     enableSorting: false,
+    enableHiding: false,
     cell: ({ row }) => {
       const clave = String((row.original as Record<string, unknown>)[opciones.rowKey]);
       const disponibles = (opciones.accionesPorFila?.[clave] ?? [])

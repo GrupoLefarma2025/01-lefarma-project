@@ -583,6 +583,7 @@ export function ConfiguracionVariablesPage() {
         id: 'copiar',
         header: '',
         enableSorting: false,
+        enableHiding: false,
         size: 48,
         cell: ({ row }) => {
           const variable = variableDesdeFila(row.original);
@@ -899,6 +900,7 @@ export function ConfiguracionVariablesPage() {
           title="Variables"
           showRowCount
           showRefreshButton
+          showColumnToggle
           onRefresh={recargar}
           onTotalChange={setTotalVariables}
           collapsible={false}

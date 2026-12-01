@@ -153,6 +153,7 @@ export interface DataTableProps<TData> {
   showExportButton?: boolean;
   showRefreshButton?: boolean;
   showColumnToggle?: boolean;
+  initialColumnVisibility?: VisibilityState;
   showDensityToggle?: boolean;
   exportLabel?: string;
 
@@ -400,6 +401,7 @@ function DataTableBase<TData>({
   showExportButton = false,
   showRefreshButton = false,
   showColumnToggle = false,
+  initialColumnVisibility,
   showDensityToggle = false,
   exportLabel = 'Exportar',
   onExport,
@@ -494,7 +496,9 @@ function DataTableBase<TData>({
     [effectiveSorting, isControlledSorting, onSortingChange]
   );
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
-  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
+  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>(
+    initialColumnVisibility ?? {}
+  );
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const [globalFilterValue, setGlobalFilterValue] = useState('');
   const [internalPagination, setInternalPagination] = useState<PaginationState>({
@@ -957,7 +961,9 @@ function DataTableBase<TData>({
     }
   }, [selectedRows, onSelectionChange]);
 
-  const visibleColumns = table.getAllColumns().filter((c) => c.getCanHide());
+  const columnasOcultables = table.getAllColumns().filter((c) => c.getCanHide());
+  const columnasOcultablesVisibles = columnasOcultables.filter((c) => c.getIsVisible()).length;
+  const columnasVisiblesTotales = table.getVisibleLeafColumns().length;
 
   return (
     <div
@@ -1052,24 +1058,49 @@ function DataTableBase<TData>({
                 <Settings2Icon className="h-3.5 w-3.5" />
               </Button>
               {showColMenu && (
-                <div className="absolute right-0 top-9 z-50 min-w-[160px] rounded-lg border bg-card p-2 shadow-lg">
-                  {visibleColumns.map((col) => (
-                    <label
-                      key={col.id}
-                      className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-sm hover:bg-muted"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={col.getIsVisible()}
-                        onChange={col.getToggleVisibilityHandler()}
-                        className="h-3.5 w-3.5 accent-blue-600"
-                      />
-                      {typeof col.columnDef.header === 'string' &&
-                      col.columnDef.header.trim().length > 0
-                        ? col.columnDef.header
-                        : col.id.charAt(0).toUpperCase() + col.id.slice(1)}
-                    </label>
-                  ))}
+                <div className="absolute right-0 top-9 z-50 w-60 rounded-lg border bg-card p-2 shadow-lg">
+                  <div className="flex items-center justify-between px-2 pb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                    <span>Columnas</span>
+                    <span className="normal-case tracking-normal">
+                      {columnasOcultablesVisibles} de {columnasOcultables.length}
+                    </span>
+                  </div>
+                  <div className="max-h-80 overflow-y-auto">
+                    {columnasOcultables.map((col) => {
+                      const visible = col.getIsVisible();
+                      const esUltimaVisible = visible && columnasVisiblesTotales <= 1;
+                      return (
+                        <label
+                          key={col.id}
+                          className={cn(
+                            'flex items-center gap-2 rounded px-2 py-1 text-sm',
+                            esUltimaVisible
+                              ? 'cursor-not-allowed opacity-60'
+                              : 'cursor-pointer hover:bg-muted'
+                          )}
+                          title={
+                            esUltimaVisible
+                              ? 'Debe quedar al menos una columna visible'
+                              : undefined
+                          }
+                        >
+                          <input
+                            type="checkbox"
+                            checked={visible}
+                            disabled={esUltimaVisible}
+                            onChange={col.getToggleVisibilityHandler()}
+                            className="h-3.5 w-3.5 accent-blue-600"
+                          />
+                          <span className="truncate">
+                            {typeof col.columnDef.header === 'string' &&
+                            col.columnDef.header.trim().length > 0
+                              ? col.columnDef.header
+                              : col.id.charAt(0).toUpperCase() + col.id.slice(1)}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </div>
@@ -1521,6 +1552,7 @@ function DataTableConFuente({ source, pagination = true, getRowId, onTotalChange
       onPaginationChange={estado.setPagination}
       sortingState={estado.sorting}
       onSortingChange={estado.setSorting}
+      initialColumnVisibility={estado.visibilidadInicial}
       loading={rest.loading || estado.loading}
       getRowId={getRowId ?? (rowKey ? (fila) => String(fila[rowKey]) : undefined)}
       emptyState={estado.error ? <span className="text-sm text-destructive">{estado.error}</span> : rest.emptyState}
