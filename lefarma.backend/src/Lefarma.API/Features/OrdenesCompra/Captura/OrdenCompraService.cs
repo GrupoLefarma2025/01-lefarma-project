@@ -4,7 +4,6 @@ using Lefarma.API.Domain.Entities.Operaciones;
 using Lefarma.API.Domain.Entities.Config;
 using Lefarma.API.Domain.Interfaces.Operaciones;
 using Lefarma.API.Domain.Interfaces.Config;
-using Lefarma.API.Features.OrdenesCompra.Bandeja;
 using Lefarma.API.Features.OrdenesCompra.Captura.DTOs;
 using Lefarma.API.Features.OrdenesCompra.Visibilidad;
 using Lefarma.API.Features.Profile;
@@ -13,7 +12,6 @@ using Lefarma.API.Shared.Constants;
 using Lefarma.API.Shared.Errors;
 using Lefarma.API.Shared.Extensions;
 using Lefarma.API.Shared.Logging;
-using Lefarma.API.Shared.Models;
 using Lefarma.API.Shared.Services;
 using Lefarma.API.Services.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -71,349 +69,442 @@ namespace Lefarma.API.Features.OrdenesCompra.Captura
             {
                 var q = _repo.GetQueryable().Include(o => o.Partidas).Include(o => o.Proveedor).Include(o => o.CentroCosto).Include(o => o.CuentaContable).Include(o => o.Empresa).Include(o => o.Sucursal).Include(o => o.Area).Include(o => o.TipoGasto).Include(o => o.Estado).AsQueryable();
 
-                if (query.IdEmpresa.HasValue) q = q.Where(o => o.IdEmpresa == query.IdEmpresa.Value);
-                if (query.IdSucursal.HasValue) q = q.Where(o => o.IdSucursal == query.IdSucursal.Value);
-                if (query.IdEstado.HasValue) q = q.Where(o => o.IdEstado == query.IdEstado.Value);
-                if (query.IdWorkflow.HasValue) q = q.Where(o => o.IdWorkflow == query.IdWorkflow.Value);
-                if (query.IdUsuarioCreador.HasValue) q = q.Where(o => o.IdUsuarioCreador == query.IdUsuarioCreador.Value);
-
-                if (query.SoloEnvioConcentrado == true)
-                {
-                    var pasosConEnvioConcentrado = await _context.WorkflowAcciones
-                        .Where(a => a.Activo && a.EnviaConcentrado)
-                        .Select(a => a.IdPasoOrigen)
-                        .Distinct()
-                        .ToListAsync();
-
-                    q = q.Where(o => o.IdPasoActual.HasValue && pasosConEnvioConcentrado.Contains(o.IdPasoActual.Value));
-                }
-
                 q = _visibilidad.Aplicar(q, alcance);
+                q = await AplicarFiltrosComunesAsync(q, query, ct);
+                q = AplicarGrupoEstados(q, query.GrupoEstados);
 
-                q = query.OrderBy?.ToLower() switch
-                {
-                    "folio" => query.OrderDirection?.ToLower() == "asc" ? q.OrderBy(o => o.Folio) : q.OrderByDescending(o => o.Folio),
-                    "total" => query.OrderDirection?.ToLower() == "asc" ? q.OrderBy(o => o.Total) : q.OrderByDescending(o => o.Total),
-                    "fechacreacion" => query.OrderDirection?.ToLower() == "asc" ? q.OrderBy(o => o.FechaCreacion) : q.OrderByDescending(o => o.FechaCreacion),
-                    _ => q.OrderByDescending(o => o.FechaCreacion)
-                };
+                q = AplicarOrdenamiento(q, query);
 
                 if (query.Max.HasValue && query.Max.Value > 0)
                     q = q.Take(query.Max.Value);
 
-                var items = await q.ToListAsync();
-
+                var items = await q.ToListAsync(ct);
                 var response = await ConstruirRespuestasAsync(items, ct);
+
                 EnrichWideEvent("GetAll", count: response.Count);
                 return response;
             }
             catch (Exception ex)
             {
                 EnrichWideEvent("GetAll", exception: ex);
-                return CommonErrors.DatabaseError("obtener las órdenes de compra");
+                return CommonErrors.DatabaseError("obtener las ├│rdenes de compra");
             }
         }
 
-        /// <summary>
-        /// Arma las respuestas de una lista de órdenes ya cargada: usuarios, autorizadores, unidades, formas de pago,
-        /// traslados y workflows. La usan la lista completa y la bandeja paginada, para que las dos devuelvan el mismo
-        /// <see cref="OrdenCompraResponse"/> sin duplicar reglas.
-        /// </summary>
-        private async Task<List<OrdenCompraResponse>> ConstruirRespuestasAsync(List<OrdenCompra> items, CancellationToken ct = default)
+        public async Task<ErrorOr<OrdenCompraBandejaResponse>> GetBandejaAsync(OrdenCompraRequest query, AlcanceOrdenCompra alcance, CancellationToken ct = default)
         {
             try
             {
-                var userIds = items.Select(o => o.IdUsuarioCreador).Distinct().ToList();
-                var usuariosInfo = await _asokamContext.Usuarios.AsNoTracking()
-                    .Where(u => userIds.Contains(u.IdUsuario))
-                    .ToDictionaryAsync(u => u.IdUsuario, u => new UsuarioInfo(u.NombreCompleto ?? u.SamAccountName ?? $"Usuario {u.IdUsuario}", u.Puesto, u.Correo));
+                var q = _visibilidad.Aplicar(_repo.GetQueryable(), alcance);
+                q = await AplicarFiltrosComunesAsync(q, query, ct);
+                q = AplicarGrupoEstados(q, query.GrupoEstados);
+                q = AplicarBusqueda(q, query.Buscar);
 
-                var autorizadores = new Dictionary<int, SegundoAutorizadorInfo>();
-                foreach (var o in items)
-                    autorizadores[o.IdOrden] = await ResolverSegundoAutorizadorAsync(o);
+                var page = Math.Max(1, query.Page);
+                var pageSize = Math.Clamp(query.PageSize, 1, 100);
 
-                var idsAutorizadores = autorizadores.Values
-                    .Where(a => a.IdUsuario.HasValue && !usuariosInfo.ContainsKey(a.IdUsuario.Value))
-                    .Select(a => a.IdUsuario!.Value)
-                    .Distinct()
-                    .ToList();
+                var totalCount = await q.CountAsync(ct);
+                var resumen = await CalcularResumenAsync(q, ct);
 
-                if (idsAutorizadores.Count > 0)
-                {
-                    var infoAutorizadores = await _asokamContext.Usuarios.AsNoTracking()
-                        .Where(u => idsAutorizadores.Contains(u.IdUsuario))
-                        .Select(u => new { u.IdUsuario, Nombre = u.NombreCompleto ?? u.SamAccountName ?? $"Usuario {u.IdUsuario}", u.Puesto, u.Correo })
-                        .ToListAsync();
-
-                    foreach (var u in infoAutorizadores)
-                        usuariosInfo[u.IdUsuario] = new UsuarioInfo(u.Nombre, u.Puesto, u.Correo);
-                }
-
-                await AsignarPuestosDesdeAsistenciasAsync(usuariosInfo);
-
-                var uomIds = items.SelectMany(o => o.Partidas ?? Enumerable.Empty<OrdenCompraPartida>())
-                                  .Select(p => p.IdUnidadMedida)
-                                  .Distinct()
-                                  .ToList();
-                var uomNombres = await _context.UnidadesMedida.AsNoTracking()
-                    .Where(u => uomIds.Contains(u.IdUnidadMedida))
-                    .ToDictionaryAsync(u => u.IdUnidadMedida, u => u.Abreviatura ?? u.Nombre);
-
-                var formaPagoIds = items
-                    .Where(o => !string.IsNullOrEmpty(o.IdsCuentasBancarias))
-                    .SelectMany(o => DeserializeCuentasYFormasPago(o.IdsCuentasBancarias)?.IdsFormaPago ?? Enumerable.Empty<int>())
-                    .Distinct()
-                    .ToList();
-                var formasPagoNombres = formaPagoIds.Count > 0
-                    ? await _context.FormasPago.AsNoTracking()
-                        .Where(fp => formaPagoIds.Contains(fp.IdFormaPago))
-                        .ToDictionaryAsync(fp => fp.IdFormaPago, fp => fp.NombreNormalizado ?? fp.Nombre)
-                    : new Dictionary<int, string>();
-
-                var foliosTransporte = items
-                    .Where(o => o.FolioTransporte.HasValue)
-                    .Select(o => o.FolioTransporte!.Value)
-                    .Distinct()
-                    .ToList();
-                var nombresTraslados = foliosTransporte.Count > 0
-                    ? await _asokamContext.EnviosCab.AsNoTracking()
-                        .Where(e => foliosTransporte.Contains(e.CodigoEnvio) && e.NombreTraslado != null)
-                        .ToDictionaryAsync(e => e.CodigoEnvio, e => e.NombreTraslado!)
-                    : new Dictionary<int, string>();
-
-                var workflowsIds = items.Select(o => o.IdWorkflow).Where(id => id > 0).Distinct().ToList();
-                var nombresWorkflow = workflowsIds.Count > 0
-                    ? await _context.Workflows.AsNoTracking()
-                        .Where(w => workflowsIds.Contains(w.IdWorkflow))
-                        .ToDictionaryAsync(w => w.IdWorkflow, w => w.Nombre, ct)
-                    : new Dictionary<int, string>();
-
-                var response = items.Select(o => ToResponse(o, usuariosInfo, uomNombres, formasPagoNombres, nombresTraslados, nombresWorkflow)).ToList();
-                for (var i = 0; i < items.Count; i++)
-                {
-                    if (!autorizadores.TryGetValue(items[i].IdOrden, out var autorizador)) continue;
-                    response[i].SegundoAutorizador = autorizador.Nombre;
-                    if (autorizador.IdUsuario is int idAutorizador && usuariosInfo.TryGetValue(idAutorizador, out var infoAutorizador))
-                    {
-                        response[i].SegundoAutorizadorPuesto = infoAutorizador.Puesto.PuestoVisible();
-                        response[i].SegundoAutorizadorArea = infoAutorizador.Departamento;
-                    }
-                }
-
-                return response;
-            }
-            catch (Exception ex)
-            {
-                EnrichWideEvent("ConstruirRespuestas", exception: ex);
-                throw;
-            }
-        }
-
-        /// <summary>
-        /// Bandeja paginada de Autorizaciones OC: busca, filtra, respeta la visibilidad, cuenta y solo entonces pagina.
-        /// Sin filtros de estado deja fuera Pagada y Rechazada por código (no por id fijo) salvo incluirFinalizadas.
-        /// </summary>
-        public async Task<ErrorOr<PagedResult<OrdenCompraResponse>>> GetBandejaAsync(
-            OrdenCompraBandejaQuery query,
-            int idUsuario,
-            AlcanceOrdenCompra alcance,
-            CancellationToken ct = default)
-        {
-            try
-            {
-                var q = _repo.GetQueryable()
-                    .AsNoTracking()
-                    .Include(o => o.Proveedor).Include(o => o.CentroCosto)
-                    .Include(o => o.CuentaContable).Include(o => o.Empresa).Include(o => o.Sucursal).Include(o => o.Area)
-                    .Include(o => o.TipoGasto).Include(o => o.Estado).Include(o => o.Moneda)
-                    .AsQueryable();
-
-                if (query.IdEmpresa.HasValue) q = q.Where(o => o.IdEmpresa == query.IdEmpresa.Value);
-                if (query.IdSucursal.HasValue) q = q.Where(o => o.IdSucursal == query.IdSucursal.Value);
-                if (query.IdWorkflow.HasValue) q = q.Where(o => o.IdWorkflow == query.IdWorkflow.Value);
-                if (query.IdUsuarioCreador.HasValue) q = q.Where(o => o.IdUsuarioCreador == query.IdUsuarioCreador.Value);
-
-                if (query.IdEstado.HasValue)
-                {
-                    var estado = query.IdEstado.Value;
-                    q = q.Where(o => o.IdEstado == estado);
-                }
-                else
-                {
-                    var incluidos = query.IdsEstados.ToArray();
-                    var excluidos = query.IdsExcluirEstados.ToArray();
-                    if (incluidos.Length > 0) q = q.Where(o => incluidos.Contains(o.IdEstado));
-                    if (excluidos.Length > 0) q = q.Where(o => !excluidos.Contains(o.IdEstado));
-
-                    // El default de la bandeja son las que esperan a alguien: Pagada y Rechazada ya no.
-                    if (incluidos.Length == 0 && excluidos.Length == 0 && !query.IncluirFinalizadas)
-                    {
-                        var finalizadas = await _context.WorkflowEstados.AsNoTracking()
-                            .Where(e => e.Codigo == WorkflowEstadoCodigo.PAGADA || e.Codigo == WorkflowEstadoCodigo.RECHAZADA)
-                            .Select(e => e.IdEstado)
-                            .ToListAsync(ct);
-                        q = q.Where(o => !finalizadas.Contains(o.IdEstado));
-                    }
-                }
-
-                if (!string.IsNullOrWhiteSpace(query.Search))
-                {
-                    var termino = query.Search.Trim();
-                    q = q.Where(o =>
-                        o.Folio.Contains(termino)
-                        || (o.Proveedor != null
-                            && (o.Proveedor.RazonSocial.Contains(termino)
-                                || (o.Proveedor.Detalle != null
-                                    && o.Proveedor.Detalle.PersonaContactoNombre != null
-                                    && o.Proveedor.Detalle.PersonaContactoNombre.Contains(termino))))
-                        || (o.NotaFormaPago != null && o.NotaFormaPago.Contains(termino))
-                        || (o.NotasGenerales != null && o.NotasGenerales.Contains(termino))
-                        || o.Partidas.Any(p => p.Descripcion != null && p.Descripcion.Contains(termino)));
-                }
-
-                q = _visibilidad.Aplicar(q, alcance);
-
-                // El total es el de la búsqueda y los filtros, antes de recortar la página.
-                var total = await q.CountAsync(ct);
-
-                // Se pagina solo con ids y la página se carga después por llave: incluir navegaciones en el corte
-                // duplica filas (una por partida) y puede traer menos órdenes de las pedidas.
-                var idsPagina = await OrdenarBandeja(q, query.SortBy, query.SortDir)
-                    .Skip((query.Page - 1) * query.PageSize)
-                    .Take(query.PageSize)
-                    .Select(o => o.IdOrden)
+                var items = await AplicarOrdenamiento(q, query)
+                    .ThenByDescending(o => o.IdOrden)
+                    .Include(o => o.Partidas)
+                    .Include(o => o.Proveedor)
+                    .Include(o => o.CentroCosto)
+                    .Include(o => o.CuentaContable)
+                    .Include(o => o.Empresa)
+                    .Include(o => o.Sucursal)
+                    .Include(o => o.Area)
+                    .Include(o => o.TipoGasto)
+                    .Include(o => o.Estado)
+                    .Skip((page - 1) * pageSize)
+                    .Take(pageSize)
                     .ToListAsync(ct);
 
-                var items = new List<OrdenCompra>();
-                if (idsPagina.Count > 0)
+                var respuestas = await ConstruirRespuestasAsync(items, ct);
+
+                EnrichWideEvent("GetBandeja", additionalContext: new Dictionary<string, object>
                 {
-                    var cargadas = await _repo.GetQueryable()
-                        .AsNoTracking()
-                        .Include(o => o.Proveedor).Include(o => o.CentroCosto)
-                        .Include(o => o.CuentaContable).Include(o => o.Empresa).Include(o => o.Sucursal).Include(o => o.Area)
-                        .Include(o => o.TipoGasto).Include(o => o.Estado).Include(o => o.Moneda)
-                        .Where(o => idsPagina.Contains(o.IdOrden))
-                        .ToListAsync(ct);
+                    ["page"] = page,
+                    ["pageSize"] = pageSize,
+                    ["totalCount"] = totalCount
+                });
 
-                    var porId = cargadas.ToDictionary(o => o.IdOrden);
-                    items = idsPagina.Where(porId.ContainsKey).Select(id => porId[id]).ToList();
-
-                    // Las partidas van en su propia consulta, solo de la página.
-                    var partidas = await _context.OrdenesCompraPartidas.AsNoTracking()
-                        .Where(p => idsPagina.Contains(p.IdOrden))
-                        .ToListAsync(ct);
-                    var porOrden = partidas.GroupBy(p => p.IdOrden).ToDictionary(g => g.Key, g => g.OrderBy(p => p.NumeroPartida).ToList());
-                    foreach (var orden in items)
-                        orden.Partidas = porOrden.TryGetValue(orden.IdOrden, out var suyas) ? suyas : new List<OrdenCompraPartida>();
-                }
-
-                var response = await ConstruirRespuestasAsync(items, ct);
-
-                EnrichWideEvent("GetBandeja", count: response.Count);
-                return new PagedResult<OrdenCompraResponse>
+                return new OrdenCompraBandejaResponse
                 {
-                    Items = response,
-                    TotalCount = total,
-                    Page = query.Page,
-                    PageSize = query.PageSize,
+                    Items = respuestas,
+                    TotalCount = totalCount,
+                    Page = page,
+                    PageSize = pageSize,
+                    Resumen = resumen
                 };
             }
             catch (Exception ex)
             {
                 EnrichWideEvent("GetBandeja", exception: ex);
-                return CommonErrors.DatabaseError("obtener la bandeja de órdenes de compra");
+                return CommonErrors.DatabaseError("obtener la bandeja de ├│rdenes de compra");
             }
         }
 
-        private static IQueryable<OrdenCompra> OrdenarBandeja(IQueryable<OrdenCompra> q, string? sortBy, string? sortDir)
-        {
-            var descendente = !string.Equals(sortDir, "asc", StringComparison.OrdinalIgnoreCase);
-            IOrderedQueryable<OrdenCompra> ordenada = sortBy?.Trim().ToLowerInvariant() switch
-            {
-                "folio" => descendente ? q.OrderByDescending(o => o.Folio) : q.OrderBy(o => o.Folio),
-                "empresa" => descendente ? q.OrderByDescending(o => o.Empresa!.Nombre) : q.OrderBy(o => o.Empresa!.Nombre),
-                "total" => descendente ? q.OrderByDescending(o => o.Total) : q.OrderBy(o => o.Total),
-                "fechalimitepago" => descendente ? q.OrderByDescending(o => o.FechaLimitePago) : q.OrderBy(o => o.FechaLimitePago),
-                "fechasolicitud" => descendente ? q.OrderByDescending(o => o.FechaSolicitud) : q.OrderBy(o => o.FechaSolicitud),
-                "idestado" => descendente ? q.OrderByDescending(o => o.IdEstado) : q.OrderBy(o => o.IdEstado),
-                _ => descendente ? q.OrderByDescending(o => o.FechaCreacion) : q.OrderBy(o => o.FechaCreacion),
-            };
-
-            // Desempate estable: sin él, dos órdenes con la misma fecha pueden saltar de una página a otra.
-            return ordenada.ThenByDescending(o => o.IdOrden);
-        }
-
-        /// <summary>
-        /// Catálogos de los selectores de la bandeja. Se calculan sobre lo que la persona alcanza a ver, sin aplicar
-        /// los filtros que tenga puestos, para que las opciones no desaparezcan al filtrar.
-        /// </summary>
-        public async Task<ErrorOr<OrdenCompraBandejaFiltrosResponse>> GetBandejaFiltrosAsync(
-            int idUsuario,
-            AlcanceOrdenCompra alcance,
-            CancellationToken ct = default)
+        public async Task<ErrorOr<IEnumerable<OrdenCompraCreadorResponse>>> GetCreadoresAsync(AlcanceOrdenCompra alcance, CancellationToken ct = default)
         {
             try
             {
-                var visibles = _visibilidad.Aplicar(_repo.GetQueryable().AsNoTracking(), alcance);
+                var ids = await _visibilidad.Aplicar(_repo.GetQueryable(), alcance)
+                    .Select(o => o.IdUsuarioCreador)
+                    .Distinct()
+                    .ToListAsync(ct);
 
-                var creadoresIds = await visibles.Select(o => o.IdUsuarioCreador).Distinct().ToListAsync(ct);
-                var empresasIds = await visibles.Select(o => o.IdEmpresa).Distinct().ToListAsync(ct);
-                var flujosIds = await visibles.Select(o => o.IdWorkflow).Distinct().ToListAsync(ct);
-                var estadosIds = await visibles.Select(o => o.IdEstado).Distinct().ToListAsync(ct);
+                if (ids.Count == 0)
+                    return new List<OrdenCompraCreadorResponse>();
 
                 var usuarios = await _asokamContext.Usuarios.AsNoTracking()
-                    .Where(u => creadoresIds.Contains(u.IdUsuario))
-                    .Select(u => new { u.IdUsuario, u.NombreCompleto, u.SamAccountName })
+                    .Where(u => ids.Contains(u.IdUsuario))
+                    .Select(u => new { u.IdUsuario, Nombre = u.NombreCompleto ?? u.SamAccountName ?? $"Usuario {u.IdUsuario}" })
                     .ToListAsync(ct);
 
-                var empresas = await _context.Empresas.AsNoTracking()
-                    .Where(e => empresasIds.Contains(e.IdEmpresa))
-                    .Select(e => new { e.IdEmpresa, e.Nombre, e.NombreNormalizado })
-                    .ToListAsync(ct);
+                var response = usuarios
+                    .Select(u => new OrdenCompraCreadorResponse { IdUsuario = u.IdUsuario, Nombre = u.Nombre })
+                    .OrderBy(u => u.Nombre)
+                    .ToList();
 
-                var flujos = await _context.Workflows.AsNoTracking()
-                    .Where(w => flujosIds.Contains(w.IdWorkflow))
-                    .Select(w => new { w.IdWorkflow, w.Nombre })
-                    .ToListAsync(ct);
-
-                var estados = await _context.WorkflowEstados.AsNoTracking()
-                    .Where(e => estadosIds.Contains(e.IdEstado))
-                    .Select(e => new { e.IdEstado, e.Nombre })
-                    .ToListAsync(ct);
-
-                return new OrdenCompraBandejaFiltrosResponse
-                {
-                    Creadores = usuarios
-                        .Select(u => new OrdenCompraBandejaFiltroOpcion
-                        {
-                            Id = u.IdUsuario,
-                            Nombre = u.NombreCompleto ?? u.SamAccountName ?? $"Usuario {u.IdUsuario}",
-                        })
-                        .OrderBy(o => o.Nombre, StringComparer.CurrentCultureIgnoreCase)
-                        .ToList(),
-                    Empresas = empresas
-                        .Select(e => new OrdenCompraBandejaFiltroOpcion
-                        {
-                            Id = e.IdEmpresa,
-                            Nombre = e.NombreNormalizado ?? e.Nombre ?? $"Empresa {e.IdEmpresa}",
-                        })
-                        .OrderBy(o => o.Nombre, StringComparer.CurrentCultureIgnoreCase)
-                        .ToList(),
-                    Flujos = flujos
-                        .Select(w => new OrdenCompraBandejaFiltroOpcion { Id = w.IdWorkflow, Nombre = w.Nombre ?? $"Flujo {w.IdWorkflow}" })
-                        .OrderBy(o => o.Nombre, StringComparer.CurrentCultureIgnoreCase)
-                        .ToList(),
-                    Estados = estados
-                        .Select(e => new OrdenCompraBandejaFiltroOpcion { Id = e.IdEstado, Nombre = e.Nombre ?? $"Estado {e.IdEstado}" })
-                        .OrderBy(o => o.Nombre, StringComparer.CurrentCultureIgnoreCase)
-                        .ToList(),
-                };
+                return response;
             }
             catch (Exception ex)
             {
-                EnrichWideEvent("GetBandejaFiltros", exception: ex);
-                return CommonErrors.DatabaseError("obtener los filtros de la bandeja de órdenes de compra");
+                EnrichWideEvent("GetCreadores", exception: ex);
+                return CommonErrors.DatabaseError("obtener los creadores de ├│rdenes de compra");
             }
+        }
+
+        public async Task<ErrorOr<IEnumerable<OrdenCompraFlujoResponse>>> GetFlujosAsync(AlcanceOrdenCompra alcance, CancellationToken ct = default)
+        {
+            try
+            {
+                var ids = await _visibilidad.Aplicar(_repo.GetQueryable(), alcance)
+                    .Where(o => o.IdWorkflow > 0)
+                    .Select(o => o.IdWorkflow)
+                    .Distinct()
+                    .ToListAsync(ct);
+
+                if (ids.Count == 0)
+                    return new List<OrdenCompraFlujoResponse>();
+
+                var flujos = await _context.Workflows.AsNoTracking()
+                    .Where(w => ids.Contains(w.IdWorkflow))
+                    .Select(w => new { w.IdWorkflow, w.Nombre })
+                    .ToListAsync(ct);
+
+                return flujos
+                    .Select(f => new OrdenCompraFlujoResponse { IdWorkflow = f.IdWorkflow, Nombre = f.Nombre })
+                    .OrderBy(f => f.Nombre)
+                    .ToList();
+            }
+            catch (Exception ex)
+            {
+                EnrichWideEvent("GetFlujos", exception: ex);
+                return CommonErrors.DatabaseError("obtener los flujos de ├│rdenes de compra");
+            }
+        }
+
+        private async Task<List<OrdenCompraResponse>> ConstruirRespuestasAsync(List<OrdenCompra> items, CancellationToken ct)
+        {
+            var userIds = items.Select(o => o.IdUsuarioCreador).Distinct().ToList();
+            var usuariosInfo = await _asokamContext.Usuarios.AsNoTracking()
+                .Where(u => userIds.Contains(u.IdUsuario))
+                .ToDictionaryAsync(u => u.IdUsuario, u => new UsuarioInfo(u.NombreCompleto ?? u.SamAccountName ?? $"Usuario {u.IdUsuario}", u.Puesto, u.Correo), ct);
+
+            var autorizadores = await ResolverSegundosAutorizadoresAsync(items, usuariosInfo, ct);
+
+            await AsignarPuestosDesdeAsistenciasAsync(usuariosInfo);
+
+            var uomIds = items.SelectMany(o => o.Partidas ?? Enumerable.Empty<OrdenCompraPartida>())
+                              .Select(p => p.IdUnidadMedida)
+                              .Distinct()
+                              .ToList();
+            var uomNombres = await _context.UnidadesMedida.AsNoTracking()
+                .Where(u => uomIds.Contains(u.IdUnidadMedida))
+                .ToDictionaryAsync(u => u.IdUnidadMedida, u => u.Abreviatura ?? u.Nombre, ct);
+
+            var formaPagoIds = items
+                .Where(o => !string.IsNullOrEmpty(o.IdsCuentasBancarias))
+                .SelectMany(o => DeserializeCuentasYFormasPago(o.IdsCuentasBancarias)?.IdsFormaPago ?? Enumerable.Empty<int>())
+                .Distinct()
+                .ToList();
+            var formasPagoNombres = formaPagoIds.Count > 0
+                ? await _context.FormasPago.AsNoTracking()
+                    .Where(fp => formaPagoIds.Contains(fp.IdFormaPago))
+                    .ToDictionaryAsync(fp => fp.IdFormaPago, fp => fp.NombreNormalizado ?? fp.Nombre, ct)
+                : new Dictionary<int, string>();
+
+            var foliosTransporte = items
+                .Where(o => o.FolioTransporte.HasValue)
+                .Select(o => o.FolioTransporte!.Value)
+                .Distinct()
+                .ToList();
+            var nombresTraslados = foliosTransporte.Count > 0
+                ? await _asokamContext.EnviosCab.AsNoTracking()
+                    .Where(e => foliosTransporte.Contains(e.CodigoEnvio) && e.NombreTraslado != null)
+                    .ToDictionaryAsync(e => e.CodigoEnvio, e => e.NombreTraslado!, ct)
+                : new Dictionary<int, string>();
+
+            var workflowsIds = items.Select(o => o.IdWorkflow).Where(id => id > 0).Distinct().ToList();
+            var nombresWorkflow = workflowsIds.Count > 0
+                ? await _context.Workflows.AsNoTracking()
+                    .Where(w => workflowsIds.Contains(w.IdWorkflow))
+                    .ToDictionaryAsync(w => w.IdWorkflow, w => w.Nombre, ct)
+                : new Dictionary<int, string>();
+
+            var response = items.Select(o => ToResponse(o, usuariosInfo, uomNombres, formasPagoNombres, nombresTraslados, nombresWorkflow)).ToList();
+            for (var i = 0; i < items.Count; i++)
+            {
+                if (!autorizadores.TryGetValue(items[i].IdOrden, out var autorizador)) continue;
+                response[i].SegundoAutorizador = autorizador.Nombre;
+                if (autorizador.IdUsuario is int idAutorizador && usuariosInfo.TryGetValue(idAutorizador, out var infoAutorizador))
+                {
+                    response[i].SegundoAutorizadorPuesto = infoAutorizador.Puesto.PuestoVisible();
+                    response[i].SegundoAutorizadorArea = infoAutorizador.Departamento;
+                }
+            }
+
+            return response;
+        }
+
+        public async Task<ErrorOr<OrdenCompraConteoResponse>> GetConteoAsync(OrdenCompraRequest query, AlcanceOrdenCompra alcance, CancellationToken ct = default)
+        {
+            try
+            {
+                var q = _visibilidad.Aplicar(_repo.GetQueryable(), alcance);
+                q = await AplicarFiltrosComunesAsync(q, query, ct);
+
+                var pendientes = await AplicarGrupoEstados(q, OrdenCompraEstados.GrupoPendientes).CountAsync(ct);
+                var terminadas = await AplicarGrupoEstados(q, OrdenCompraEstados.GrupoTerminadas).CountAsync(ct);
+
+                EnrichWideEvent("GetConteo", additionalContext: new Dictionary<string, object>
+                {
+                    ["pendientes"] = pendientes,
+                    ["terminadas"] = terminadas
+                });
+                return new OrdenCompraConteoResponse { Pendientes = pendientes, Terminadas = terminadas };
+            }
+            catch (Exception ex)
+            {
+                EnrichWideEvent("GetConteo", exception: ex);
+                return CommonErrors.DatabaseError("contar las ├│rdenes de compra");
+            }
+        }
+
+        private async Task<IQueryable<OrdenCompra>> AplicarFiltrosComunesAsync(IQueryable<OrdenCompra> q, OrdenCompraRequest query, CancellationToken ct)
+        {
+            q = AplicarFiltrosSimples(q, query);
+
+            if (query.SoloEnvioConcentrado == true)
+            {
+                var pasosConEnvioConcentrado = await _context.WorkflowAcciones
+                    .Where(a => a.Activo && a.EnviaConcentrado)
+                    .Select(a => a.IdPasoOrigen)
+                    .Distinct()
+                    .ToListAsync(ct);
+
+                q = q.Where(o => o.IdPasoActual.HasValue && pasosConEnvioConcentrado.Contains(o.IdPasoActual.Value));
+            }
+
+            return q;
+        }
+
+        internal static IQueryable<OrdenCompra> AplicarFiltrosSimples(IQueryable<OrdenCompra> q, OrdenCompraRequest query)
+        {
+            if (query.IdEmpresa.HasValue) q = q.Where(o => o.IdEmpresa == query.IdEmpresa.Value);
+            if (query.IdSucursal.HasValue) q = q.Where(o => o.IdSucursal == query.IdSucursal.Value);
+            if (query.IdArea.HasValue) q = q.Where(o => o.IdArea == query.IdArea.Value);
+            if (query.IdTipoGasto.HasValue) q = q.Where(o => o.IdTipoGasto == query.IdTipoGasto.Value);
+            if (query.IdEstado.HasValue) q = q.Where(o => o.IdEstado == query.IdEstado.Value);
+            if (query.IdWorkflow.HasValue) q = q.Where(o => o.IdWorkflow == query.IdWorkflow.Value);
+            if (query.IdUsuarioCreador.HasValue) q = q.Where(o => o.IdUsuarioCreador == query.IdUsuarioCreador.Value);
+
+            if (query.AnioCreacion.HasValue)
+            {
+                var anio = Math.Clamp(query.AnioCreacion.Value, 2000, 2100);
+                var desde = new DateTime(anio, 1, 1);
+                var hasta = desde.AddYears(1);
+                q = q.Where(o => o.FechaCreacion >= desde && o.FechaCreacion < hasta);
+            }
+
+            if (query.MontoMin.HasValue) q = q.Where(o => o.Total >= query.MontoMin.Value);
+            if (query.MontoMax.HasValue) q = q.Where(o => o.Total <= query.MontoMax.Value);
+
+            if (query.SoloVencidas == true)
+            {
+                var hoy = DateTime.Today;
+                q = q.Where(o => o.FechaLimitePago < hoy);
+            }
+
+            return q;
+        }
+
+        internal static IQueryable<OrdenCompra> AplicarGrupoEstados(IQueryable<OrdenCompra> q, string? grupoEstados)
+        {
+            return grupoEstados?.Trim().ToLowerInvariant() switch
+            {
+                OrdenCompraEstados.GrupoPendientes => q.Where(o => o.Estado == null || o.Estado.Codigo == null || !OrdenCompraEstados.Terminados.Contains(o.Estado.Codigo.ToUpper())),
+                OrdenCompraEstados.GrupoTerminadas => q.Where(o => o.Estado != null && o.Estado.Codigo != null && OrdenCompraEstados.Terminados.Contains(o.Estado.Codigo.ToUpper())),
+                _ => q
+            };
+        }
+
+        internal static IQueryable<OrdenCompra> AplicarBusqueda(IQueryable<OrdenCompra> q, string? buscar)
+        {
+            if (string.IsNullOrWhiteSpace(buscar)) return q;
+
+            var term = buscar.Trim();
+            return q.Where(o =>
+                o.Folio.Contains(term) ||
+                (o.Proveedor != null && o.Proveedor.RazonSocial.Contains(term)) ||
+                (o.NotasGenerales != null && o.NotasGenerales.Contains(term)) ||
+                (o.NotaFormaPago != null && o.NotaFormaPago.Contains(term)));
+        }
+
+        private static IOrderedQueryable<OrdenCompra> AplicarOrdenamiento(IQueryable<OrdenCompra> q, OrdenCompraRequest query)
+        {
+            return query.OrderBy?.ToLower() switch
+            {
+                "folio" => query.OrderDirection?.ToLower() == "asc" ? q.OrderBy(o => o.Folio) : q.OrderByDescending(o => o.Folio),
+                "total" => query.OrderDirection?.ToLower() == "asc" ? q.OrderBy(o => o.Total) : q.OrderByDescending(o => o.Total),
+                "fechacreacion" => query.OrderDirection?.ToLower() == "asc" ? q.OrderBy(o => o.FechaCreacion) : q.OrderByDescending(o => o.FechaCreacion),
+                _ => q.OrderByDescending(o => o.FechaCreacion)
+            };
+        }
+
+        internal static async Task<OrdenCompraBandejaResumen> CalcularResumenAsync(IQueryable<OrdenCompra> q, CancellationToken ct = default)
+        {
+            var hoy = DateTime.Today;
+            var enSieteDias = hoy.AddDays(7);
+
+            var filas = await q
+                .GroupBy(o => new
+                {
+                    Codigo = o.Estado != null ? o.Estado.Codigo : null,
+                    Vencida = o.FechaLimitePago < hoy,
+                    PorVencer = o.FechaLimitePago >= hoy && o.FechaLimitePago <= enSieteDias
+                })
+                .Select(g => new
+                {
+                    g.Key.Codigo,
+                    g.Key.Vencida,
+                    g.Key.PorVencer,
+                    Count = g.Count(),
+                    Monto = g.Sum(o => o.Total)
+                })
+                .ToListAsync(ct);
+
+            if (filas.Count == 0) return new OrdenCompraBandejaResumen();
+
+            static bool EsCodigo(string? codigo, string esperado) =>
+                string.Equals(codigo?.Trim(), esperado, StringComparison.OrdinalIgnoreCase);
+
+            return new OrdenCompraBandejaResumen
+            {
+                Total = filas.Sum(f => f.Count),
+                MontoTotal = filas.Sum(f => f.Monto),
+                Vencidas = filas.Where(f => f.Vencida).Sum(f => f.Count),
+                PorVencerSieteDias = filas.Where(f => f.PorVencer).Sum(f => f.Count),
+                Pagadas = filas.Where(f => EsCodigo(f.Codigo, "PAGADA")).Sum(f => f.Count),
+                Cerradas = filas.Where(f => EsCodigo(f.Codigo, "CERRADA")).Sum(f => f.Count),
+                Rechazadas = filas.Where(f => EsCodigo(f.Codigo, "RECHAZADA")).Sum(f => f.Count),
+                Canceladas = filas.Where(f => EsCodigo(f.Codigo, "CANCELADA")).Sum(f => f.Count)
+            };
+        }
+
+        private static WorkflowParticipante? SeleccionarParticipanteSegundoAutorizador(Workflow? workflow)
+        {
+            if (workflow is null) return null;
+
+            var pasos = workflow.Pasos
+                .Where(p => p.Activo && !p.EsInicio)
+                .OrderBy(p => p.Orden)
+                .ToList();
+            if (pasos.Count == 0) return null;
+
+            var pasoObjetivo = pasos.FirstOrDefault(p => p.Participantes.Any(pt => pt.Activo && (pt.IdUsuario != null || pt.IdRol != null)));
+            if (pasoObjetivo is null) return null;
+
+            return pasoObjetivo.Participantes
+                .Where(p => p.Activo)
+                .OrderByDescending(p => p.IdUsuario != null)
+                .FirstOrDefault();
+        }
+
+        private async Task<Dictionary<int, SegundoAutorizadorInfo>> ResolverSegundosAutorizadoresAsync(List<OrdenCompra> items, Dictionary<int, UsuarioInfo> usuariosInfo, CancellationToken ct)
+        {
+            var resultado = new Dictionary<int, SegundoAutorizadorInfo>();
+            if (items.Count == 0) return resultado;
+
+            var workflowsIds = items.Select(o => o.IdWorkflow).Where(id => id > 0).Distinct().ToList();
+            var workflows = workflowsIds.Count == 0
+                ? new Dictionary<int, Workflow>()
+                : await _context.Workflows.AsNoTracking()
+                    .Include(w => w.Pasos)
+                        .ThenInclude(p => p.Participantes)
+                    .Where(w => workflowsIds.Contains(w.IdWorkflow))
+                    .ToDictionaryAsync(w => w.IdWorkflow, w => w, ct);
+
+            var candidatosPorOrden = new Dictionary<int, WorkflowParticipante>();
+            var idsUsuariosDirectos = new HashSet<int>();
+            var idsRoles = new HashSet<int>();
+
+            foreach (var o in items)
+            {
+                var participante = SeleccionarParticipanteSegundoAutorizador(workflows.GetValueOrDefault(o.IdWorkflow));
+                if (participante is null) continue;
+
+                candidatosPorOrden[o.IdOrden] = participante;
+                if (participante.IdUsuario is int idUsuarioDirecto) idsUsuariosDirectos.Add(idUsuarioDirecto);
+                else if (participante.IdRol is int idRol) idsRoles.Add(idRol);
+            }
+
+            if (candidatosPorOrden.Count == 0) return resultado;
+
+            var usuarioPorRol = idsRoles.Count == 0
+                ? new Dictionary<int, int>()
+                : (await _asokamContext.UsuariosRoles.AsNoTracking()
+                    .Where(ur => idsRoles.Contains(ur.IdRol) && (ur.FechaExpiracion == null || ur.FechaExpiracion > DateTime.Now))
+                    .ToListAsync(ct))
+                    .GroupBy(ur => ur.IdRol)
+                    .ToDictionary(g => g.Key, g => g.Min(ur => ur.IdUsuario));
+
+            var idsUsuarios = idsUsuariosDirectos.Concat(usuarioPorRol.Values).Distinct().ToList();
+            var nombres = idsUsuarios.Count == 0
+                ? new Dictionary<int, string?>()
+                : await _asokamContext.Usuarios.AsNoTracking()
+                    .Where(u => idsUsuarios.Contains(u.IdUsuario))
+                    .Select(u => new { u.IdUsuario, Nombre = u.NombreCompleto ?? u.SamAccountName })
+                    .ToDictionaryAsync(u => u.IdUsuario, u => (string?)u.Nombre, ct);
+
+            var idsFaltantes = idsUsuarios.Where(id => !usuariosInfo.ContainsKey(id)).ToList();
+            if (idsFaltantes.Count > 0)
+            {
+                var infoFaltantes = await _asokamContext.Usuarios.AsNoTracking()
+                    .Where(u => idsFaltantes.Contains(u.IdUsuario))
+                    .Select(u => new { u.IdUsuario, Nombre = u.NombreCompleto ?? u.SamAccountName ?? $"Usuario {u.IdUsuario}", u.Puesto, u.Correo })
+                    .ToListAsync(ct);
+
+                foreach (var u in infoFaltantes)
+                    usuariosInfo[u.IdUsuario] = new UsuarioInfo(u.Nombre, u.Puesto, u.Correo);
+            }
+
+            foreach (var o in items)
+            {
+                if (!candidatosPorOrden.TryGetValue(o.IdOrden, out var participante)) continue;
+
+                if (participante.IdUsuario is int idUsuarioDirecto)
+                    resultado[o.IdOrden] = new SegundoAutorizadorInfo(idUsuarioDirecto, nombres.GetValueOrDefault(idUsuarioDirecto));
+                else if (participante.IdRol is int idRol && usuarioPorRol.TryGetValue(idRol, out var idUsuarioRol))
+                    resultado[o.IdOrden] = new SegundoAutorizadorInfo(idUsuarioRol, nombres.GetValueOrDefault(idUsuarioRol));
+                else
+                    resultado[o.IdOrden] = new SegundoAutorizadorInfo(null, null);
+            }
+
+            return resultado;
         }
 
         public async Task<ErrorOr<OrdenCompraResponse>> GetByIdAsync(int id)
@@ -460,7 +551,7 @@ namespace Lefarma.API.Features.OrdenesCompra.Captura
 
                 var tipoImpuestoIds = (item.Partidas ?? Enumerable.Empty<OrdenCompraPartida>())
                     .Where(p => p.IdTipoImpuesto.HasValue)
-                    .Select(p => p.IdTipoImpuesto!.Value)
+                    .Select(p => p.IdTipoImpuesto.Value)
                     .Distinct()
                     .ToList();
 
@@ -518,21 +609,8 @@ namespace Lefarma.API.Features.OrdenesCompra.Captura
                 .Include(w => w.Pasos)
                     .ThenInclude(p => p.Participantes)
                 .FirstOrDefaultAsync(w => w.IdWorkflow == o.IdWorkflow);
-            if (workflow is null) return new SegundoAutorizadorInfo(null, null);
 
-            var pasos = workflow.Pasos
-                .Where(p => p.Activo && !p.EsInicio)
-                .OrderBy(p => p.Orden)
-                .ToList();
-            if (pasos.Count == 0) return new SegundoAutorizadorInfo(null, null);
-
-            var pasoObjetivo = pasos.FirstOrDefault(p => p.Participantes.Any(pt => pt.Activo && (pt.IdUsuario != null || pt.IdRol != null)));
-            if (pasoObjetivo is null) return new SegundoAutorizadorInfo(null, null);
-
-            var participante = pasoObjetivo.Participantes
-                .Where(p => p.Activo)
-                .OrderByDescending(p => p.IdUsuario != null)
-                .FirstOrDefault();
+            var participante = SeleccionarParticipanteSegundoAutorizador(workflow);
             if (participante is null) return new SegundoAutorizadorInfo(null, null);
 
             if (participante.IdUsuario is int idUsuario)
@@ -587,7 +665,7 @@ namespace Lefarma.API.Features.OrdenesCompra.Captura
             try
             {
                 if (idUsuario <= 0)
-                    return CommonErrors.Validation("idUsuario", "El usuario es inválido, posiblemente no esté autenticado.");
+                    return CommonErrors.Validation("idUsuario", "El usuario es inv├ílido, posiblemente no est├⌐ autenticado.");
 
                 var firmaValidacion = await ValidarFirmaUsuarioAsync(idUsuario);
                 if (firmaValidacion.IsError)
@@ -602,7 +680,7 @@ namespace Lefarma.API.Features.OrdenesCompra.Captura
 
                 var tipoImpuestoIds = request.Partidas
                     .Where(p => p.IdTipoImpuesto.HasValue)
-                    .Select(p => p.IdTipoImpuesto!.Value)
+                    .Select(p => p.IdTipoImpuesto.Value)
                     .Distinct()
                     .ToList();
 
@@ -667,7 +745,7 @@ namespace Lefarma.API.Features.OrdenesCompra.Captura
                 var accionInicial = pasoInicio.AccionesOrigen?.OrderBy(a => a.IdAccion).FirstOrDefault();
 
                 if (accionInicial is null)
-                    return CommonErrors.Conflict("Workflow", "El paso inicial no tiene acciones configuradas para registrar bitácora.");
+                    return CommonErrors.Conflict("Workflow", "El paso inicial no tiene acciones configuradas para registrar bit├ícora.");
 
                 var orden = new OrdenCompra
                 {
@@ -679,7 +757,7 @@ namespace Lefarma.API.Features.OrdenesCompra.Captura
                     IdUsuarioCreador = idUsuario,
                     IdEstado = 1, 
                     IdWorkflow = workflow.IdWorkflow,
-                    IdPasoActual = pasoInicio.IdPaso,
+                    IdPasoActual = pasoInicio?.IdPaso,
                     IdProveedor = request.IdProveedor,
                     IdsCuentasBancarias = SerializeCuentasYFormasPago(null, request.IdsCuentasBancarias, request.IdsFormaPago, request.NumeroMensualidades),
                     SinDatosFiscales = request.SinDatosFiscales,
@@ -763,7 +841,7 @@ namespace Lefarma.API.Features.OrdenesCompra.Captura
                 }
 
                 if (orden.Estado?.IdEstado != 1) 
-                    return CommonErrors.Conflict("OrdenCompra", "Solo se pueden eliminar órdenes en estado Creada.");
+                    return CommonErrors.Conflict("OrdenCompra", "Solo se pueden eliminar ├│rdenes en estado Creada.");
 
                 var eliminado = await _repo.DeleteAsync(orden);
                 if (!eliminado)
@@ -787,7 +865,7 @@ namespace Lefarma.API.Features.OrdenesCompra.Captura
             try
             {
                 if (idUsuario <= 0)
-                    return CommonErrors.Validation("idUsuario", "El usuario es inválido, posiblemente no esté autenticado.");
+                    return CommonErrors.Validation("idUsuario", "El usuario es inv├ílido, posiblemente no est├⌐ autenticado.");
 
                 var firmaValidacion = await ValidarFirmaUsuarioAsync(idUsuario);
                 if (firmaValidacion.IsError)
@@ -806,7 +884,7 @@ namespace Lefarma.API.Features.OrdenesCompra.Captura
                     return CommonErrors.Conflict("OrdenCompra", "Solo el creador de la orden puede modificarla.");
 
                 if (orden.Estado?.IdEstado != 1) 
-                    return CommonErrors.Conflict("OrdenCompra", "Solo se pueden editar órdenes en estado Creada.");
+                    return CommonErrors.Conflict("OrdenCompra", "Solo se pueden editar ├│rdenes en estado Creada.");
 
                 var validacionTransporteUpdate = await ValidarFolioTransporteAsync(request, orden.IdOrden, ct);
                 if (validacionTransporteUpdate.IsError)
@@ -831,7 +909,7 @@ namespace Lefarma.API.Features.OrdenesCompra.Captura
 
                 var tipoImpuestoIdsUpdate = request.Partidas
                     .Where(p => p.IdTipoImpuesto.HasValue)
-                    .Select(p => p.IdTipoImpuesto!.Value)
+                    .Select(p => p.IdTipoImpuesto.Value)
                     .Distinct()
                     .ToList();
 
@@ -962,7 +1040,7 @@ orden.Subtotal = subtotal;
                 {
                     return CommonErrors.Validation(
                         "IdEmpresa",
-                        "No tienes permiso para crear o editar órdenes con otra empresa.");
+                        "No tienes permiso para crear o editar ├│rdenes con otra empresa.");
                 }
             }
 
@@ -981,7 +1059,7 @@ orden.Subtotal = subtotal;
             {
                 return CommonErrors.Validation(
                     "IdArea",
-                    "El área seleccionada no pertenece a la empresa de la orden.");
+                    "El ├írea seleccionada no pertenece a la empresa de la orden.");
             }
 
             return Result.Success;
@@ -1001,7 +1079,7 @@ orden.Subtotal = subtotal;
                 return tieneFirma.Errors;
 
             if (!tieneFirma.Value)
-                return CommonErrors.Validation("Firma", "El usuario no tiene una firma digital registrada. Cárguela en Configuración > Perfil para continuar.");
+                return CommonErrors.Validation("Firma", "El usuario no tiene una firma digital registrada. C├írguela en Configuraci├│n > Perfil para continuar.");
 
             return Result.Success;
         }
@@ -1224,7 +1302,7 @@ orden.Subtotal = subtotal;
             var existe = await _asokamContext.EnviosCab.AsNoTracking()
                 .AnyAsync(e => e.CodigoEnvio == folio && e.TipoTraslado == "transporte externo", ct);
             if (!existe)
-                return CommonErrors.Validation("FolioTransporte", "El folio de transporte no existe o no es un transporte externo válido");
+                return CommonErrors.Validation("FolioTransporte", "El folio de transporte no existe o no es un transporte externo v├ílido");
 
             var estados = await _context.WorkflowEstados
                 .Where(e => e.Activo)

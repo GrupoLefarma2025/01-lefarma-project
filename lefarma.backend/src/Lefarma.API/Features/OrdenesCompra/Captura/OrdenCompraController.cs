@@ -1,5 +1,4 @@
-    using Lefarma.API.Features.OrdenesCompra.Bandeja;
-using Lefarma.API.Features.OrdenesCompra.Captura.DTOs;
+    using Lefarma.API.Features.OrdenesCompra.Captura.DTOs;
 using Lefarma.API.Features.OrdenesCompra.Visibilidad;
 using Lefarma.API.Shared.Authorization;
 using Lefarma.API.Shared.Constants;
@@ -54,53 +53,51 @@ namespace Lefarma.API.Features.OrdenesCompra.Captura
             var alcance = await _visibilidad.ResolverAsync(idUsuario, HttpContext.RequestAborted);
             var result = await _service.GetAllAsync(query, idUsuario, alcance, HttpContext.RequestAborted);
             return result.ToActionResult(this, data => Ok(new ApiResponse<IEnumerable<OrdenCompraResponse>>
-            { Success = true, Message = "Órdenes obtenidas exitosamente.", Data = data }));
+            { Success = true, Message = "├ôrdenes obtenidas exitosamente.", Data = data }));
+        }
+
+        [HttpGet("conteo")]
+        [SwaggerOperation(Summary = "Contar ordenes de compra pendientes y terminadas")]
+        public async Task<IActionResult> GetConteo([FromQuery] OrdenCompraRequest? query)
+        {
+            query ??= new OrdenCompraRequest();
+
+            var alcance = await _visibilidad.ResolverAsync(GetUserId(), HttpContext.RequestAborted);
+            var result = await _service.GetConteoAsync(query, alcance, HttpContext.RequestAborted);
+            return result.ToActionResult(this, data => Ok(new ApiResponse<OrdenCompraConteoResponse>
+            { Success = true, Message = "Conteo de ├│rdenes obtenido exitosamente.", Data = data }));
         }
 
         [HttpGet("bandeja")]
-        [SwaggerOperation(
-            Summary = "Bandeja paginada de Autorizaciones OC",
-            Description = "Devuelve una página de órdenes con búsqueda, filtros y la misma visibilidad que /ordenes. Sin filtros de estado omite Pagada y Rechazada.")]
-        [SwaggerResponse(200, "Bandeja obtenida", typeof(ApiResponse<PagedResult<OrdenCompraResponse>>))]
-        [SwaggerResponse(400, "Combinación de filtros no válida")]
-        public async Task<IActionResult> GetBandeja([FromQuery] OrdenCompraBandejaQuery query)
+        [SwaggerOperation(Summary = "Bandeja de ordenes de compra paginada")]
+        public async Task<IActionResult> GetBandeja([FromQuery] OrdenCompraRequest? query)
         {
-            if (query.Validar() is { } rechazo)
-            {
-                return BadRequest(new ApiResponse<object>
-                {
-                    Success = false,
-                    Message = rechazo
-                });
-            }
+            query ??= new OrdenCompraRequest();
 
-            var idUsuario = GetUserId();
-            var alcance = await _visibilidad.ResolverAsync(idUsuario, HttpContext.RequestAborted);
-            var result = await _service.GetBandejaAsync(query, idUsuario, alcance, HttpContext.RequestAborted);
-            return result.ToActionResult(this, data => Ok(new ApiResponse<PagedResult<OrdenCompraResponse>>
-            {
-                Success = true,
-                Message = "Bandeja obtenida exitosamente.",
-                Data = data
-            }));
+            var alcance = await _visibilidad.ResolverAsync(GetUserId(), HttpContext.RequestAborted);
+            var result = await _service.GetBandejaAsync(query, alcance, HttpContext.RequestAborted);
+            return result.ToActionResult(this, data => Ok(new ApiResponse<OrdenCompraBandejaResponse>
+            { Success = true, Message = "Bandeja de ├│rdenes obtenida exitosamente.", Data = data }));
         }
 
-        [HttpGet("bandeja/filtros")]
-        [SwaggerOperation(
-            Summary = "Catálogos de filtros de la bandeja",
-            Description = "Creadores, empresas, flujos y estados de las órdenes visibles para la persona, sin aplicar sus filtros actuales.")]
-        [SwaggerResponse(200, "Filtros obtenidos", typeof(ApiResponse<OrdenCompraBandejaFiltrosResponse>))]
-        public async Task<IActionResult> GetBandejaFiltros()
+        [HttpGet("creadores")]
+        [SwaggerOperation(Summary = "Creadores de ordenes de compra visibles para el usuario")]
+        public async Task<IActionResult> GetCreadores()
         {
-            var idUsuario = GetUserId();
-            var alcance = await _visibilidad.ResolverAsync(idUsuario, HttpContext.RequestAborted);
-            var result = await _service.GetBandejaFiltrosAsync(idUsuario, alcance, HttpContext.RequestAborted);
-            return result.ToActionResult(this, data => Ok(new ApiResponse<OrdenCompraBandejaFiltrosResponse>
-            {
-                Success = true,
-                Message = "Filtros obtenidos exitosamente.",
-                Data = data
-            }));
+            var alcance = await _visibilidad.ResolverAsync(GetUserId(), HttpContext.RequestAborted);
+            var result = await _service.GetCreadoresAsync(alcance, HttpContext.RequestAborted);
+            return result.ToActionResult(this, data => Ok(new ApiResponse<IEnumerable<OrdenCompraCreadorResponse>>
+            { Success = true, Message = "Creadores obtenidos exitosamente.", Data = data }));
+        }
+
+        [HttpGet("flujos")]
+        [SwaggerOperation(Summary = "Flujos de ordenes de compra visibles para el usuario")]
+        public async Task<IActionResult> GetFlujos()
+        {
+            var alcance = await _visibilidad.ResolverAsync(GetUserId(), HttpContext.RequestAborted);
+            var result = await _service.GetFlujosAsync(alcance, HttpContext.RequestAborted);
+            return result.ToActionResult(this, data => Ok(new ApiResponse<IEnumerable<OrdenCompraFlujoResponse>>
+            { Success = true, Message = "Flujos obtenidos exitosamente.", Data = data }));
         }
 
         [HttpGet("{id}")]
@@ -128,7 +125,7 @@ namespace Lefarma.API.Features.OrdenesCompra.Captura
                     return Unauthorized(new ApiResponse<object>
                     {
                         Success = false,
-                        Message = "Usuario no autenticado o identificador inválido, revise su sesión."
+                        Message = "Usuario no autenticado o identificador inv├ílido, revise su sesi├│n."
                     });
                 }
 
@@ -160,7 +157,7 @@ namespace Lefarma.API.Features.OrdenesCompra.Captura
                 return Unauthorized(new ApiResponse<object>
                 {
                     Success = false,
-                    Message = "Usuario no autenticado o identificador inválido, revise su sesión."
+                    Message = "Usuario no autenticado o identificador inv├ílido, revise su sesi├│n."
                 });
             }
 

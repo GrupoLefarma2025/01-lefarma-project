@@ -4,7 +4,7 @@ import {
   type ComponentPropsWithoutRef,
   type ReactNode,
 } from 'react';
-import { SlidersHorizontal } from 'lucide-react';
+import { RotateCcw, SlidersHorizontal, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
@@ -70,18 +70,21 @@ export function ResponsiveFilters({
       <Button
         variant="ghost"
         size="sm"
-        className="h-8 px-2 text-[11px] text-slate-500"
+        className="h-8 gap-1.5 px-2 text-[11px] text-slate-500"
         onClick={onClear}
         disabled={activeCount === 0}
       >
+        <RotateCcw className="h-3 w-3" />
         Limpiar
       </Button>
       <Button
+        variant="outline"
         size="sm"
-        className="h-8 rounded-lg bg-[#eb6c36] px-3 text-[11px] text-white hover:bg-[#d95a2b]"
+        className="h-8 gap-1.5 rounded-lg px-3 text-[11px]"
         onClick={close}
       >
-        Ver resultados
+        <X className="h-3 w-3" />
+        Cerrar
       </Button>
     </div>
   );

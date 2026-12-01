@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 
@@ -6,15 +6,24 @@ export interface ResumenCompactoItem {
   label: string;
   value: ReactNode;
   dotClassName?: string;
+  icon?: ReactNode;
 }
 
 interface ResumenCompactoProps {
   items: ResumenCompactoItem[];
   loading?: boolean;
   className?: string;
+  title?: string;
+  dividers?: boolean;
 }
 
-export function ResumenCompacto({ items, loading = false, className }: ResumenCompactoProps) {
+export function ResumenCompacto({
+  items,
+  loading = false,
+  className,
+  title,
+  dividers = false,
+}: ResumenCompactoProps) {
   return (
     <div
       className={cn(
@@ -29,18 +38,37 @@ export function ResumenCompacto({ items, loading = false, className }: ResumenCo
           <Skeleton className="h-3.5 w-28" />
         </>
       ) : (
-        items.map((item) => (
-          <span key={item.label} className="inline-flex items-center gap-1.5">
-            <span
-              className={cn('h-1.5 w-1.5 rounded-full bg-slate-400', item.dotClassName)}
-              aria-hidden
-            />
-            <strong className="font-semibold tabular-nums text-slate-700 dark:text-slate-200">
-              {item.value}
-            </strong>
-            <span>{item.label}</span>
-          </span>
-        ))
+        <>
+          {title && (
+            <>
+              <span className="text-[10px] font-semibold uppercase tracking-[0.09em] text-slate-400">
+                {title}
+              </span>
+              {items.length > 0 && (
+                <span className="h-3 w-px bg-slate-200 dark:bg-slate-700" aria-hidden />
+              )}
+            </>
+          )}
+          {items.map((item, index) => (
+            <Fragment key={item.label}>
+              {dividers && index > 0 && (
+                <span className="h-3 w-px bg-slate-200 dark:bg-slate-700" aria-hidden />
+              )}
+              <span className="inline-flex items-center gap-1.5">
+                {item.icon ?? (
+                  <span
+                    className={cn('h-1.5 w-1.5 rounded-full bg-slate-400', item.dotClassName)}
+                    aria-hidden
+                  />
+                )}
+                <strong className="font-semibold tabular-nums text-slate-700 dark:text-slate-200">
+                  {item.value}
+                </strong>
+                <span>{item.label}</span>
+              </span>
+            </Fragment>
+          ))}
+        </>
       )}
     </div>
   );

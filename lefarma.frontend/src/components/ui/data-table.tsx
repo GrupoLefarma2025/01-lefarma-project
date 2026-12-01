@@ -228,6 +228,7 @@ export interface DataTableProps<TData> {
   loading?: boolean;
   loader?: boolean;
   density?: 'compact' | 'standard' | 'comfortable';
+  striped?: boolean;
   pageSizeOverride?: number;
 }
 
@@ -466,6 +467,7 @@ function DataTableBase<TData>({
   loading = false,
   loader,
   density,
+  striped = false,
   pageSizeOverride,
   manualPagination,
   manualSorting,
@@ -1447,7 +1449,10 @@ function DataTableBase<TData>({
                             'text-sm',
                             onRowClick && 'hover:bg-muted/50',
                             selected && 'border-l-2 border-l-primary',
-                            row.getIsSelected() && 'bg-muted/30'
+                            row.getIsSelected() && 'bg-muted/30',
+                            striped && !selected && (row.index % 2 === 1
+                              ? 'bg-slate-50/70 dark:bg-slate-900/40'
+                              : 'bg-white dark:bg-slate-950')
                           )}
                           style={
                             selected

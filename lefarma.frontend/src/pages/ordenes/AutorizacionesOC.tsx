@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useCallback, useRef, useState } from 'react';
 
 import { createPortal } from 'react-dom';
 import {useNavigate, useSearchParams } from 'react-router-dom';
@@ -8,16 +8,17 @@ import { API } from '@/shared/api/apiClient';
 import type { ApiResponse } from '@/types/api.types';
 import { DataTable } from '@/components/ui/data-table';
 import type { ColumnDef } from '@/components/ui/data-table';
-import type { SortingState } from '@tanstack/react-table';
-import { useOrdenesBandeja, useOrdenesBandejaFiltros } from '@/hooks/useOrdenesBandeja';
 import { TiempoAtencion } from '@/components/ordenes/TiempoAtencion';
 import { ProveedorDocumentosModal } from '@/components/proveedores/ProveedorDocumentosModal';
-import { Card, CardContent } from '@/components/ui/card';
+import { ResponsiveFilters } from '@/components/common/ResponsiveFilters';
+import { ResumenCompacto } from '@/apps/educacion-medica/components/ResumenCompacto';
+import { CatalogoToolbar } from '@/apps/educacion-medica/components/CatalogoToolbar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { Modal } from '@/components/ui/modal';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -54,6 +55,8 @@ import {
   AlertCircle,
   XCircle,
   AlertTriangle,
+  CircleDollarSign,
+  CalendarClock,
   UserRound,
   Printer,
   MoveRight,
@@ -65,9 +68,10 @@ import {
   Pencil,
   Trash2,
   History,
+  ShieldCheck,
 } from 'lucide-react';
 import type { Archivo, ArchivoListItem } from '@/types/archivo.types';
-import type { FormaPago, ProveedorCuentaBancaria } from '@/types/catalogo.types';
+import type { FormaPago, ProveedorCuentaBancaria, TipoGasto } from '@/types/catalogo.types';
 import { FileUploader } from '@/components/archivos/FileUploader';
 import { FileViewer } from '@/components/archivos/FileViewer';
 import { archivoService } from '@/services/archivoService';
@@ -94,7 +98,10 @@ import { OrdenCompraPDF } from '@/components/ordenes/OrdenCompraPDF';
 import { toApiError } from '@/utils/errors';
 import { etiquetaResponsables, nombresResponsablesPaso, tituloPasoResponsable } from '@/utils/responsablesPaso';
 import { useAuthStore } from '@/shared/auth/authStore';
+import { authService } from '@/shared/auth/authService';
 import { SignatureAlert } from '@/components/common/SignatureAlert';
+import type { PaginationState } from '@tanstack/react-table';
+import type { Empresa } from '@/types/auth.types';
 
 interface AccionDisponibleResponse {
   idAccion: number;
@@ -489,32 +496,117 @@ const EXT_BADGE: Record<string, string> = {
   gif:  'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300',
 };
 
-function filtroNumericoDeUrl(value: string | null): number | 'all' {
-  const numero = Number(value);
-  return value && Number.isFinite(numero) && numero > 0 ? numero : 'all';
+type TabBandeja = 'pendientes' | 'terminadas';
+
+interface OrdenCompraConteo {
+  pendientes: number;
+  terminadas: number;
 }
+
+interface OrdenCompraBandejaResumen {
+  total: number;
+  montoTotal: number;
+  vencidas: number;
+  porVencerSieteDias: number;
+  pagadas: number;
+  cerradas: number;
+  rechazadas: number;
+  canceladas: number;
+}
+
+interface OrdenCompraBandejaResponse {
+  items: OrdenCompraResponse[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  resumen: OrdenCompraBandejaResumen;
+}
+
+interface OrdenCompraCreador {
+  idUsuario: number;
+  nombre: string;
+}
+
+interface OrdenCompraFlujo {
+  idWorkflow: number;
+  nombre: string;
+}
+
+interface FiltrosBandeja {
+  search: string;
+  creador: number | 'all';
+  empresa: number | 'all';
+  flujo: number | 'all';
+  estado: string;
+  anio: string;
+  tipoGasto: number | 'all';
+  montoMin: string;
+  montoMax: string;
+  soloVencidas: boolean;
+}
+
+const FILTROS_INICIALES: FiltrosBandeja = {
+  search: '',
+  creador: 'all',
+  empresa: 'all',
+  flujo: 'all',
+  estado: 'all',
+  anio: 'all',
+  tipoGasto: 'all',
+  montoMin: '',
+  montoMax: '',
+  soloVencidas: false,
+};
+
+const CODIGOS_TERMINADOS = ['PAGADA', 'CERRADA', 'RECHAZADA', 'CANCELADA'];
+
+const RESUMEN_VACIO: OrdenCompraBandejaResumen = {
+  total: 0,
+  montoTotal: 0,
+  vencidas: 0,
+  porVencerSieteDias: 0,
+  pagadas: 0,
+  cerradas: 0,
+  rechazadas: 0,
+  canceladas: 0,
+};
 
 export default function AutorizacionesOC() {
   usePageTitle('Autorizaciones OC', 'Bandeja de firmas y detalle de autorización');
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
   const idOrdenParam = searchParams.get('idOrden') ? Number(searchParams.get('idOrden')) : null;
   const { hasFirma, hasFirmaLegacy, fetchProfileSignature } = useAuthStore();
   const sinFirma = hasFirma === false && hasFirmaLegacy === false;
 
   const [loadingDetail, setLoadingDetail] = useState(false);
-  const [pageIndex, setPageIndex] = useState(() => {
-    const page = Number(searchParams.get('page'));
-    return Number.isFinite(page) && page > 0 ? page - 1 : 0;
+  const [loadingPendientes, setLoadingPendientes] = useState(true);
+  const [loadingTerminadas, setLoadingTerminadas] = useState(true);
+  const [ordenesPendientes, setOrdenesPendientes] = useState<OrdenCompraResponse[]>([]);
+  const [ordenesTerminadas, setOrdenesTerminadas] = useState<OrdenCompraResponse[]>([]);
+  const [tab, setTab] = useState<TabBandeja>('pendientes');
+  const [conteo, setConteo] = useState<OrdenCompraConteo>({ pendientes: 0, terminadas: 0 });
+  const [paginacion, setPaginacion] = useState<Record<TabBandeja, PaginationState>>({
+    pendientes: { pageIndex: 0, pageSize: 10 },
+    terminadas: { pageIndex: 0, pageSize: 10 },
   });
-  const [pageSize, setPageSize] = useState(() => {
-    const size = Number(searchParams.get('pageSize'));
-    return Number.isFinite(size) && size > 0 ? size : 10;
+  const [totales, setTotales] = useState<Record<TabBandeja, number>>({ pendientes: 0, terminadas: 0 });
+  const [resumenes, setResumenes] = useState<Record<TabBandeja, OrdenCompraBandejaResumen>>({
+    pendientes: RESUMEN_VACIO,
+    terminadas: RESUMEN_VACIO,
   });
-  const [sorting, setSorting] = useState<SortingState>(() => {
-    const sortBy = searchParams.get('sortBy');
-    if (!sortBy) return [];
-    return [{ id: sortBy, desc: searchParams.get('sortDir') !== 'asc' }];
+  const [busquedaDebounced, setBusquedaDebounced] = useState<Record<TabBandeja, string>>({
+    pendientes: '',
+    terminadas: '',
+  });
+  const [creadores, setCreadores] = useState<OrdenCompraCreador[]>([]);
+  const [flujosFiltro, setFlujosFiltro] = useState<OrdenCompraFlujo[]>([]);
+  const [empresas, setEmpresas] = useState<Empresa[]>([]);
+  const [tiposGasto, setTiposGasto] = useState<TipoGasto[]>([]);
+  const [filtrosPorTab, setFiltrosPorTab] = useState<Record<TabBandeja, FiltrosBandeja>>({
+    pendientes: FILTROS_INICIALES,
+    terminadas: FILTROS_INICIALES,
   });
   const [selectedId, setSelectedId] = useState<number | null>(idOrdenParam);
   const [selectedOrden, setSelectedOrden] = useState<OrdenCompraResponse | null>(null);
@@ -527,19 +619,6 @@ export default function AutorizacionesOC() {
   const [expandedPartidaId, setExpandedPartidaId] = useState<number | null>(null);
   const pasosContainerRef = useRef<HTMLDivElement | null>(null);
 
-  const [search, setSearch] = useState(() => searchParams.get('search') ?? '');
-  const [creadorFilter, setCreadorFilter] = useState<number | 'all'>(() =>
-    filtroNumericoDeUrl(searchParams.get('creador'))
-  );
-  const [empresaFilter, setEmpresaFilter] = useState<number | 'all'>(() =>
-    filtroNumericoDeUrl(searchParams.get('empresa'))
-  );
-  const [flujoFilter, setFlujoFilter] = useState<number | 'all'>(() =>
-    filtroNumericoDeUrl(searchParams.get('flujo'))
-  );
-  const [estadoFilter, setEstadoFilter] = useState(
-    () => searchParams.get('estado') ?? 'bandeja'
-  );
   const [isFirmarModalOpen, setIsFirmarModalOpen] = useState(false);
   const [isSubmittingFirma, setIsSubmittingFirma] = useState(false);
   const [accionSeleccionada, setAccionSeleccionada] = useState<AccionDisponibleResponse | null>(
@@ -597,74 +676,38 @@ export default function AutorizacionesOC() {
   const mostrarFiltroFlujo = puedeVerTodas || puedeVerPorFlujo;
   const mostrarFiltroCreador = puedeVerTodas || puedeVerPorEmpresa || puedeVerPorFlujo;
 
-  const estados = useMemo(() => {
-    const values = workflowEstados.filter(e => e.activo).sort((a, b) => a.idEstado - b.idEstado);
-    return ['bandeja', 'all', ...values.map(e => String(e.idEstado))];
-  }, [workflowEstados]);
-
-  const { creadores, empresas, flujos } = useOrdenesBandejaFiltros();
-
-  const bandeja = useOrdenesBandeja({
-    page: pageIndex + 1,
-    pageSize,
-    search,
-    sortBy: sorting[0]?.id ?? 'fechaCreacion',
-    sortDir: sorting[0]?.desc === false ? 'asc' : 'desc',
-    idEmpresa: empresaFilter === 'all' ? undefined : empresaFilter,
-    idWorkflow: flujoFilter === 'all' ? undefined : flujoFilter,
-    idUsuarioCreador: creadorFilter === 'all' ? undefined : creadorFilter,
-    idEstado:
-      estadoFilter === 'bandeja' || estadoFilter === 'all' ? undefined : Number(estadoFilter),
-    excluirEstados: estadoFilter === 'bandeja' ? [5, 8] : undefined,
-    incluirFinalizadas: estadoFilter === 'bandeja' ? undefined : true,
-  });
-  const loadingOrdenes = bandeja.loading;
-  const fetchOrdenes = bandeja.refetch;
-
-  useEffect(() => {
-    if (bandeja.error) toast.error(bandeja.error);
-  }, [bandeja.error]);
-
-  useEffect(() => {
-    const next = new URLSearchParams(searchParams);
-    const busqueda = search.trim();
-    if (busqueda) next.set('search', busqueda);
-    else next.delete('search');
-    if (estadoFilter !== 'bandeja') next.set('estado', estadoFilter);
-    else next.delete('estado');
-    if (creadorFilter === 'all') next.delete('creador');
-    else next.set('creador', String(creadorFilter));
-    if (empresaFilter === 'all') next.delete('empresa');
-    else next.set('empresa', String(empresaFilter));
-    if (flujoFilter === 'all') next.delete('flujo');
-    else next.set('flujo', String(flujoFilter));
-    const orden = sorting[0];
-    if (orden) {
-      next.set('sortBy', orden.id);
-      next.set('sortDir', orden.desc ? 'desc' : 'asc');
-    } else {
-      next.delete('sortBy');
-      next.delete('sortDir');
+  const ordenes = tab === 'pendientes' ? ordenesPendientes : ordenesTerminadas;
+  const loadingOrdenes = tab === 'pendientes' ? loadingPendientes : loadingTerminadas;
+  const filtros = filtrosPorTab[tab];
+  const actualizarFiltro = <K extends keyof FiltrosBandeja>(clave: K, valor: FiltrosBandeja[K]) => {
+    setFiltrosPorTab((prev) => ({ ...prev, [tab]: { ...prev[tab], [clave]: valor } }));
+    if (clave !== 'search') {
+      setPaginacion((prev) =>
+        prev[tab].pageIndex === 0 ? prev : { ...prev, [tab]: { ...prev[tab], pageIndex: 0 } }
+      );
     }
-    if (pageIndex > 0) next.set('page', String(pageIndex + 1));
-    else next.delete('page');
-    if (pageSize !== 10) next.set('pageSize', String(pageSize));
-    else next.delete('pageSize');
-    if (next.toString() !== searchParams.toString()) {
-      setSearchParams(next, { replace: true });
-    }
-  }, [
-    search,
-    estadoFilter,
-    creadorFilter,
-    empresaFilter,
-    flujoFilter,
-    sorting,
-    pageIndex,
-    pageSize,
-    searchParams,
-    setSearchParams,
-  ]);
+  };
+  const limpiarFiltros = () => {
+    setFiltrosPorTab((prev) => ({ ...prev, [tab]: FILTROS_INICIALES }));
+    setBusquedaDebounced((prev) => (prev[tab] === '' ? prev : { ...prev, [tab]: '' }));
+    setPaginacion((prev) =>
+      prev[tab].pageIndex === 0 ? prev : { ...prev, [tab]: { ...prev[tab], pageIndex: 0 } }
+    );
+  };
+
+  const estadosDisponibles = useMemo(() => {
+    const activos = workflowEstados.filter((e) => e.activo);
+    const esTerminado = (e: WorkflowEstado) =>
+      Boolean(e.codigo && CODIGOS_TERMINADOS.includes(e.codigo.toUpperCase()));
+    const visibles = tab === 'pendientes' ? activos.filter((e) => !esTerminado(e)) : activos.filter(esTerminado);
+    return visibles.sort((a, b) => a.idEstado - b.idEstado);
+  }, [workflowEstados, tab]);
+
+  const aniosDisponibles = useMemo(() => {
+    const actual = new Date().getFullYear();
+    const inicio = 2026;
+    return Array.from({ length: actual - inicio + 1 }, (_, i) => actual - i);
+  }, []);
 
   const getEstadoInfo = (idEstado: number | null | undefined) => {
     if (idEstado == null) return { nombre: 'Desconocido', color: '#94a3b8' };
@@ -673,6 +716,93 @@ export default function AutorizacionesOC() {
   };
   const formatCurrency = (value: number) =>
     value.toLocaleString('es-MX', { style: 'currency', currency: 'MXN' });
+
+  const fetchOrdenes = useCallback(async (
+    destino: TabBandeja,
+    pagina: PaginationState,
+    filtrosDestino: FiltrosBandeja,
+    termino: string
+  ) => {
+    const setLoading = destino === 'pendientes' ? setLoadingPendientes : setLoadingTerminadas;
+    setLoading(true);
+    try {
+      const params = new URLSearchParams({
+        grupoEstados: destino,
+        page: String(pagina.pageIndex + 1),
+        pageSize: String(pagina.pageSize),
+        orderBy: 'fechaCreacion',
+        orderDirection: 'desc',
+      });
+      if (filtrosDestino.creador !== 'all') params.set('idUsuarioCreador', String(filtrosDestino.creador));
+      if (filtrosDestino.empresa !== 'all') params.set('idEmpresa', String(filtrosDestino.empresa));
+      if (filtrosDestino.flujo !== 'all') params.set('idWorkflow', String(filtrosDestino.flujo));
+      if (filtrosDestino.estado !== 'all') params.set('idEstado', filtrosDestino.estado);
+      if (filtrosDestino.anio !== 'all') params.set('anioCreacion', filtrosDestino.anio);
+      if (filtrosDestino.tipoGasto !== 'all') params.set('idTipoGasto', String(filtrosDestino.tipoGasto));
+      if (filtrosDestino.montoMin.trim()) params.set('montoMin', filtrosDestino.montoMin.trim());
+      if (filtrosDestino.montoMax.trim()) params.set('montoMax', filtrosDestino.montoMax.trim());
+      if (filtrosDestino.soloVencidas) params.set('soloVencidas', 'true');
+      if (termino.trim()) params.set('buscar', termino.trim());
+
+      const res = await API.get<ApiResponse<OrdenCompraBandejaResponse>>(
+        `/ordenes/bandeja?${params.toString()}`
+      );
+      const data = res.data.data;
+      const filas = data?.items ?? [];
+      if (destino === 'pendientes') {
+        setOrdenesPendientes(filas);
+      } else {
+        setOrdenesTerminadas(filas);
+      }
+      setTotales((prev) => ({ ...prev, [destino]: data?.totalCount ?? 0 }));
+      setResumenes((prev) => ({ ...prev, [destino]: data?.resumen ?? RESUMEN_VACIO }));
+    } catch (error: unknown) {
+      const err = toApiError(error);
+      toast.error(err.message ?? 'Error al cargar bandeja de órdenes');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const fetchConteo = useCallback(async () => {
+    try {
+      const res = await API.get<ApiResponse<OrdenCompraConteo>>('/ordenes/conteo');
+      if (res.data.success && res.data.data) {
+        setConteo(res.data.data);
+      }
+    } catch {
+    }
+  }, []);
+
+  const fetchCreadores = useCallback(async () => {
+    try {
+      const res = await API.get<ApiResponse<OrdenCompraCreador[]>>('/ordenes/creadores');
+      if (res.data.success && res.data.data) {
+        setCreadores(res.data.data);
+      }
+    } catch {
+    }
+  }, []);
+
+  const fetchFlujos = useCallback(async () => {
+    try {
+      const res = await API.get<ApiResponse<OrdenCompraFlujo[]>>('/ordenes/flujos');
+      if (res.data.success && res.data.data) {
+        setFlujosFiltro(res.data.data);
+      }
+    } catch {
+    }
+  }, []);
+
+  const fetchCatalogosFiltros = useCallback(async () => {
+    try {
+      const res = await API.get<ApiResponse<TipoGasto[]>>('/catalogos/TiposGasto');
+      if (res.data.success && res.data.data) {
+        setTiposGasto(res.data.data);
+      }
+    } catch {
+    }
+  }, []);
 
   const obtenerProveedorPorId = async (id: number): Promise<Proveedor | null> => {
     try {
@@ -765,9 +895,17 @@ export default function AutorizacionesOC() {
     }
   };
 
+  const padronProveedoresCargado = useRef(false);
+  const cargarPadronProveedores = async () => {
+    if (padronProveedoresCargado.current) return;
+    padronProveedoresCargado.current = true;
+    await fetchAllProveedores();
+  };
+
   const fetchDetalle = async (idOrden: number) => {
     try {
       setLoadingDetail(true);
+      void cargarPadronProveedores();
       const [ordenRes, accionesRes, historialRes] = await Promise.all([
         API.get<ApiResponse<OrdenCompraResponse>>(`/ordenes/${idOrden}`),
         API.get<ApiResponse<AccionDisponibleResponse[]>>(`/ordenes/${idOrden}/acciones`).catch(
@@ -966,21 +1104,77 @@ export default function AutorizacionesOC() {
 
   useEffect(() => {
     fetchProfileSignature();
-    const cargarDatos = async () => {
-    try {
-      await Promise.all([
-        fetchEstados(),
-        fetchAllWorkflowsFlow(),
-        fetchFormasPago(),
-        fetchAllProveedores(),
-      ]);
-    } catch (error) {
-      console.error("Error al cargar los datos:", error);
-    }
-  };
+    void Promise.all([fetchEstados(), fetchAllWorkflowsFlow(), fetchFormasPago()]);
+    void fetchConteo();
+    void fetchCreadores();
+    void fetchFlujos();
+    void fetchCatalogosFiltros();
+    authService
+      .getEmpresas()
+      .then(setEmpresas)
+      .catch(() => setEmpresas([]));
+  }, [fetchConteo, fetchCreadores, fetchFlujos, fetchCatalogosFiltros]);
 
-  cargarDatos();
-}, [fetchOrdenes]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setBusquedaDebounced((prev) =>
+        prev[tab] === filtros.search ? prev : { ...prev, [tab]: filtros.search }
+      );
+      setPaginacion((prev) =>
+        prev[tab].pageIndex === 0 ? prev : { ...prev, [tab]: { ...prev[tab], pageIndex: 0 } }
+      );
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [filtros.search, tab]);
+
+  const paginaIndex = paginacion[tab].pageIndex;
+  const paginaSize = paginacion[tab].pageSize;
+  const filtroCreador = filtrosPorTab[tab].creador;
+  const filtroEmpresa = filtrosPorTab[tab].empresa;
+  const filtroFlujo = filtrosPorTab[tab].flujo;
+  const filtroEstado = filtrosPorTab[tab].estado;
+  const filtroAnio = filtrosPorTab[tab].anio;
+  const filtroTipoGasto = filtrosPorTab[tab].tipoGasto;
+  const filtroMontoMin = filtrosPorTab[tab].montoMin;
+  const filtroMontoMax = filtrosPorTab[tab].montoMax;
+  const filtroSoloVencidas = filtrosPorTab[tab].soloVencidas;
+  const terminoBusqueda = busquedaDebounced[tab];
+
+  const paginaActual = useMemo(
+    () => ({ pageIndex: paginaIndex, pageSize: paginaSize }),
+    [paginaIndex, paginaSize]
+  );
+
+  const filtrosParaFetch = useMemo<FiltrosBandeja>(
+    () => ({
+      search: terminoBusqueda,
+      creador: filtroCreador,
+      empresa: filtroEmpresa,
+      flujo: filtroFlujo,
+      estado: filtroEstado,
+      anio: filtroAnio,
+      tipoGasto: filtroTipoGasto,
+      montoMin: filtroMontoMin,
+      montoMax: filtroMontoMax,
+      soloVencidas: filtroSoloVencidas,
+    }),
+    [
+      terminoBusqueda,
+      filtroCreador,
+      filtroEmpresa,
+      filtroFlujo,
+      filtroEstado,
+      filtroAnio,
+      filtroTipoGasto,
+      filtroMontoMin,
+      filtroMontoMax,
+      filtroSoloVencidas,
+    ]
+  );
+
+  useEffect(() => {
+    void fetchOrdenes(tab, paginaActual, filtrosParaFetch, terminoBusqueda);
+  }, [tab, paginaActual, filtrosParaFetch, terminoBusqueda, fetchOrdenes]);
 
   useEffect(() => {
     if (selectedId != null) fetchDetalle(selectedId);
@@ -1390,7 +1584,11 @@ export default function AutorizacionesOC() {
 
       toast.success(`Acción "${accionSeleccionada.tipoAccionNombre}" ejecutada correctamente`);
       cerrarModalFirma();
-      await Promise.all([fetchOrdenes(), fetchDetalle(selectedOrden.idOrden)]);
+      await Promise.all([
+        fetchOrdenes(tab, paginacion[tab], filtrosPorTab[tab], busquedaDebounced[tab]),
+        fetchDetalle(selectedOrden.idOrden),
+      ]);
+      void fetchConteo();
     } catch (error: unknown) {
       const err = toApiError(error);
       const errorMessage =
@@ -1574,14 +1772,136 @@ export default function AutorizacionesOC() {
     }
   };
 
+  const alcanceAplicado = puedeVerTodas
+    ? 'todas'
+    : [
+        puedeVerPorEmpresa ? 'por empresa' : null,
+        puedeVerPorFlujo ? 'por flujo' : null,
+      ]
+        .filter(Boolean)
+        .join(' y ') || 'propias y pasos';
+
+  const resumen = useMemo(() => {
+    const r = resumenes[tab];
+    const icono = 'h-3.5 w-3.5 text-slate-400';
+
+    const items = tab === 'pendientes'
+      ? [
+          { label: 'pendientes', value: r.total, icon: <Clock className={icono} /> },
+          { label: 'monto pendiente', value: formatCurrency(r.montoTotal), icon: <CircleDollarSign className={icono} /> },
+          { label: 'pago vencido', value: r.vencidas, icon: <AlertTriangle className={icono} /> },
+          { label: 'pago en 7 días', value: r.porVencerSieteDias, icon: <CalendarClock className={icono} /> },
+        ]
+      : [
+          { label: 'terminadas', value: r.total, icon: <History className={icono} /> },
+          { label: 'monto total', value: formatCurrency(r.montoTotal), icon: <CircleDollarSign className={icono} /> },
+          { label: 'cerradas', value: r.cerradas, icon: <CheckCircle2 className={icono} /> },
+          {
+            label: 'rechazadas o canceladas',
+            value: r.rechazadas + r.canceladas,
+            icon: <XCircle className={icono} />,
+          },
+          { label: 'pagadas', value: r.pagadas, icon: <Banknote className={icono} /> },
+        ];
+
+    items.push({
+      label: alcanceAplicado,
+      value: 'Alcance:',
+      icon: <ShieldCheck className={icono} />,
+    });
+
+    return items;
+  }, [resumenes, tab, alcanceAplicado]);
+
+  const filtrosActivos = useMemo(() => {
+    let n = 0;
+    if (filtros.creador !== 'all') n++;
+    if (filtros.empresa !== 'all') n++;
+    if (filtros.flujo !== 'all') n++;
+    if (filtros.estado !== 'all') n++;
+    if (filtros.anio !== 'all') n++;
+    if (filtros.tipoGasto !== 'all') n++;
+    if (filtros.montoMin.trim()) n++;
+    if (filtros.montoMax.trim()) n++;
+    if (filtros.soloVencidas) n++;
+    return n;
+  }, [filtros]);
+
+  const extraFilters = useMemo(() => {
+    const items: Array<{ id: string; label: string }> = [];
+
+    if (filtros.creador !== 'all') {
+      const nombre = creadores.find((c) => c.idUsuario === filtros.creador)?.nombre ?? `#${filtros.creador}`;
+      items.push({ id: 'creador', label: `Creador: ${nombre}` });
+    }
+    if (filtros.empresa !== 'all') {
+      const nombre = empresas.find((e) => Number(e.idEmpresa) === filtros.empresa)?.nombre ?? `#${filtros.empresa}`;
+      items.push({ id: 'empresa', label: `Empresa: ${nombre}` });
+    }
+    if (filtros.flujo !== 'all') {
+      const nombre = flujosFiltro.find((f) => f.idWorkflow === filtros.flujo)?.nombre ?? `#${filtros.flujo}`;
+      items.push({ id: 'flujo', label: `Flujo: ${nombre}` });
+    }
+    if (filtros.estado !== 'all') {
+      items.push({ id: 'estado', label: `Estado: ${getEstadoInfo(Number(filtros.estado)).nombre}` });
+    }
+    if (filtros.anio !== 'all') {
+      items.push({ id: 'anio', label: `Año: ${filtros.anio}` });
+    }
+    if (filtros.tipoGasto !== 'all') {
+      const nombre = tiposGasto.find((t) => t.idTipoGasto === filtros.tipoGasto)?.nombre ?? `#${filtros.tipoGasto}`;
+      items.push({ id: 'tipoGasto', label: `Tipo de gasto: ${nombre}` });
+    }
+    if (filtros.montoMin.trim()) {
+      items.push({ id: 'montoMin', label: `Monto ≥ ${formatCurrency(Number(filtros.montoMin))}` });
+    }
+    if (filtros.montoMax.trim()) {
+      items.push({ id: 'montoMax', label: `Monto ≤ ${formatCurrency(Number(filtros.montoMax))}` });
+    }
+    if (filtros.soloVencidas) {
+      items.push({ id: 'soloVencidas', label: 'Solo vencidas' });
+    }
+    if (busquedaDebounced[tab]) {
+      items.push({ id: 'search', label: `Búsqueda: "${busquedaDebounced[tab]}"` });
+    }
+
+    return items;
+  }, [filtros, creadores, empresas, flujosFiltro, tiposGasto, busquedaDebounced, tab, getEstadoInfo, formatCurrency]);
+
+  const quitarFiltro = (id: string) => {
+    switch (id) {
+      case 'creador': actualizarFiltro('creador', 'all'); break;
+      case 'empresa': actualizarFiltro('empresa', 'all'); break;
+      case 'flujo': actualizarFiltro('flujo', 'all'); break;
+      case 'estado': actualizarFiltro('estado', 'all'); break;
+      case 'anio': actualizarFiltro('anio', 'all'); break;
+      case 'tipoGasto': actualizarFiltro('tipoGasto', 'all'); break;
+      case 'montoMin': actualizarFiltro('montoMin', ''); break;
+      case 'montoMax': actualizarFiltro('montoMax', ''); break;
+      case 'soloVencidas': actualizarFiltro('soloVencidas', false); break;
+      case 'search':
+        setFiltrosPorTab((prev) => ({ ...prev, [tab]: { ...prev[tab], search: '' } }));
+        setBusquedaDebounced((prev) => ({ ...prev, [tab]: '' }));
+        break;
+    }
+  };
+
+  const subtitleBandeja = useMemo(() => {
+    if (loadingOrdenes) return 'Cargando órdenes…';
+
+    if (tab === 'pendientes') {
+      return 'Órdenes que requieren atención en autorización, pago o comprobación.';
+    }
+
+    return 'Historial de órdenes que ya concluyeron su ciclo.';
+  }, [loadingOrdenes, tab]);
+
   const columns: ColumnDef<OrdenCompraResponse>[] = useMemo(() => [
     {
       accessorKey: 'folio',
       header: 'Folio',
       cell: ({ row }) => {
-        const razonSocial = row.original.idProveedor
-          ? allProveedoresMap.get(row.original.idProveedor)?.razonSocial
-          : null;
+        const razonSocial = row.original.razonSocialProveedor;
         return (
           <div className="flex flex-col">
             <span className="font-medium">{row.original.folio}</span>
@@ -1614,12 +1934,17 @@ export default function AutorizacionesOC() {
     {
       id: 'descripcionPartidas',
       header: 'Descripcion',
-      enableSorting: false,
-      cell: ({ row }) => (
-        <span className="text-xs text-muted-foreground line-clamp-2 max-w-[200px]">
-          {row.original.partidas?.map(p => p.descripcion).filter(Boolean).join(', ') || '-'}
-        </span>
-      ),
+      cell: ({ row }) => {
+        const descripcion = row.original.partidas?.map((p) => p.descripcion).filter(Boolean).join(', ') || '-';
+        return (
+          <span
+            title={descripcion}
+            className="text-xs text-muted-foreground line-clamp-2 max-w-[200px]"
+          >
+            {descripcion}
+          </span>
+        );
+      },
       size: 200,
     },
     {
@@ -1670,9 +1995,8 @@ export default function AutorizacionesOC() {
       size: 150,
     },
     {
-      id: 'actions',
-      header: 'Acción',
-      enableSorting: false,
+      id: 'acciones',
+      header: '',
       cell: ({ row }) => (
         <div className="flex gap-1.5">
           <Button
@@ -1698,141 +2022,292 @@ export default function AutorizacionesOC() {
         </div>
       ),
     },
-  ], [workflowEstados, navigate, allProveedoresMap]);
-
-  const alcanceAplicado = puedeVerTodas
-    ? 'todas'
-    : [
-        puedeVerPorEmpresa ? 'por empresa' : null,
-        puedeVerPorFlujo ? 'por flujo' : null,
-      ]
-        .filter(Boolean)
-        .join(' y ');
+  ], [workflowEstados, navigate]);
 
   return (
     <div className="space-y-6">
       {sinFirma && <SignatureAlert />}
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
-        <div className="space-y-4 xl:col-span-12">
-          <Card>
-            <CardContent className="grid grid-cols-1 gap-3 pt-6 md:grid-cols-4 2xl:grid-cols-6">
-              <div className="relative md:col-span-2">
-                <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
-                <Input
-                  className="pl-9"
-                  placeholder="Buscar por folio, proveedor, contacto, notas o partidas"
-                  value={search}
-                  onChange={(e) => {
-                    setSearch(e.target.value);
-                    setPageIndex(0);
-                  }}
-                />
-              </div>
-              <select
-                className="h-10 rounded-md border border-input bg-background px-3 text-sm"
-                value={estadoFilter}
-                onChange={(e) => {
-                  setEstadoFilter(e.target.value);
-                  setPageIndex(0);
-                }}
-              >
-                {estados.map((e) => (
-                  <option key={e} value={e}>
-                    {e === 'bandeja'
-                      ? 'Bandeja (sin pagadas ni rechazadas)'
-                      : e === 'all'
-                        ? 'Todos los estados'
-                        : getEstadoInfo(Number(e)).nombre}
-                  </option>
-                ))}
-              </select>
-              {mostrarFiltroCreador && (
-                <select
-                  className="h-10 rounded-md border border-input bg-background px-3 text-sm"
-                  value={creadorFilter}
-                  onChange={(e) => {
-                    setCreadorFilter(e.target.value === 'all' ? 'all' : Number(e.target.value));
-                    setPageIndex(0);
-                  }}
+      <CatalogoToolbar
+        left={
+          <>
+            <Tabs value={tab} onValueChange={(v) => setTab(v as TabBandeja)}>
+              <TabsList className="grid h-10 w-auto grid-cols-2 gap-1 rounded-lg bg-muted/60 p-1">
+                <TabsTrigger
+                  value="pendientes"
+                  className="group gap-1.5 rounded-lg border-0 px-3 text-sm font-semibold text-muted-foreground transition-colors data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-sm"
                 >
-                  <option value="all">Todos los creadores</option>
-                  {creadores.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.nombre}
-                    </option>
-                  ))}
-                </select>
-              )}
-              <select
-                className="h-10 rounded-md border border-input bg-background px-3 text-sm"
-                value={empresaFilter}
-                onChange={(e) => {
-                  setEmpresaFilter(e.target.value === 'all' ? 'all' : Number(e.target.value));
-                  setPageIndex(0);
-                }}
-              >
-                <option value="all">Todas las empresas</option>
-                {empresas.map((emp) => (
-                  <option key={emp.id} value={emp.id}>
-                    {emp.nombre}
-                  </option>
-                ))}
-              </select>
-              {mostrarFiltroFlujo && (
-                <select
-                  className="h-10 rounded-md border border-input bg-background px-3 text-sm"
-                  value={flujoFilter}
-                  onChange={(e) => {
-                    setFlujoFilter(e.target.value === 'all' ? 'all' : Number(e.target.value));
-                    setPageIndex(0);
-                  }}
+                  Pendientes
+                  <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-bold text-foreground group-data-[state=active]:bg-primary-foreground group-data-[state=active]:text-primary">
+                    {conteo.pendientes}
+                  </span>
+                </TabsTrigger>
+                <TabsTrigger
+                  value="terminadas"
+                  className="group gap-1.5 rounded-lg border-0 px-3 text-sm font-semibold text-muted-foreground transition-colors data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-sm"
                 >
-                  <option value="all">Todos los flujos</option>
-                  {flujos.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.nombre}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </CardContent>
-          </Card>
+                  Terminadas
+                  <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-bold text-foreground group-data-[state=active]:bg-primary-foreground group-data-[state=active]:text-primary">
+                    {conteo.terminadas}
+                  </span>
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
+          </>
+        }
+        right={
+          <>
+            <div className="relative w-full sm:w-72">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <Input
+                className="h-9 rounded-lg border-slate-200 bg-slate-50/60 pl-8 text-xs dark:border-slate-800 dark:bg-slate-900/40"
+                placeholder="Buscar por folio, proveedor o notas"
+                title="Busca por folio, razón social del proveedor, notas generales o nota de forma de pago."
+                aria-label="Buscar órdenes"
+                value={filtros.search}
+                onChange={(e) => actualizarFiltro('search', e.target.value)}
+              />
+            </div>
+            <ResponsiveFilters
+              activeCount={filtrosActivos}
+              onClear={limpiarFiltros}
+              title="Filtros de la bandeja"
+              description="Acota las órdenes por creador, empresa, flujo y estado."
+              desktopWidthClassName="w-[420px]"
+            >
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {mostrarFiltroCreador && (
+                  <div className="space-y-1">
+                    <label htmlFor="filtro-creador" className="text-xs font-medium text-muted-foreground">Creador</label>
+                    <Select
+                      value={String(filtros.creador)}
+                      onValueChange={(v) => actualizarFiltro('creador', v === 'all' ? 'all' : Number(v))}
+                    >
+                      <SelectTrigger id="filtro-creador" className="h-9 rounded-lg border-slate-200 bg-slate-50/60 text-xs dark:border-slate-800 dark:bg-slate-900/40">
+                        <SelectValue placeholder="Todos los creadores" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">Todos los creadores</SelectItem>
+                        {creadores.map((c) => (
+                          <SelectItem key={c.idUsuario} value={String(c.idUsuario)}>
+                            {c.nombre}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
 
-          <DataTable
-            columns={columns}
-            data={bandeja.items}
-            title="Órdenes pendientes para autorización"
-            subtitle={
-              loadingOrdenes
-                ? 'Cargando…'
-                : `Total: ${bandeja.totalCount}${alcanceAplicado ? ` · Alcance: ${alcanceAplicado}` : ''}`
-            }
-            pagination
-            manualPagination
-            manualSorting
-            manualFiltering
-            totalCount={bandeja.totalCount}
-            paginationState={{ pageIndex, pageSize }}
-            onPaginationChange={(state) => {
-              setPageIndex(state.pageIndex);
-              setPageSize(state.pageSize);
-            }}
-            sortingState={sorting}
-            onSortingChange={(state) => {
-              setSorting(state);
-              setPageIndex(0);
-            }}
-            loading={loadingOrdenes}
-            globalFilter={false}
-            showRefreshButton
-            onRefresh={() => bandeja.refetch()}
-            onRowClick={(row) => { setSelectedId((row as OrdenCompraResponse).idOrden); setIsDetailDrawerOpen(true); }}
-            isRowSelected={(row) => (row as OrdenCompraResponse).idOrden === selectedId}
-            height={460}
-          />
-        </div>
-      </div>
+                <div className="space-y-1">
+                  <label htmlFor="filtro-empresa" className="text-xs font-medium text-muted-foreground">Empresa</label>
+                  <Select
+                    value={String(filtros.empresa)}
+                    onValueChange={(v) => actualizarFiltro('empresa', v === 'all' ? 'all' : Number(v))}
+                  >
+                    <SelectTrigger id="filtro-empresa" className="h-9 rounded-lg border-slate-200 bg-slate-50/60 text-xs dark:border-slate-800 dark:bg-slate-900/40">
+                      <SelectValue placeholder="Todas las empresas" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Todas las empresas</SelectItem>
+                      {empresas.map((emp) => (
+                        <SelectItem key={emp.idEmpresa} value={String(emp.idEmpresa)}>
+                          {emp.nombre}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                {mostrarFiltroFlujo && (
+                  <div className="space-y-1">
+                    <label htmlFor="filtro-flujo" className="text-xs font-medium text-muted-foreground">Flujo</label>
+                    <Select
+                      value={String(filtros.flujo)}
+                      onValueChange={(v) => actualizarFiltro('flujo', v === 'all' ? 'all' : Number(v))}
+                    >
+                      <SelectTrigger id="filtro-flujo" className="h-9 rounded-lg border-slate-200 bg-slate-50/60 text-xs dark:border-slate-800 dark:bg-slate-900/40">
+                        <SelectValue placeholder="Todos los flujos" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">Todos los flujos</SelectItem>
+                        {flujosFiltro.map((f) => (
+                          <SelectItem key={f.idWorkflow} value={String(f.idWorkflow)}>
+                            {f.nombre}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+
+                <div className="space-y-1">
+                  <label htmlFor="filtro-estado" className="text-xs font-medium text-muted-foreground">Estado</label>
+                  <Select
+                    value={filtros.estado}
+                    onValueChange={(v) => actualizarFiltro('estado', v)}
+                  >
+                    <SelectTrigger id="filtro-estado" className="h-9 rounded-lg border-slate-200 bg-slate-50/60 text-xs dark:border-slate-800 dark:bg-slate-900/40">
+                      <SelectValue placeholder="Todos los estados" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Todos los estados</SelectItem>
+                      {estadosDisponibles.map((e) => (
+                        <SelectItem key={e.idEstado} value={String(e.idEstado)}>
+                          {e.nombre ?? `Estado ${e.idEstado}`}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="filtro-anio" className="text-xs font-medium text-muted-foreground">Año de creación</label>
+                  <Select
+                    value={filtros.anio}
+                    onValueChange={(v) => actualizarFiltro('anio', v)}
+                  >
+                    <SelectTrigger id="filtro-anio" className="h-9 rounded-lg border-slate-200 bg-slate-50/60 text-xs dark:border-slate-800 dark:bg-slate-900/40">
+                      <SelectValue placeholder="Todos los años" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Todos los años</SelectItem>
+                      {aniosDisponibles.map((anio) => (
+                        <SelectItem key={anio} value={String(anio)}>
+                          {anio}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="filtro-tipo-gasto" className="text-xs font-medium text-muted-foreground">Tipo de gasto</label>
+                  <Select
+                    value={String(filtros.tipoGasto)}
+                    onValueChange={(v) => actualizarFiltro('tipoGasto', v === 'all' ? 'all' : Number(v))}
+                  >
+                    <SelectTrigger id="filtro-tipo-gasto" className="h-9 rounded-lg border-slate-200 bg-slate-50/60 text-xs dark:border-slate-800 dark:bg-slate-900/40">
+                      <SelectValue placeholder="Todos los tipos" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Todos los tipos</SelectItem>
+                      {tiposGasto.map((tipo) => (
+                        <SelectItem key={tipo.idTipoGasto} value={String(tipo.idTipoGasto)}>
+                          {tipo.nombre}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="filtro-monto-min" className="text-xs font-medium text-muted-foreground">Monto mínimo</label>
+                  <Input
+                    id="filtro-monto-min"
+                    type="number"
+                    min={0}
+                    className="h-9 rounded-lg border-slate-200 bg-slate-50/60 text-xs dark:border-slate-800 dark:bg-slate-900/40"
+                    placeholder="0"
+                    value={filtros.montoMin}
+                    onChange={(e) => actualizarFiltro('montoMin', e.target.value)}
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="filtro-monto-max" className="text-xs font-medium text-muted-foreground">Monto máximo</label>
+                  <Input
+                    id="filtro-monto-max"
+                    type="number"
+                    min={0}
+                    className="h-9 rounded-lg border-slate-200 bg-slate-50/60 text-xs dark:border-slate-800 dark:bg-slate-900/40"
+                    placeholder="Sin límite"
+                    value={filtros.montoMax}
+                    onChange={(e) => actualizarFiltro('montoMax', e.target.value)}
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="filtro-solo-vencidas" className="text-xs font-medium text-muted-foreground">Solo vencidas</label>
+                  <div className="flex h-9 items-center gap-2">
+                    <Switch
+                      id="filtro-solo-vencidas"
+                      checked={filtros.soloVencidas}
+                      onCheckedChange={(v) => actualizarFiltro('soloVencidas', v)}
+                    />
+                    <span className="text-xs text-muted-foreground">Límite de pago anterior a hoy</span>
+                  </div>
+                </div>
+              </div>
+            </ResponsiveFilters>
+          </>
+        }
+        onRefresh={() => {
+          void fetchOrdenes(tab, paginacion[tab], filtrosPorTab[tab], busquedaDebounced[tab]);
+          void fetchConteo();
+        }}
+        refreshing={loadingOrdenes}
+        refreshLabel="Actualizar bandeja"
+        refreshVariant="primary"
+      />
+
+      <ResumenCompacto items={resumen} loading={loadingOrdenes} title="Resumen" dividers />
+
+      {tab === 'pendientes' && (
+        <DataTable
+          columns={columns}
+          data={ordenes}
+          title="Órdenes pendientes"
+          subtitle={subtitleBandeja}
+          showRowCount
+          showDensityToggle
+          showColumnToggle
+          striped
+          pagination
+          manualPagination
+          totalCount={totales.pendientes}
+          paginationState={paginacion.pendientes}
+          onPaginationChange={(state) =>
+            setPaginacion((prev) => ({ ...prev, pendientes: state }))
+          }
+          pageSize={paginacion.pendientes.pageSize}
+          loading={loadingOrdenes}
+          globalFilter={false}
+          extraFilters={extraFilters}
+          onRemoveExtraFilter={quitarFiltro}
+          onClearExtraFilters={limpiarFiltros}
+          onRowClick={(row) => { setSelectedId((row as OrdenCompraResponse).idOrden); setIsDetailDrawerOpen(true); }}
+          isRowSelected={(row) => (row as OrdenCompraResponse).idOrden === selectedId}
+          height={460}
+        />
+      )}
+
+      {tab === 'terminadas' && (
+        <DataTable
+          columns={columns}
+          data={ordenes}
+          title="Órdenes terminadas"
+          subtitle={subtitleBandeja}
+          showRowCount
+          showDensityToggle
+          showColumnToggle
+          striped
+          pagination
+          manualPagination
+          totalCount={totales.terminadas}
+          paginationState={paginacion.terminadas}
+          onPaginationChange={(state) =>
+            setPaginacion((prev) => ({ ...prev, terminadas: state }))
+          }
+          pageSize={paginacion.terminadas.pageSize}
+          loading={loadingOrdenes}
+          globalFilter={false}
+          extraFilters={extraFilters}
+          onRemoveExtraFilter={quitarFiltro}
+          onClearExtraFilters={limpiarFiltros}
+          onRowClick={(row) => { setSelectedId((row as OrdenCompraResponse).idOrden); setIsDetailDrawerOpen(true); }}
+          isRowSelected={(row) => (row as OrdenCompraResponse).idOrden === selectedId}
+          height={460}
+        />
+      )}
 
       <Modal
         id="modal-detalle-oc"
@@ -2996,7 +3471,7 @@ export default function AutorizacionesOC() {
                         </div>
 
                         {selectedOrden && (() => {
-                          const ordenCerrada = selectedOrden.idEstado === 7;
+                          const ordenCerrada = selectedOrden.idEstado === 10;
                           const gastoCompleto = partidasPendientes.length > 0 && partidasPendientes.every(p => p.estadoFacturacion === 2);
                           const pagoCompleto = partidasPendientesPago.length > 0 && partidasPendientesPago.every(p => p.importePendiente <= 0);
                           return (
@@ -3896,7 +4371,7 @@ export default function AutorizacionesOC() {
                         </div>
                       </div>
 
-                      {comp.activo && selectedOrden?.idEstado !== 7 && (
+                      {comp.activo && selectedOrden?.idEstado !== 10 && (
                         <div className="flex justify-end border-t px-3 py-2">
                           <Button
                             size="sm"
