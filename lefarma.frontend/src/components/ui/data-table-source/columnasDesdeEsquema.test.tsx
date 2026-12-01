@@ -253,6 +253,28 @@ describe('columnasDesdeEsquema', () => {
     ]);
   });
 
+  it('inserta una columna extra encadenada después de otra columna extra', () => {
+    const columnas = columnasDesdeEsquema<FilaConsulta>(COLUMNAS_SIMPLES, {
+      rowKey: 'id',
+      columnasExtra: [
+        {
+          id: 'destinos',
+          header: 'Destinos',
+          cell: () => <span>destinos</span>,
+          meta: { despuesDe: 'activo' },
+        },
+        {
+          id: 'activo',
+          header: 'Estado',
+          cell: () => <span>activo</span>,
+          meta: { despuesDe: 'nombre' },
+        },
+      ],
+    });
+
+    expect(columnas.map((columna) => columna.id)).toEqual(['nombre', 'activo', 'destinos']);
+  });
+
   it('muestra solo las acciones habilitadas por fila y las ejecuta', async () => {
     const usuario = userEvent.setup();
     const ejecutarAccion = vi.fn();

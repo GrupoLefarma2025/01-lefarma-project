@@ -132,18 +132,22 @@ function insertarColumnasExtra<TFila>(
     }
   }
 
-  const resultado: ColumnDef<TFila, unknown>[] = [];
-  for (const columna of definidas) {
-    resultado.push(columna);
-    const clave = String(columna.id ?? '');
-    const extrasAncla = extrasPorAncla.get(clave);
-    if (extrasAncla) {
-      resultado.push(...extrasAncla);
-      extrasPorAncla.delete(clave);
+  const resultado: ColumnDef<TFila, unknown>[] = [...definidas];
+  let pendientes = new Map(extrasPorAncla);
+
+  while (pendientes.size > 0) {
+    const colocadas = new Set<string>();
+    for (const [ancla, lista] of pendientes) {
+      const indice = resultado.findIndex((columna) => String(columna.id ?? '') === ancla);
+      if (indice === -1) continue;
+      resultado.splice(indice + 1, 0, ...lista);
+      colocadas.add(ancla);
     }
+    if (colocadas.size === 0) break;
+    pendientes = new Map([...pendientes].filter(([ancla]) => !colocadas.has(ancla)));
   }
 
-  for (const extrasAncla of extrasPorAncla.values()) {
+  for (const extrasAncla of pendientes.values()) {
     resultado.push(...extrasAncla);
   }
   resultado.push(...sinAncla);
