@@ -63,7 +63,14 @@ describe('DataTable', () => {
     );
 
     expect(screen.getByText(/Página 2 de 10/)).toBeInTheDocument();
-    expect(screen.getByText(/Mostrando 1 de 95/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        (_contenido, elemento) =>
+          elemento?.tagName === 'SPAN' &&
+          (elemento.textContent ?? '').replace(/\s+/g, ' ').trim() ===
+            'Mostrando 1 de 95 registros'
+      )
+    ).toBeInTheDocument();
   });
 
   it('con orden manual delega el estado de orden al servidor', async () => {
