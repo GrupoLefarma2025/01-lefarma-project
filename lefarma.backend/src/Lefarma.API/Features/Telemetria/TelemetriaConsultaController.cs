@@ -109,6 +109,36 @@ public sealed class TelemetriaConsultaController : ControllerBase
         return Ok(Respuesta(mapa, "Mapa de calor de la ruta."));
     }
 
+    [HttpGet("mapa-calor/clics")]
+    public async Task<IActionResult> MapaCalorClics(
+        [FromQuery] string ruta,
+        [FromQuery] DateTime? desde,
+        [FromQuery] DateTime? hasta,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(ruta))
+        {
+            return BadRequest(new ApiResponse<object>
+            {
+                Success = false,
+                Message = "La ruta es obligatoria."
+            });
+        }
+
+        var (inicio, fin) = Rango(desde, hasta);
+        var mapa = await _consulta.ObtenerMapaClicsAsync(ruta, inicio, fin, cancellationToken);
+        if (mapa is null)
+        {
+            return NotFound(new ApiResponse<object>
+            {
+                Success = false,
+                Message = "No hay clics con posición registrada para esa ruta en el periodo."
+            });
+        }
+
+        return Ok(Respuesta(mapa, "Mapa de clics de la ruta."));
+    }
+
     [HttpGet("rutas")]
     public async Task<IActionResult> Rutas(
         [FromQuery] DateTime? desde,
