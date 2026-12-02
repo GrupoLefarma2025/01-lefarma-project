@@ -313,7 +313,10 @@ namespace Lefarma.API.Features.Rh.SolicitudesPersonal
                             .Distinct()
                             .ToListAsync();
 
-                        var jefeCache = new Dictionary<(int, int, int), JefeEfectivoResult>();
+                        var jefePorSolicitud = await _jefeInmediatoResolver.ResolverJefesEfectivosAsync(
+                            solicitantesEnPasosJefe
+                                .Where(s => s.IdPasoActual.HasValue && nivelPorPaso.ContainsKey(s.IdPasoActual.Value))
+                                .Select(s => (s.IdWorkflow, s.IdUsuarioJefe, nivelPorPaso[s.IdPasoActual!.Value])));
 
                         foreach (var s in solicitantesEnPasosJefe)
                         {
@@ -322,13 +325,7 @@ namespace Lefarma.API.Features.Rh.SolicitudesPersonal
                             if (!nivelPorPaso.TryGetValue(s.IdPasoActual.Value, out var nivel))
                                 continue;
 
-                            var key = (s.IdWorkflow, s.IdUsuarioJefe, nivel);
-                            if (!jefeCache.TryGetValue(key, out var jefe))
-                            {
-                                jefe = await _jefeInmediatoResolver.ResolverJefeEfectivoAsync(
-                                    s.IdWorkflow, s.IdUsuarioJefe, nivel);
-                                jefeCache[key] = jefe;
-                            }
+                            var jefe = jefePorSolicitud[(s.IdWorkflow, s.IdUsuarioJefe, nivel)];
 
                             if (jefe.IdUsuario.HasValue && jefe.IdUsuario.Value == idUsuario)
                                 usuariosDelJefe.Add(s.IdUsuarioJefe);

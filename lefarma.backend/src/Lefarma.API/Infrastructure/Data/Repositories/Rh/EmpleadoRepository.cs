@@ -139,6 +139,62 @@ public class EmpleadoRepository : IEmpleadoRepository
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<Dictionary<int, long>> ResolverNominaDeCadaUsuarioAsync(
+        IEnumerable<int> idsUsuarios,
+        CancellationToken cancellationToken = default)
+    {
+        var ids = idsUsuarios.Distinct().ToList();
+        var resultado = new Dictionary<int, long>();
+        if (ids.Count == 0)
+            return resultado;
+
+        var detalles = await _appContext.UsuariosDetalle
+            .AsNoTracking()
+            .Where(d => d.Activo && ids.Contains(d.IdUsuario))
+            .Select(d => new { d.IdUsuario, d.NumeroEmpleado })
+            .ToListAsync(cancellationToken);
+
+        foreach (var grupo in detalles.GroupBy(d => d.IdUsuario))
+        {
+            if (TryParseNomina(grupo.First().NumeroEmpleado, out var nomina))
+                resultado[grupo.Key] = nomina;
+        }
+
+        var sinNomina = ids.Where(id => !resultado.ContainsKey(id)).ToList();
+        if (sinNomina.Count == 0)
+            return resultado;
+
+        var usuarios = (await _asokamContext.Usuarios
+                .AsNoTracking()
+                .Where(u => sinNomina.Contains(u.IdUsuario))
+                .Select(u => new { u.IdUsuario, u.Correo })
+                .ToListAsync(cancellationToken))
+            .Where(u => !string.IsNullOrWhiteSpace(u.Correo))
+            .ToList();
+
+        if (usuarios.Count == 0)
+            return resultado;
+
+        var correos = usuarios.Select(u => u.Correo!).Distinct().ToList();
+        var empleados = await _asistenciasContext.VwEmpleados
+            .AsNoTracking()
+            .Where(e => e.Correo != null && correos.Contains(e.Correo))
+            .Select(e => new { e.Correo, e.Nomina })
+            .ToListAsync(cancellationToken);
+
+        foreach (var usuario in usuarios)
+        {
+            var nomina = empleados
+                .FirstOrDefault(e => string.Equals(
+                    e.Correo!.TrimEnd(), usuario.Correo!.TrimEnd(), StringComparison.OrdinalIgnoreCase))
+                ?.Nomina;
+            if (nomina.HasValue)
+                resultado[usuario.IdUsuario] = nomina.Value;
+        }
+
+        return resultado;
+    }
+
     public async Task<List<int>> ResolverIdsUsuarioPorFiltroEmpleadoAsync(
         string? nombre,
         string? empresa,

@@ -25,6 +25,10 @@ public interface IEmpleadoRepository
         long nomina,
         CancellationToken cancellationToken = default);
 
+    Task<Dictionary<int, long>> ResolverNominaDeCadaUsuarioAsync(
+        IEnumerable<int> idsUsuarios,
+        CancellationToken cancellationToken = default);
+
     Task<List<int>> ResolverIdsUsuarioPorFiltroEmpleadoAsync(
         string? nombre,
         string? empresa,
