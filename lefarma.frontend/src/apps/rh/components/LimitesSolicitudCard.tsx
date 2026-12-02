@@ -171,10 +171,18 @@ function LimiteRow({ limite }: { limite: LimitePorTipoResponse }) {
 }
 
 function SaldoVacacionesStrip({ saldo }: { saldo: SaldoVacacionesResponse }) {
+  const baseDisponible =
+    saldo.diasGenerados +
+    saldo.diasCompensados +
+    saldo.diasAjustados +
+    saldo.diasAjustadosArrastre -
+    saldo.diasVencidos;
   const porcentaje =
-    saldo.diasGenerados > 0
-      ? Math.min(100, Math.round((saldo.diasTomados / saldo.diasGenerados) * 100))
-      : 0;
+    baseDisponible > 0
+      ? Math.min(100, Math.round((saldo.diasTomados / baseDisponible) * 100))
+      : saldo.diasTomados > 0
+        ? 100
+        : 0;
   const negativo = saldo.diasPendientes < 0;
   const agotado = saldo.diasPendientes === 0;
   const alerta = negativo || agotado;
@@ -226,7 +234,7 @@ function SaldoVacacionesStrip({ saldo }: { saldo: SaldoVacacionesResponse }) {
             {saldo.diasPendientes}
           </span>
           <span className="text-sm text-muted-foreground">
-            de {saldo.diasGenerados} días disponibles
+            de {Math.max(baseDisponible, 0)} días disponibles
           </span>
           {negativo && (
             <span className="rounded-full border border-red-200 bg-red-100 px-1.5 py-px text-xs font-medium uppercase tracking-wide text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
@@ -244,7 +252,7 @@ function SaldoVacacionesStrip({ saldo }: { saldo: SaldoVacacionesResponse }) {
           aria-valuenow={porcentaje}
           aria-valuemin={0}
           aria-valuemax={100}
-          aria-label={`Vacaciones: ${saldo.diasTomados} de ${saldo.diasGenerados} días tomados`}
+          aria-label={`Vacaciones: ${saldo.diasTomados} de ${Math.max(baseDisponible, 0)} días tomados`}
           className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-blue-100 dark:bg-blue-950/60"
         >
           <div
