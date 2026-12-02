@@ -77,10 +77,10 @@ async function irAConfiguracion(page: Page): Promise<void> {
   await expect(page.getByRole('tab', { name: /Variables/ })).toBeVisible({ timeout: 20_000 });
 }
 
+/** La tabla terminó de cargar, tenga variables o no (los datos cambian por ambiente). */
 async function esperarTablaCargada(page: Page): Promise<void> {
-  await expect(page.getByText('Aún no hay variables', { exact: true })).toBeVisible({
-    timeout: 20_000,
-  });
+  await expect(page.getByText(/Total:\s*\d+/).first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('Cargando…')).toHaveCount(0, { timeout: 20_000 });
 }
 
 function afirmarSinRuido(observacion: Observacion, permitirHtmlApi = false): void {
@@ -113,7 +113,8 @@ test.setTimeout(90_000);
 test.describe('Configuración · E2E adversarial', () => {
   let observacion: Observacion | null = null;
 
-  test.afterEach(async (_fixtures, testInfo) => {
+  // eslint-disable-next-line no-empty-pattern
+  test.afterEach(async ({}, testInfo) => {
     if (!observacion || testInfo.status === testInfo.expectedStatus) return;
     await testInfo.attach('observaciones-configuracion', {
       body: JSON.stringify(observacion, null, 2),
@@ -277,8 +278,10 @@ test.describe('Configuración · E2E adversarial', () => {
     await expect(page.getByRole('button', { name: 'Crear variable' })).toBeVisible();
     await expect(page.getByRole('tab', { name: /Módulos/ })).toBeVisible();
 
+    // Sin esquema no hay columnas; la única celda permitida es el relleno vacío (aria-hidden)
+    // que completa el ancho de la tabla.
     const filasCabecero = page.locator('thead').first().locator('tr');
-    await expect(filasCabecero.locator('th')).toHaveCount(0);
+    await expect(filasCabecero.locator('th:not([aria-hidden])')).toHaveCount(0);
 
     afirmarSinRuido(observacion, true);
 
