@@ -927,6 +927,8 @@ export function ConfiguracionVariablesPage() {
           height={configuracionTabla.alturaTabla ?? undefined}
           onHeightChange={(altura) => guardarAjusteTabla({ alturaTabla: limitarAlturaTabla(altura) })}
           onPageSizeChange={(tamanoPagina) => guardarAjusteTabla({ tamanoPagina })}
+          columnWidths={configuracionTabla.anchosColumnas}
+          onColumnWidthsChange={(anchosColumnas) => guardarAjusteTabla({ anchosColumnas })}
           filterTableId="configuracion.variables.columnas"
           onColumnFiltersChange={setFiltrosColumna}
           showRowCount

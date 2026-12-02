@@ -82,6 +82,23 @@ const CABECEROS_MEDIOS: GrupoCabeceroDataTable[] = [
   { id: 'importe', titulo: 'Importe', columnas: ['costo'], tono: 'ambar' },
 ];
 
+/** Anchos iniciales (px): fijos para que las columnas no salten mientras carga. */
+const ANCHOS_COLUMNAS: Record<string, number> = {
+  viaje: 120,
+  fecha: 170,
+  actualizada: 190,
+  estado: 150,
+  solicitante: 200,
+  creadaPor: 180,
+  personas: 120,
+  destino: 220,
+  tipo: 150,
+  lugares: 170,
+  transporte: 190,
+  costo: 160,
+  acciones: 120,
+};
+
 const ETIQUETA_TIPO = new Map(TIPOS_VIAJE.map((tipo) => [tipo.id, tipo.etiqueta]));
 
 function folioDe(fila: FilaViaje): string {
@@ -134,6 +151,7 @@ export function SolicitudesViajeTable({
       ordenInicial: ordenInicial ?? { campo: 'fecha', desc: true },
       alturaTabla: 460,
       tamanoPagina: 10,
+      anchosColumnas: ANCHOS_COLUMNAS,
     }),
     // La definición solo depende de la tabla; las listas iniciales son constantes por página.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -423,6 +441,8 @@ export function SolicitudesViajeTable({
         onPageSizeChange={(tamanoPagina) => ajustar({ tamanoPagina })}
         height={configuracion.alturaTabla ?? undefined}
         onHeightChange={(altura) => ajustar({ alturaTabla: limitarAlturaTabla(altura) })}
+        columnWidths={configuracion.anchosColumnas}
+        onColumnWidthsChange={(anchosColumnas) => ajustar({ anchosColumnas })}
         loading={cargando}
         showRefreshButton
         onRefresh={onRefresh}

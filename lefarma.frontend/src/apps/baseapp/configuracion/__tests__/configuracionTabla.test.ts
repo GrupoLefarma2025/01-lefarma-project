@@ -52,6 +52,7 @@ describe('configuración de tabla del servidor', () => {
       mostrarCabeceras: false,
       alturaTabla: null,
       tamanoPagina: 50,
+      anchosColumnas: { ...crearConfiguracionTablaInicial().anchosColumnas, nombre: 420 },
     };
 
     guardarConfiguracionTabla(configuracion);
@@ -149,6 +150,30 @@ describe('configuración de tabla del servidor', () => {
     expect(configuracion.alturaTabla).toBe(240);
   });
 
+  it('completa los anchos guardados con los iniciales y los limita', () => {
+    const inicial = crearConfiguracionTablaInicial();
+    expect(inicial.anchosColumnas.nombre).toBe(340);
+
+    const guardados: Record<string, unknown> = { ...inicial.anchosColumnas };
+    delete guardados.nombre;
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify([
+        {
+          ...inicial,
+          tableId: 'configuracion.variables',
+          anchosColumnas: { ...guardados, valor: 10, version: 'ancho', modulo: 5000 },
+        },
+      ])
+    );
+
+    const { anchosColumnas } = cargarConfiguracionTabla();
+    expect(anchosColumnas.nombre).toBe(340);
+    expect(anchosColumnas.valor).toBe(48);
+    expect(anchosColumnas.modulo).toBe(1200);
+    expect(anchosColumnas.version).toBe(inicial.anchosColumnas.version);
+  });
+
   it('migra la configuración v1 (listas de desactivados, sin altura)', () => {
     localStorage.setItem(
       STORAGE_KEY,
@@ -178,5 +203,6 @@ describe('configuración de tabla del servidor', () => {
     expect(configuracion.ordenInicial.desc).toBe(false);
     expect(configuracion.mostrarCabeceras).toBe(false);
     expect(configuracion.alturaTabla).toBe(600);
+    expect(configuracion.anchosColumnas).toEqual(crearConfiguracionTablaInicial().anchosColumnas);
   });
 });

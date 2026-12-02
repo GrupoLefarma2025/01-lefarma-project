@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { TAMANOS_PAGINA_DATATABLE } from '@/types/table.types';
+import { TAMANOS_PAGINA_DATATABLE, limitarAnchoColumna } from '@/types/table.types';
 
 /**
  * Configuración de un DataTable que decide la persona desde «Configurar tabla»: columnas,
@@ -41,6 +41,8 @@ export interface ConfiguracionTabla {
   alturaTabla: number | null;
   /** Filas por página. */
   tamanoPagina: number;
+  /** Ancho de cada columna en píxeles; fijo para que no cambie al cargar. */
+  anchosColumnas: Record<string, number>;
 }
 
 export interface DefinicionTabla {
@@ -54,6 +56,8 @@ export interface DefinicionTabla {
   ordenInicial: OrdenTabla;
   alturaTabla?: number | null;
   tamanoPagina?: number;
+  /** Ancho inicial de cada columna (px); las que falten usan el ancho por defecto de la tabla. */
+  anchosColumnas?: Record<string, number>;
 }
 
 export const TAMANOS_PAGINA = TAMANOS_PAGINA_DATATABLE;
@@ -97,7 +101,18 @@ export function crearConfiguracionInicial(definicion: DefinicionTabla): Configur
     alturaTabla:
       definicion.alturaTabla === undefined ? ALTURA_TABLA_PREDETERMINADA : definicion.alturaTabla,
     tamanoPagina: definicion.tamanoPagina ?? TAMANO_PAGINA_PREDETERMINADO,
+    anchosColumnas: { ...definicion.anchosColumnas },
   };
+}
+
+/** Anchos guardados válidos encima de los iniciales, para que las columnas nuevas tengan el suyo. */
+function anchosValidos(guardados: unknown, iniciales: Record<string, number>): Record<string, number> {
+  const anchos = { ...iniciales };
+  if (!guardados || typeof guardados !== 'object' || Array.isArray(guardados)) return anchos;
+  for (const [id, ancho] of Object.entries(guardados)) {
+    if (typeof ancho === 'number' && Number.isFinite(ancho)) anchos[id] = limitarAnchoColumna(ancho);
+  }
+  return anchos;
 }
 
 /** Columnas con orden/filtro activo: lo guardado o, si viene de la v1, los defaults menos los desactivados. */
@@ -174,6 +189,7 @@ function normalizarConfiguracion(
     tamanoPagina: TAMANOS_PAGINA.includes(Number(bruto.tamanoPagina))
       ? Number(bruto.tamanoPagina)
       : inicial.tamanoPagina,
+    anchosColumnas: anchosValidos(bruto.anchosColumnas, inicial.anchosColumnas),
   };
 }
 
@@ -223,7 +239,7 @@ export function useConfiguracionTabla(definicion: DefinicionTabla) {
     [definicion]
   );
 
-  /** Para lo que se ajusta directo en la tabla: altura arrastrada, filas por página. */
+  /** Para lo que se ajusta directo en la tabla: altura, anchos de columna, filas por página. */
   const ajustar = useCallback(
     (cambio: Partial<ConfiguracionTabla>) => {
       setConfiguracion((actual) => {

@@ -827,3 +827,61 @@ describe('DataTable · altura redimensionable', () => {
     expect(onHeightChange).toHaveBeenLastCalledWith(380);
   });
 });
+describe('DataTable · anchos de columna fijos', () => {
+  const anchosCol = (container: HTMLElement) =>
+    Array.from(container.querySelectorAll('colgroup col')).map(
+      (col) => (col as HTMLElement).style.width
+    );
+
+  it('sin columnWidths conserva el ancho automático y no muestra asas', () => {
+    const { container } = render(<DataTable columns={COLUMNS} data={DATOS} />);
+    expect(container.querySelector('colgroup')).toBeNull();
+    expect(container.querySelector('table')).not.toHaveClass('table-fixed');
+    expect(screen.queryByRole('separator', { name: /Cambiar el ancho/ })).toBeNull();
+  });
+
+  it('mantiene los mismos anchos mientras carga el skeleton y con datos', () => {
+    const anchos = { nombre: 260, puesto: 140 };
+    const { container, rerender } = render(
+      <DataTable columns={COLUMNS} data={[]} loading columnWidths={anchos} />
+    );
+    expect(container.querySelector('table')).toHaveClass('table-fixed');
+    // La última <col> sin ancho absorbe el sobrante; «acciones» usa su size por defecto.
+    expect(anchosCol(container)).toEqual(['260px', '140px', '150px', '']);
+    const enCarga = anchosCol(container);
+
+    rerender(<DataTable columns={COLUMNS} data={DATOS} columnWidths={anchos} />);
+    expect(screen.getByText('Ana')).toBeInTheDocument();
+    expect(anchosCol(container)).toEqual(enCarga);
+    // Cada fila lleva la celda de relleno para la última <col>.
+    expect(bodyRows(container)[0].querySelectorAll('td')).toHaveLength(4);
+  });
+
+  it('cambia el ancho con el teclado sin ordenar la columna', async () => {
+    const user = userEvent.setup();
+    const onColumnWidthsChange = vi.fn();
+    const columnas: ColumnDef<Persona, unknown>[] = [
+      { accessorKey: 'nombre', header: 'Nombre', enableSorting: true },
+      { accessorKey: 'puesto', header: 'Puesto' },
+    ];
+    render(
+      <DataTable
+        columns={columnas}
+        data={DATOS}
+        columnWidths={{ nombre: 200 }}
+        onColumnWidthsChange={onColumnWidthsChange}
+      />
+    );
+
+    const asa = screen.getByRole('separator', { name: 'Cambiar el ancho de la columna Nombre' });
+    await user.click(asa);
+    // Sigue el icono de «sin orden»: el clic en el asa no llega al encabezado.
+    expect(asa.closest('th')?.querySelector('svg.opacity-40')).not.toBeNull();
+
+    asa.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(onColumnWidthsChange).toHaveBeenLastCalledWith({ nombre: 216 });
+    await user.keyboard('{ArrowLeft}');
+    expect(onColumnWidthsChange).toHaveBeenLastCalledWith({ nombre: 184 });
+  });
+});

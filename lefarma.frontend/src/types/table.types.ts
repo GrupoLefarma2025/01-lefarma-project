@@ -67,3 +67,11 @@ export interface UseTableFiltersReturn {
 
 /** Opciones de filas por página del pie del DataTable. */
 export const TAMANOS_PAGINA_DATATABLE = [10, 20, 50, 100];
+
+/** Límites del ancho de columna (px) cuando el DataTable usa anchos fijos. */
+export const ANCHO_COLUMNA_MINIMO = 48;
+export const ANCHO_COLUMNA_MAXIMO = 1200;
+
+export function limitarAnchoColumna(ancho: number): number {
+  return Math.min(ANCHO_COLUMNA_MAXIMO, Math.max(ANCHO_COLUMNA_MINIMO, Math.round(ancho)));
+}

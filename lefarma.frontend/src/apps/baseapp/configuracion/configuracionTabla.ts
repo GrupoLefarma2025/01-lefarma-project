@@ -193,6 +193,21 @@ export const DEFINICION_TABLA_VARIABLES: DefinicionTabla = {
     'fechaModificacion',
   ],
   ordenInicial: { campo: 'fechaModificacion', desc: true },
+  anchosColumnas: {
+    nombre: 340,
+    clave: 260,
+    descripcion: 280,
+    modulo: 120,
+    namespace: 160,
+    tipoDato: 130,
+    valor: 300,
+    activo: 100,
+    destinos: 120,
+    version: 110,
+    fechaModificacion: 190,
+    copiar: 56,
+    acciones: 80,
+  },
 };
 
 export function crearConfiguracionTablaInicial(): ConfiguracionTablaServidor {

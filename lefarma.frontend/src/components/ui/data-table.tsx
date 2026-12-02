@@ -68,6 +68,7 @@ import { ActiveFiltersBar } from '@/components/table/ActiveFiltersBar';
 import { ColumnFilterPopover } from '@/components/table/ColumnFilterPopover';
 import {
   TAMANOS_PAGINA_DATATABLE,
+  limitarAnchoColumna,
   type ColumnFilter,
   type ColumnFilterConfig,
   type FilterConfig as FilterConfigType,
@@ -168,6 +169,13 @@ export interface DataTableProps<TData> {
   height?: number;
   /** Si se indica, aparece una línea en el borde inferior para arrastrar y cambiar la altura. */
   onHeightChange?: (height: number) => void;
+  /**
+   * Ancho fijo de cada columna (px). Con él la tabla usa `table-layout: fixed`: las columnas no
+   * cambian de tamaño al cargar ni al paginar; las que falten usan su `size`.
+   */
+  columnWidths?: Record<string, number>;
+  /** Si se indica, cada encabezado tiene un asa en su borde derecho para cambiar su ancho. */
+  onColumnWidthsChange?: (widths: Record<string, number>) => void;
 
   collapsible?: boolean;
   defaultCollapsed?: boolean;
@@ -270,9 +278,16 @@ interface TableSkeletonRowsProps {
   rowCount: number;
   columnIds: string[];
   withSelectColumn: boolean;
+  /** Celda vacía final que ocupa el espacio sobrante cuando hay anchos fijos. */
+  withFiller?: boolean;
 }
 
-function TableSkeletonRows({ rowCount, columnIds, withSelectColumn }: TableSkeletonRowsProps) {
+function TableSkeletonRows({
+  rowCount,
+  columnIds,
+  withSelectColumn,
+  withFiller = false,
+}: TableSkeletonRowsProps) {
   const primaryColumnIndex = withSelectColumn ? 1 : 0;
 
   return (
@@ -311,6 +326,7 @@ function TableSkeletonRows({ rowCount, columnIds, withSelectColumn }: TableSkele
                 </TableCell>
               );
             })}
+            {withFiller && <TableCell aria-hidden className="p-0" />}
           </TableRow>
         );
       })}
@@ -431,6 +447,8 @@ function DataTableBase<TData>({
   className,
   height,
   onHeightChange,
+  columnWidths,
+  onColumnWidthsChange,
   collapsible = true,
   defaultCollapsed = false,
   globalFilter = false,
@@ -644,6 +662,86 @@ function DataTableBase<TData>({
     if (paso === 0) return;
     evento.preventDefault();
     onHeightChange(Math.max(ALTURA_MINIMA_REDIMENSION, alturaActual() + paso));
+  };
+
+  const anchosFijos = columnWidths !== undefined;
+  const [anchoArrastre, setAnchoArrastre] = useState<{ id: string; ancho: number } | null>(null);
+
+  const anchoColumna = (columna: { id: string; getSize: () => number }) =>
+    anchoArrastre?.id === columna.id
+      ? anchoArrastre.ancho
+      : (columnWidths?.[columna.id] ?? columna.getSize());
+
+  const cambiarAnchoColumna = (id: string, ancho: number) => {
+    onColumnWidthsChange?.({ ...columnWidths, [id]: limitarAnchoColumna(ancho) });
+  };
+
+  const iniciarAnchoColumna = (
+    evento: ReactPointerEvent<HTMLDivElement>,
+    id: string,
+    inicio: number
+  ) => {
+    if (!onColumnWidthsChange || evento.button !== 0) return;
+    evento.preventDefault();
+    evento.stopPropagation();
+    const asa = evento.currentTarget;
+    const inicioX = evento.clientX;
+    let ultimo = inicio;
+    asa.setPointerCapture?.(evento.pointerId);
+
+    const mover = (e: PointerEvent) => {
+      ultimo = limitarAnchoColumna(inicio + e.clientX - inicioX);
+      setAnchoArrastre({ id, ancho: ultimo });
+    };
+    const soltar = () => {
+      asa.removeEventListener('pointermove', mover);
+      asa.removeEventListener('pointerup', soltar);
+      asa.removeEventListener('pointercancel', soltar);
+      setAnchoArrastre(null);
+      if (ultimo !== inicio) cambiarAnchoColumna(id, ultimo);
+    };
+    asa.addEventListener('pointermove', mover);
+    asa.addEventListener('pointerup', soltar);
+    asa.addEventListener('pointercancel', soltar);
+  };
+
+  const anchoColumnaConTeclado = (
+    evento: ReactKeyboardEvent<HTMLDivElement>,
+    id: string,
+    actual: number
+  ) => {
+    const paso = evento.key === 'ArrowRight' ? 16 : evento.key === 'ArrowLeft' ? -16 : 0;
+    if (paso === 0) return;
+    evento.preventDefault();
+    evento.stopPropagation();
+    cambiarAnchoColumna(id, actual + paso);
+  };
+
+  /** Asa del borde derecho del encabezado para cambiar el ancho de la columna. */
+  const asaAnchoColumna = (header: Header<TData, unknown>) => {
+    if (!anchosFijos || !onColumnWidthsChange) return null;
+    const { id, columnDef } = header.column;
+    const actual = anchoColumna(header.column);
+    const nombre =
+      typeof columnDef.header === 'string' && columnDef.header ? columnDef.header : id;
+    return (
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={`Cambiar el ancho de la columna ${nombre}`}
+        aria-valuenow={actual}
+        tabIndex={0}
+        onPointerDown={(evento) => iniciarAnchoColumna(evento, id, actual)}
+        onKeyDown={(evento) => anchoColumnaConTeclado(evento, id, actual)}
+        onClick={(evento) => evento.stopPropagation()}
+        className={cn(
+          'absolute inset-y-0 right-0 z-20 w-2 cursor-col-resize touch-none select-none outline-none',
+          'after:absolute after:inset-y-2 after:right-0 after:w-0.5 after:rounded-full after:transition-colors',
+          'group-hover/cabecero:after:bg-border hover:after:bg-primary/60 focus-visible:after:bg-primary',
+          anchoArrastre?.id === id && 'after:bg-primary'
+        )}
+      />
+    );
   };
 
   useEffect(() => {
@@ -1352,10 +1450,32 @@ function DataTableBase<TData>({
             style={alturaVisible ? { height: alturaVisible } : undefined}
           >
             <div className="relative">
-              <Table containerClassName="overflow-visible">
+              <Table
+                containerClassName="overflow-visible"
+                className={anchosFijos ? 'table-fixed' : undefined}
+                style={
+                  anchosFijos
+                    ? {
+                        width: `max(100%, ${table
+                          .getVisibleLeafColumns()
+                          .reduce((suma, columna) => suma + anchoColumna(columna), 0)}px)`,
+                      }
+                    : undefined
+                }
+              >
+                {/* Con anchos fijos cada columna mide lo suyo; la última <col> sin ancho se queda
+                    con el sobrante para que estirar una columna no encoja las demás. */}
+                {anchosFijos && (
+                  <colgroup>
+                    {table.getVisibleLeafColumns().map((columna) => (
+                      <col key={columna.id} style={{ width: anchoColumna(columna) }} />
+                    ))}
+                    <col />
+                  </colgroup>
+                )}
                 {/* Cada celda lleva fondo opaco y el borde inferior es sombra: con border-collapse
                     los bordes no acompañan al encabezado fijo y el contenido se transparentaba. */}
-                <TableHeader className="sticky top-0 z-10 bg-muted shadow-[0_1px_0_0_var(--border)] [&_th]:bg-muted [&_tr]:border-0">
+                <TableHeader className="group/cabecero sticky top-0 z-10 bg-muted shadow-[0_1px_0_0_var(--border)] [&_th]:bg-muted [&_tr]:border-0">
                   {analisisCabeceros.activo
                     ? analisisCabeceros.filas.map((fila, indiceFila) => (
                         <TableRow
@@ -1375,6 +1495,7 @@ function DataTableBase<TData>({
                                   className={cn(
                                     'whitespace-nowrap px-1.5 pb-0 pt-1.5 text-left align-bottom',
                                     esNivelSuperior ? 'h-8' : 'h-7',
+                                    anchosFijos && 'overflow-hidden',
                                     celda.className
                                   )}
                                 >
@@ -1405,6 +1526,7 @@ function DataTableBase<TData>({
                                   // Separador como sombra interior: un border-l en una tabla con
                                   // border-collapse no se queda fijo y deja ver el contenido.
                                   celda.primerSinGrupo && 'shadow-[inset_1px_0_0_var(--border)]',
+                                  anchosFijos && 'relative overflow-hidden',
                                   header.column.getCanSort() && 'cursor-pointer select-none'
                                 )}
                                 onClick={
@@ -1439,18 +1561,27 @@ function DataTableBase<TData>({
                                       />
                                     )}
                                 </div>
+                                {asaAnchoColumna(header)}
                               </TableHead>
                             );
                           })}
+                          {anchosFijos && indiceFila === 0 && (
+                            <TableHead
+                              aria-hidden
+                              rowSpan={analisisCabeceros.filas.length}
+                              className="p-0"
+                            />
+                          )}
                         </TableRow>
                       ))
-                    : table.getHeaderGroups().map((headerGroup) => (
+                    : table.getHeaderGroups().map((headerGroup, indiceGrupo, grupos) => (
                         <TableRow key={headerGroup.id} className="bg-muted/60 hover:bg-muted/60">
                           {headerGroup.headers.map((header) => (
                             <TableHead
                               key={header.id}
                               className={cn(
                                 'whitespace-nowrap text-xs font-semibold text-foreground',
+                                anchosFijos && 'relative overflow-hidden',
                                 header.column.getCanSort() && 'cursor-pointer select-none'
                               )}
                               onClick={
@@ -1487,8 +1618,13 @@ function DataTableBase<TData>({
                                     )}
                                 </div>
                               )}
+                              {!header.isPlaceholder && header.subHeaders.length === 0 &&
+                                asaAnchoColumna(header)}
                             </TableHead>
                           ))}
+                          {anchosFijos && indiceGrupo === 0 && (
+                            <TableHead aria-hidden rowSpan={grupos.length} className="p-0" />
+                          )}
                         </TableRow>
                       ))}
                 </TableHeader>
@@ -1498,6 +1634,7 @@ function DataTableBase<TData>({
                       rowCount={skeletonRowCount}
                       columnIds={table.getVisibleLeafColumns().map((column) => column.id)}
                       withSelectColumn={enableRowSelection}
+                      withFiller={anchosFijos}
                     />
                   ) : table.getRowModel().rows.length ? (
                     table.getRowModel().rows.map((row) => {
@@ -1527,17 +1664,21 @@ function DataTableBase<TData>({
                           onClick={onRowClick ? () => onRowClick(row.original) : undefined}
                         >
                           {row.getVisibleCells().map((cell) => (
-                            <TableCell key={cell.id}>
+                            <TableCell
+                              key={cell.id}
+                              className={anchosFijos ? 'overflow-hidden' : undefined}
+                            >
                               {flexRender(cell.column.columnDef.cell, cell.getContext())}
                             </TableCell>
                           ))}
+                          {anchosFijos && <TableCell aria-hidden className="p-0" />}
                         </TableRow>
                       );
                     })
                   ) : (
                     <TableRow>
                       <TableCell
-                        colSpan={displayColumns.length}
+                        colSpan={displayColumns.length + (anchosFijos ? 1 : 0)}
                         className="h-24 text-center text-sm text-muted-foreground"
                       >
                         {emptyState ?? 'Sin resultados.'}
