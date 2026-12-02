@@ -323,6 +323,32 @@ builder.Services.AddScoped<Lefarma.API.Features.Configuracion.IIntegracionApiKey
                            Lefarma.API.Features.Configuracion.IntegracionApiKeyService>();
 builder.Services.AddScoped<Lefarma.API.Shared.Consultas.IFuenteConsulta,
                            Lefarma.API.Features.Configuracion.Consultas.ConfigVariablesFuente>();
+builder.Services.AddScoped<Lefarma.API.Shared.Consultas.IFuenteConsulta,
+                           Lefarma.API.Features.Catalogos.RegimenesFiscales.RegimenesFiscalesFuente>();
+builder.Services.AddScoped<Lefarma.API.Shared.Consultas.IFuenteConsulta,
+                           Lefarma.API.Features.Catalogos.Empresas.EmpresasFuente>();
+builder.Services.AddScoped<Lefarma.API.Shared.Consultas.IFuenteConsulta,
+                           Lefarma.API.Features.Catalogos.Sucursales.SucursalesFuente>();
+builder.Services.AddScoped<Lefarma.API.Shared.Consultas.IFuenteConsulta,
+                           Lefarma.API.Features.Catalogos.Areas.AreasFuente>();
+builder.Services.AddScoped<Lefarma.API.Shared.Consultas.IFuenteConsulta,
+                           Lefarma.API.Features.Catalogos.TiposGasto.TiposGastoFuente>();
+builder.Services.AddScoped<Lefarma.API.Shared.Consultas.IFuenteConsulta,
+                           Lefarma.API.Features.Catalogos.Medidas.MedidasFuente>();
+builder.Services.AddScoped<Lefarma.API.Shared.Consultas.IFuenteConsulta,
+                           Lefarma.API.Features.Catalogos.UnidadesMedida.UnidadesMedidaFuente>();
+builder.Services.AddScoped<Lefarma.API.Shared.Consultas.IFuenteConsulta,
+                           Lefarma.API.Features.Catalogos.FormasPago.FormasPagoFuente>();
+builder.Services.AddScoped<Lefarma.API.Shared.Consultas.IFuenteConsulta,
+                           Lefarma.API.Features.Catalogos.TiposImpuesto.TiposImpuestoFuente>();
+builder.Services.AddScoped<Lefarma.API.Shared.Consultas.IFuenteConsulta,
+                           Lefarma.API.Features.Catalogos.CentrosCosto.CentrosCostoFuente>();
+builder.Services.AddScoped<Lefarma.API.Shared.Consultas.IFuenteConsulta,
+                           Lefarma.API.Features.Catalogos.CuentasContables.CuentasContablesFuente>();
+builder.Services.AddScoped<Lefarma.API.Shared.Consultas.IFuenteConsulta,
+                           Lefarma.API.Features.Catalogos.EstatusOrden.EstatusOrdenFuente>();
+builder.Services.AddScoped<Lefarma.API.Shared.Consultas.IFuenteConsulta,
+                           Lefarma.API.Features.Catalogos.Proveedores.ProveedoresFuente>();
 
 builder.Services.Configure<CapturasSettings>(builder.Configuration.GetSection("CapturasSettings"));
 builder.Services.AddSingleton<ICapturasScriptRunner, NodeCapturasScriptRunner>();
