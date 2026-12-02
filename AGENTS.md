@@ -47,8 +47,8 @@ The test: Every changed line should trace directly to the user's request.
 **Define success criteria. Loop until verified.**
 
 Transform tasks into verifiable goals:
-- "Add validation" → "Write tests for invalid inputs, then make them pass"
-- "Fix the bug" → "Write a test that reproduces it, then make it pass"
+- "Add validation" → "Write integration tests for invalid inputs, then make them pass"
+- "Fix the bug" → "Write an integration test that reproduces it, then make it pass" (no unit tests: see section 6)
 - "Refactor X" → "Ensure tests pass before and after"
 
 For multi-step tasks, state a brief plan:
@@ -84,6 +84,15 @@ Excepciones: solo comentarios funcionales para una herramienta.
   aplicadas.
 
 ## 6. Verificación de tests: se miden, no se dan por buenos
+
+**Decisión del 02-dic-2026: no se escriben tests unitarios nuevos** (ni Vitest de
+componentes o funciones, ni xUnit con base en memoria o mocks). Solo se agregan
+**tests de integración** (`lefarma.backend/tests/Lefarma.IntegrationTests`, contra la
+API y la base reales) y **tests adversariales**: un agente distinto, en contexto
+nuevo y sin ver la conversación que escribió el código, intenta romperlo; cada fallo
+aceptado se convierte en un test de integración que falla sin el arreglo. Motivo: la
+IA que escribe el código y sus unitarios comparte los mismos puntos ciegos.
+Los tests existentes se quedan mientras no se decida otra cosa.
 
 Los tests del proyecto **no se borran** para «testear con IA». La medición de
 Stryker (23-nov-2026) sobre `lefarma.frontend/src/apps/viaticos/services/calculoViaje.ts`
@@ -121,7 +130,7 @@ Only facts that change how you work. If a line is obvious from file names, it do
 01-lefarma-project/
 ├── lefarma.backend/          # .NET 10 Web API (single project: Lefarma.API)
 │   ├── src/Lefarma.API/      # API, Features/, Infrastructure/, Shared/
-│   └── tests/                # Lefarma.UnitTests, Lefarma.Tests, Lefarma.IntegrationTests
+│   └── tests/                # Lefarma.Tests (legado, no crecer), Lefarma.IntegrationTests
 ├── lefarma.frontend/         # React 19 + Vite + TypeScript SPA
 ├── lefarma.database/         # Manual SQL Server migration scripts (no EF migrations)
 └── lefarma.docs/             # Project docs, specs, plans, reports
@@ -142,8 +151,7 @@ npm run format       # prettier write src/**/*.{ts,tsx,json,css,md}
 cd src/Lefarma.API
 dotnet build         # build the API
 dotnet test          # run all test projects from solution
-dotnet test --filter "Category=Unit"    # unit tests only
-dotnet test tests/Lefarma.UnitTests/      # single project
+dotnet test ../../tests/Lefarma.IntegrationTests/   # integration tests
 ```
 
 ### Run both (PowerShell)
@@ -266,9 +274,9 @@ Naming: `000001_<tipo>_<nombre>` (6 digits reference the ADR: `000001` → ADR `
 
 - Backend: xUnit + Moq + FluentAssertions. Integration tests use `Microsoft.AspNetCore.Mvc.Testing` and EF Core InMemory.
 - Test projects:
-  - `Lefarma.UnitTests`
-  - `Lefarma.Tests`
-  - `Lefarma.IntegrationTests`
+  - `Lefarma.Tests` (legacy unit tests: keep, do not add new ones)
+  - `Lefarma.IntegrationTests` (the only place for new tests)
+- No new unit tests, backend or frontend (decision 02-dic-2026, section 6).
 - Frontend: Playwright is installed (`@playwright/test`) but no standard test scripts are wired in `package.json`.
 
 ## Important File Locations
