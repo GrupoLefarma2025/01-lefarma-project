@@ -201,10 +201,10 @@ export default function Dashboard() {
     const c = cards;
     if (!c) return [];
     return [
-      { name: 'Cerradas', value: c.cerradas },
+      { name: 'Cerradas/Pagadas', value: c.cerradas },
       { name: 'Canceladas', value: c.canceladas },
       { name: 'Rechazadas', value: c.rechazadas },
-      { name: 'Total Creadas', value: c.cerradas + c.canceladas + c.rechazadas + c.pendientesEnvio + c.enFirmas + c.revisionDirector + c.vencidas },
+      { name: 'En Revision', value: c.totalCreadasHistorico - c.cerradas - c.canceladas - c.rechazadas },
     ];
   }, [cards]);
 
@@ -231,9 +231,9 @@ export default function Dashboard() {
         );
       }
     },
-    { accessorKey: 'fechaSolicitud', header: 'Creado', size: 100,
+    { accessorKey: 'fechaCreacion', header: 'Creado', size: 100,
       cell: ({ row }) => {
-        const fecha = row.original.fechaSolicitud;
+        const fecha = row.original.fechaCreacion;
         const fechaValida = fecha && !isNaN(new Date(fecha).getTime());
         return <span className="text-xs text-muted-foreground">{fechaValida ? new Date(fecha!).toLocaleDateString('es-MX') : '-'}</span>;
       }
@@ -289,7 +289,7 @@ export default function Dashboard() {
               <div className="bg-cyan-50 p-1.5 rounded-lg"><TrendingUp className="h-4 w-4 text-cyan-500" /></div>
               <div>
                 <CardTitle className="text-base">Totales Historicos</CardTitle>
-                <CardDescription>Cerradas, canceladas, rechazadas y total</CardDescription>
+                <CardDescription>Cerradas, canceladas, rechazadas y en revision</CardDescription>
               </div>
             </div>
           </CardHeader>
@@ -486,7 +486,7 @@ function MiniOrdenesTable({ ordenes, fmt }: { ordenes: OrdenCompraResponse[]; fm
                 {o.estadoNombre ?? '-'}
               </span>
             </td>
-            <td className="py-1.5 text-right text-muted-foreground pr-2">{o.fechaSolicitud && !isNaN(new Date(o.fechaSolicitud).getTime()) ? new Date(o.fechaSolicitud).toLocaleDateString('es-MX') : '-'}</td>
+            <td className="py-1.5 text-right text-muted-foreground pr-2">{o.fechaCreacion && !isNaN(new Date(o.fechaCreacion).getTime()) ? new Date(o.fechaCreacion).toLocaleDateString('es-MX') : '-'}</td>
             <td className="py-1.5 text-right text-muted-foreground">{o.fechaLimitePago && !isNaN(new Date(o.fechaLimitePago).getTime()) ? new Date(o.fechaLimitePago).toLocaleDateString('es-MX') : '-'}</td>
           </tr>
         ))}

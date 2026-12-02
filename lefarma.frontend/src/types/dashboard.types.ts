@@ -16,6 +16,7 @@ export interface PipelineCardsStats {
   rechazadas: number;
   vencidas: number;
   totalCreadasMes: number;
+  totalCreadasHistorico: number;
   totalGastado: number;
 }
 
