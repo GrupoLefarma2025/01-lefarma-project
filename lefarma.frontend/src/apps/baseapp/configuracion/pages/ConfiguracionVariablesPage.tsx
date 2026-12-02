@@ -583,6 +583,78 @@ export function ConfiguracionVariablesPage() {
     },
   };
 
+  /** Botón de copiar código de uso; va en la columna Acciones junto al menú. */
+  const copiarEnAcciones = (fila: FilaConsulta) => {
+    const variable = variableDesdeFila(fila);
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8"
+            aria-label={`Copiar código de uso de ${variable.nombre}`}
+            title="Copiar código de uso"
+          >
+            <Copy className="h-4 w-4" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-64">
+          <DropdownMenuLabel className="space-y-0.5">
+            <span className="block text-xs font-medium">Copiar código de uso</span>
+            <span className="block truncate font-mono text-[10px] font-normal text-muted-foreground">
+              {variable.clave}
+            </span>
+          </DropdownMenuLabel>
+          <DropdownMenuSeparator />
+          {opcionesSnippet(variable).map((opcion) => {
+            const Icono = ICONO_SNIPPET[opcion.tipo];
+            return (
+              <DropdownMenuItem
+                key={opcion.tipo}
+                disabled={!opcion.disponible}
+                onSelect={() => {
+                  if (opcion.disponible) {
+                    void copiarCodigo(variable, opcion.tipo);
+                  }
+                }}
+                title={
+                  opcion.disponible
+                    ? `Copiar ejemplo para ${opcion.etiqueta}`
+                    : `La variable no tiene activo el destino ${opcion.etiqueta}`
+                }
+              >
+                <Icono className="mr-2 h-4 w-4 shrink-0" />
+                <span className="flex min-w-0 flex-col">
+                  <span className="text-xs font-medium">{opcion.etiqueta}</span>
+                  <span className="truncate font-mono text-[10px] font-normal text-muted-foreground">
+                    {opcion.disponible ? opcion.descripcion : 'Destino no habilitado'}
+                  </span>
+                </span>
+              </DropdownMenuItem>
+            );
+          })}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            onSelect={() => {
+              const primero = opcionesSnippet(variable).find((opcion) => opcion.disponible);
+              if (primero) abrirSnippet(variable, primero.tipo);
+            }}
+          >
+            <Eye className="mr-2 h-4 w-4 shrink-0" />
+            <span className="flex min-w-0 flex-col">
+              <span className="text-xs font-medium">Ver código completo</span>
+              <span className="text-[10px] font-normal text-muted-foreground">
+                Abrir la ventana con el código
+              </span>
+            </span>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+  };
+
   const columnasExtraVariables = useMemo<ColumnDef<FilaConsulta, unknown>[]>(() => {
     const columnas: ColumnDef<FilaConsulta, unknown>[] = [
       {
@@ -635,91 +707,9 @@ export function ConfiguracionVariablesPage() {
           </span>
         ),
       },
-      {
-        id: 'copiar',
-        header: '',
-        enableSorting: false,
-        enableHiding: false,
-        size: 48,
-        cell: ({ row }) => {
-          const variable = variableDesdeFila(row.original);
-
-          return (
-            <div className="flex items-center justify-end">
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8"
-                    aria-label={`Copiar código de uso de ${variable.nombre}`}
-                    title="Copiar código de uso"
-                  >
-                    <Copy className="h-4 w-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-64">
-                  <DropdownMenuLabel className="space-y-0.5">
-                    <span className="block text-xs font-medium">Copiar código de uso</span>
-                    <span className="block truncate font-mono text-[10px] font-normal text-muted-foreground">
-                      {variable.clave}
-                    </span>
-                  </DropdownMenuLabel>
-                  <DropdownMenuSeparator />
-                  {opcionesSnippet(variable).map((opcion) => {
-                    const Icono = ICONO_SNIPPET[opcion.tipo];
-                    return (
-                      <DropdownMenuItem
-                        key={opcion.tipo}
-                        disabled={!opcion.disponible}
-                        onSelect={() => {
-                          if (opcion.disponible) {
-                            void copiarCodigo(variable, opcion.tipo);
-                          }
-                        }}
-                        title={
-                          opcion.disponible
-                            ? `Copiar ejemplo para ${opcion.etiqueta}`
-                            : `La variable no tiene activo el destino ${opcion.etiqueta}`
-                        }
-                      >
-                        <Icono className="mr-2 h-4 w-4 shrink-0" />
-                        <span className="flex min-w-0 flex-col">
-                          <span className="text-xs font-medium">{opcion.etiqueta}</span>
-                          <span className="truncate font-mono text-[10px] font-normal text-muted-foreground">
-                            {opcion.disponible ? opcion.descripcion : 'Destino no habilitado'}
-                          </span>
-                        </span>
-                      </DropdownMenuItem>
-                    );
-                  })}
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    onSelect={() => {
-                      const primero = opcionesSnippet(variable).find((opcion) => opcion.disponible);
-                      if (primero) abrirSnippet(variable, primero.tipo);
-                    }}
-                  >
-                    <Eye className="mr-2 h-4 w-4 shrink-0" />
-                    <span className="flex min-w-0 flex-col">
-                      <span className="text-xs font-medium">Ver código completo</span>
-                      <span className="text-[10px] font-normal text-muted-foreground">
-                        Abrir la ventana con el código
-                      </span>
-                    </span>
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          );
-        },
-      },
     ];
-    return columnas.filter(
-      (columna) => columna.id === 'copiar' || columnasVisiblesConfig.has(String(columna.id))
-    );
-  }, [abrirSnippet, copiarCodigo, columnasVisiblesConfig]);
+    return columnas.filter((columna) => columnasVisiblesConfig.has(String(columna.id)));
+  }, [columnasVisiblesConfig]);
 
   const contenidoVariables = (
     <div className="space-y-4">
@@ -916,6 +906,7 @@ export function ConfiguracionVariablesPage() {
             tamano: configuracionTabla.tamanoPagina,
             renderers: renderersVariables,
             acciones: accionesVariables,
+            accionesExtra: copiarEnAcciones,
             columnasExtra: columnasExtraVariables,
             refreshKey,
           }}

@@ -1,4 +1,5 @@
 import type { FiltroConsulta } from '@/components/ui/data-table-source/types';
+import { filtrosColumnaAConsulta } from '@/components/ui/data-table-source/filtrosColumna';
 import type { ColumnFilter, ColumnFilterConfig } from '@/types/table.types';
 import {
   cargarConfiguracion,
@@ -86,93 +87,15 @@ export const FILTROS_CONFIGURABLES: FiltroConfigurable[] = [
 
 export function filtrosDeColumnas(filtros: ColumnFilter[]): FiltroConsulta[] {
   return filtros.flatMap<FiltroConsulta>((filtro) => {
+    if (filtro.columnId !== 'destinos') return filtrosColumnaAConsulta([filtro]);
+    // Varias opciones = la variable debe tener todos los destinos elegidos.
     const valor = filtro.value;
-
-    if (filtro.columnId === 'destinos') {
-      // Varias opciones = la variable debe tener todos los destinos elegidos.
-      const claves = new Set((Array.isArray(valor) ? valor : [valor]).map(String));
-      return DESTINOS.filter((destino) => claves.has(destino.clave)).map((destino) => ({
-        campo: destino.campo,
-        op: 'eq' as const,
-        valor: true,
-      }));
-    }
-
-    if (filtro.type === 'text') {
-      if (Array.isArray(valor)) {
-        return valor.length > 0
-          ? [{ campo: filtro.columnId, op: 'in' as const, valor }]
-          : [];
-      }
-      const texto = typeof valor === 'string' ? valor.trim() : '';
-      if (!texto || filtro.operator === 'endsWith') return [];
-      return [
-        {
-          campo: filtro.columnId,
-          op:
-            filtro.operator === 'exact'
-              ? ('eq' as const)
-              : filtro.operator === 'startsWith'
-                ? ('startsWith' as const)
-                : ('contains' as const),
-          valor: texto,
-        },
-      ];
-    }
-
-    if (filtro.type === 'number') {
-      if (Array.isArray(valor)) {
-        return valor.length === 2
-          ? [{ campo: filtro.columnId, op: 'between' as const, valor }]
-          : [];
-      }
-      if (typeof valor !== 'number' || !Number.isFinite(valor)) return [];
-      const operadores = {
-        equals: 'eq',
-        notEquals: 'ne',
-        greaterThan: 'gt',
-        lessThan: 'lt',
-      } as const;
-      const op = operadores[filtro.operator as keyof typeof operadores];
-      return op ? [{ campo: filtro.columnId, op, valor }] : [];
-    }
-
-    if (filtro.type === 'date') {
-      if (Array.isArray(valor)) {
-        return valor.length === 2
-          ? [{ campo: filtro.columnId, op: 'between' as const, valor }]
-          : [];
-      }
-      if (typeof valor !== 'string' || !valor) return [];
-      return [
-        {
-          campo: filtro.columnId,
-          op: filtro.operator === 'lte' ? ('lte' as const) : ('gte' as const),
-          valor,
-        },
-      ];
-    }
-
-    if (filtro.type === 'boolean') {
-      if (typeof valor === 'boolean') {
-        return [{ campo: filtro.columnId, op: 'eq' as const, valor }];
-      }
-      if (valor === 'true' || valor === 'false') {
-        return [{ campo: filtro.columnId, op: 'eq' as const, valor: valor === 'true' }];
-      }
-      return [];
-    }
-
-    if (filtro.type === 'select') {
-      if (Array.isArray(valor)) {
-        return valor.length > 0
-          ? [{ campo: filtro.columnId, op: 'in' as const, valor }]
-          : [];
-      }
-      return valor === '' ? [] : [{ campo: filtro.columnId, op: 'eq' as const, valor }];
-    }
-
-    return [];
+    const claves = new Set((Array.isArray(valor) ? valor : [valor]).map(String));
+    return DESTINOS.filter((destino) => claves.has(destino.clave)).map((destino) => ({
+      campo: destino.campo,
+      op: 'eq' as const,
+      valor: true,
+    }));
   });
 }
 
@@ -205,8 +128,7 @@ export const DEFINICION_TABLA_VARIABLES: DefinicionTabla = {
     destinos: 120,
     version: 110,
     fechaModificacion: 190,
-    copiar: 56,
-    acciones: 80,
+    acciones: 104,
   },
 };
 
