@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { AppSidebar } from './AppSidebar';
 import { ErrorBoundary } from '@/shared/telemetria/ErrorBoundary';
+import { InlineLoader } from '@/components/ui/inline-loader';
 import { SidebarProvider, SidebarInset } from '@/components/ui/sidebar';
 import { Header } from './Header';
 import { AyudaPdfModal } from '@/components/ayuda/AyudaPdfModal';
@@ -40,9 +41,11 @@ export const MainLayout = ({ items, brandTitle, brandPath, configPath, showConte
           onOpenHelp={openHelp}
         />
         <main className="flex-1 overflow-y-auto p-6">
-          {}
           <ErrorBoundary resetKey={pathname}>
-            <Outlet />
+            {/* Las páginas son lazy: sin este Suspense, al cargar una se ocultaría todo el layout. */}
+            <Suspense fallback={<InlineLoader message="Cargando…" />}>
+              <Outlet />
+            </Suspense>
           </ErrorBoundary>
         </main>
       </SidebarInset>
