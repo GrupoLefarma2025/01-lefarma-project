@@ -442,6 +442,7 @@ export function SolicitudesViajeTable({
         height={configuracion.alturaTabla ?? undefined}
         onHeightChange={(altura) => ajustar({ alturaTabla: limitarAlturaTabla(altura) })}
         columnWidths={configuracion.anchosColumnas}
+        fitColumnsToWidth={!configuracion.anchosAjustados}
         onColumnWidthsChange={(anchosColumnas) => ajustar({ anchosColumnas })}
         loading={cargando}
         showRefreshButton

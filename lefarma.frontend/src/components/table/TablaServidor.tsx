@@ -197,6 +197,7 @@ export function TablaServidor({
         onHeightChange={(altura) => ajustar({ alturaTabla: limitarAlturaTabla(altura) })}
         onPageSizeChange={(tamanoPagina) => ajustar({ tamanoPagina })}
         columnWidths={configuracion.anchosColumnas}
+        fitColumnsToWidth={!configuracion.anchosAjustados}
         onColumnWidthsChange={(anchosColumnas) => ajustar({ anchosColumnas })}
         showRowCount
         showRefreshButton

@@ -43,6 +43,11 @@ export interface ConfiguracionTabla {
   tamanoPagina: number;
   /** Ancho de cada columna en píxeles; fijo para que no cambie al cargar. */
   anchosColumnas: Record<string, number>;
+  /**
+   * La persona ya cambió algún ancho a mano. Mientras sea `false` las columnas se estiran para
+   * llenar el ancho de la tabla; después se respetan tal cual los anchos guardados.
+   */
+  anchosAjustados: boolean;
 }
 
 export interface DefinicionTabla {
@@ -102,6 +107,7 @@ export function crearConfiguracionInicial(definicion: DefinicionTabla): Configur
       definicion.alturaTabla === undefined ? ALTURA_TABLA_PREDETERMINADA : definicion.alturaTabla,
     tamanoPagina: definicion.tamanoPagina ?? TAMANO_PAGINA_PREDETERMINADO,
     anchosColumnas: { ...definicion.anchosColumnas },
+    anchosAjustados: false,
   };
 }
 
@@ -190,6 +196,7 @@ function normalizarConfiguracion(
       ? Number(bruto.tamanoPagina)
       : inicial.tamanoPagina,
     anchosColumnas: anchosValidos(bruto.anchosColumnas, inicial.anchosColumnas),
+    anchosAjustados: bruto.anchosAjustados === true,
   };
 }
 
@@ -243,7 +250,12 @@ export function useConfiguracionTabla(definicion: DefinicionTabla) {
   const ajustar = useCallback(
     (cambio: Partial<ConfiguracionTabla>) => {
       setConfiguracion((actual) => {
-        const nueva = { ...actual, ...cambio };
+        const nueva = {
+          ...actual,
+          ...cambio,
+          // Cambiar un ancho a mano apaga el ajuste automático al ancho de la tabla.
+          ...(cambio.anchosColumnas ? { anchosAjustados: true } : {}),
+        };
         guardarConfiguracion(definicion, nueva);
         return nueva;
       });

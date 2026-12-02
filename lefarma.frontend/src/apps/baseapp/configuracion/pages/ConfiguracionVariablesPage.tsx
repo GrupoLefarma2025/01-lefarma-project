@@ -919,7 +919,10 @@ export function ConfiguracionVariablesPage() {
           onHeightChange={(altura) => guardarAjusteTabla({ alturaTabla: limitarAlturaTabla(altura) })}
           onPageSizeChange={(tamanoPagina) => guardarAjusteTabla({ tamanoPagina })}
           columnWidths={configuracionTabla.anchosColumnas}
-          onColumnWidthsChange={(anchosColumnas) => guardarAjusteTabla({ anchosColumnas })}
+          fitColumnsToWidth={!configuracionTabla.anchosAjustados}
+          onColumnWidthsChange={(anchosColumnas) =>
+            guardarAjusteTabla({ anchosColumnas, anchosAjustados: true })
+          }
           filterTableId="configuracion.variables.columnas"
           onColumnFiltersChange={setFiltrosColumna}
           showRowCount
