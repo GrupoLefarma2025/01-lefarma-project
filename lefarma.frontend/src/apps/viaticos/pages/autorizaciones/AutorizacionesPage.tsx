@@ -15,6 +15,19 @@ import { VistaDetalle } from '../mis-viajes/MisViajesPage';
 import { enRango, leerDatosViaje, rangoDelFiltro, type FilaViaje, type FiltroPeriodo, type TipoViaje } from '../mis-viajes/viajes.helpers';
 import { RevisarSolicitudDialog } from './RevisarSolicitudDialog';
 
+// En Autorizados importa cuándo se autorizó: se muestra la última actualización.
+const COLUMNAS_AUTORIZADOS = [
+  'viaje',
+  'actualizada',
+  'estado',
+  'solicitante',
+  'personas',
+  'destino',
+  'lugares',
+  'transporte',
+  'costo',
+];
+
 function mesHastaHoy(hoy: Date): { desde: string; hasta: string } {
   const anio = hoy.getFullYear();
   const mes = String(hoy.getMonth() + 1).padStart(2, '0');
@@ -201,7 +214,7 @@ export function AutorizacionesPage({ hoy = new Date() }: { hoy?: Date }) {
             cargando={cargando}
             titulo="Solicitudes por autorizar"
             subtitulo={`Pendientes: ${filas.length}`}
-            tableId="viaticos-autorizaciones-v1"
+            tableId="viaticos.autorizaciones.por-autorizar"
             miId={miId}
             miNombre={miNombre}
             onVerDetalle={(id) => setRevisandoId(id)}
@@ -233,7 +246,9 @@ export function AutorizacionesPage({ hoy = new Date() }: { hoy?: Date }) {
             cargando={cargando}
             titulo="Solicitudes autorizadas"
             subtitulo={`Autorizados: ${filasAutorizadas.length}`}
-            tableId="viaticos-autorizados-v1"
+            tableId="viaticos.autorizaciones.autorizados"
+            columnasIniciales={COLUMNAS_AUTORIZADOS}
+            ordenInicial={{ campo: 'actualizada', desc: true }}
             miId={miId}
             miNombre={miNombre}
             onVerDetalle={(id) => setViendoId(id)}

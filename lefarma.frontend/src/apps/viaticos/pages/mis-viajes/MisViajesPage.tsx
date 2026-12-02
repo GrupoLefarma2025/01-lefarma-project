@@ -329,7 +329,7 @@ export function MisViajesPage({ hoy = new Date() }: { hoy?: Date }) {
             cargando={cargando}
             titulo="Borradores"
             subtitulo={`Total: ${filas.borradores.length}`}
-            tableId="mis-viajes-v4"
+            tableId="viaticos.mis-viajes.borradores"
             miId={miId}
             miNombre={miNombre}
             onVerDetalle={(id) => { void verDetalle(id); }}
@@ -344,7 +344,7 @@ export function MisViajesPage({ hoy = new Date() }: { hoy?: Date }) {
             cargando={cargando}
             titulo="Enviadas"
             subtitulo={`Total: ${filas.enviadas.length}`}
-            tableId="mis-viajes-v4"
+            tableId="viaticos.mis-viajes.enviadas"
             miId={miId}
             miNombre={miNombre}
             onVerDetalle={(id) => { void verDetalle(id); }}
