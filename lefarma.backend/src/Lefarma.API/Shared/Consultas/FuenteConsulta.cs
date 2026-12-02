@@ -747,13 +747,10 @@ public abstract class FuenteConsulta<T> : IFuenteConsulta where T : class
             return Expression.Constant(null, tipo);
         }
 
-        var subyacente = Nullable.GetUnderlyingType(tipo);
-        if (subyacente is not null)
-        {
-            return Expression.Convert(Expression.Constant(convertido, subyacente), tipo);
-        }
-
-        return Expression.Constant(convertido, tipo);
+        // Se envuelve en una caja para que EF lo mande como parámetro y no como literal: un DateTime
+        // literal sale con 7 decimales y SQL Server no lo convierte a columnas datetime.
+        var caja = Activator.CreateInstance(typeof(CajaValorConsulta<>).MakeGenericType(tipo), convertido)!;
+        return Expression.Field(Expression.Constant(caja), nameof(CajaValorConsulta<int>.Valor));
     }
 
     private static object? ConvertirValor(object? valor, Type tipo, out string? error)
@@ -968,4 +965,10 @@ public abstract class FuenteConsulta<T> : IFuenteConsulta where T : class
         protected override Expression VisitParameter(ParameterExpression nodo)
             => nodo == original ? reemplazo : base.VisitParameter(nodo);
     }
+}
+
+/// <summary>Valor de filtro que EF manda como parámetro SQL en vez de literal.</summary>
+internal sealed class CajaValorConsulta<TValor>(TValor valor)
+{
+    public readonly TValor Valor = valor;
 }
