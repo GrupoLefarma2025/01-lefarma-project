@@ -105,6 +105,8 @@ export interface DataTableSource<TFila = FilaConsulta> {
   orden?: OrdenConsulta[];
   renderers?: Record<string, (fila: TFila) => ReactNode>;
   acciones?: Record<string, (fila: TFila) => void>;
+  /** Botones propios de la página que van en la columna Acciones, antes del menú del servidor. */
+  accionesExtra?: (fila: TFila) => ReactNode;
   refreshKey?: unknown;
   tamano?: number;
 }

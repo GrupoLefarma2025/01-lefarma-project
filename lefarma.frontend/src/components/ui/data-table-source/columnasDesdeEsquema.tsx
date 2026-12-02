@@ -3,6 +3,7 @@ import type { ColumnDef } from '@tanstack/react-table';
 import type { LucideIcon } from 'lucide-react';
 import {
   Ban,
+  Check,
   Copy,
   Download,
   ExternalLink,
@@ -16,6 +17,7 @@ import {
   RefreshCw,
   RotateCcw,
   Trash2,
+  X,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -30,6 +32,7 @@ import type { AccionEsquema, ColumnaEsquema, FilaConsulta } from './types';
 
 const ICONOS_ACCION: Record<string, LucideIcon> = {
   ban: Ban,
+  check: Check,
   copy: Copy,
   download: Download,
   external: ExternalLink,
@@ -42,6 +45,7 @@ const ICONOS_ACCION: Record<string, LucideIcon> = {
   refresh: RefreshCw,
   'rotate-ccw': RotateCcw,
   trash: Trash2,
+  x: X,
 };
 
 const FORMATO_NUMERO = new Intl.NumberFormat('es-MX');
@@ -67,6 +71,8 @@ export interface OpcionesColumnasDesdeEsquema<TFila> {
   columnasExtra?: ColumnDef<FilaConsulta, unknown>[];
   renderizar?: (idColumna: string, fila: TFila) => ReactNode;
   ejecutarAccion?: (idAccion: string, fila: TFila) => void;
+  /** Botones de la página que se pintan en Acciones, antes del menú. */
+  accionesExtra?: (fila: TFila) => ReactNode;
 }
 
 function esVacio(valor: unknown): boolean {
@@ -207,7 +213,7 @@ export function columnasDesdeEsquema<TFila>(
     insertarColumnasExtra(definidas, opciones.columnasExtra);
   }
 
-  if (!opciones.ejecutarAccion) return definidas;
+  if (!opciones.ejecutarAccion && !opciones.accionesExtra) return definidas;
 
   const acciones = opciones.accionesEsquema ?? [];
 
@@ -222,44 +228,49 @@ export function columnasDesdeEsquema<TFila>(
         .map((id) => acciones.find((accion) => accion.id === id))
         .filter((accion): accion is AccionEsquema => Boolean(accion));
 
-      if (disponibles.length === 0) {
+      const extra = opciones.accionesExtra?.(row.original);
+
+      if (disponibles.length === 0 && !extra) {
         return <span className="block w-full text-right text-xs text-muted-foreground">—</span>;
       }
 
       return (
-        <div className="flex items-center justify-end">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8"
-                aria-label="Acciones"
-              >
-                <MoreHorizontal className="h-4 w-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-48">
-              {disponibles.map((accion) => {
-                const Icono = ICONOS_ACCION[(accion.icono ?? '').toLowerCase()] ?? MoreHorizontal;
-                return (
-                  <DropdownMenuItem
-                    key={accion.id}
-                    onSelect={() => opciones.ejecutarAccion?.(accion.id, row.original)}
-                    className={
-                      accion.variante === 'destructive'
-                        ? 'text-destructive focus:text-destructive'
-                        : undefined
-                    }
-                  >
-                    <Icono className="mr-2 h-3.5 w-3.5" />
-                    {accion.etiqueta}
-                  </DropdownMenuItem>
-                );
-              })}
-            </DropdownMenuContent>
-          </DropdownMenu>
+        <div className="flex items-center justify-end gap-1">
+          {extra}
+          {disponibles.length > 0 && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-8 w-8"
+                  aria-label="Acciones"
+                >
+                  <MoreHorizontal className="h-4 w-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-48">
+                {disponibles.map((accion) => {
+                  const Icono = ICONOS_ACCION[(accion.icono ?? '').toLowerCase()] ?? MoreHorizontal;
+                  return (
+                    <DropdownMenuItem
+                      key={accion.id}
+                      onSelect={() => opciones.ejecutarAccion?.(accion.id, row.original)}
+                      className={
+                        accion.variante === 'destructive'
+                          ? 'text-destructive focus:text-destructive'
+                          : undefined
+                      }
+                    >
+                      <Icono className="mr-2 h-3.5 w-3.5" />
+                      {accion.etiqueta}
+                    </DropdownMenuItem>
+                  );
+                })}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
         </div>
       );
     },

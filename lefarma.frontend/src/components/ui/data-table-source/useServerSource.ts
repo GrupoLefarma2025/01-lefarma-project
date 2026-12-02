@@ -231,6 +231,12 @@ export function useServerSource<TFila = FilaConsulta>(
     return (idColumna: string, fila: TFila) => sourceRef.current.renderers?.[idColumna]?.(fila);
   }, [idsRenderers]);
 
+  const tieneAccionesExtra = Boolean(source.accionesExtra);
+  const accionesExtra = useMemo(() => {
+    if (!tieneAccionesExtra) return undefined;
+    return (fila: TFila) => sourceRef.current.accionesExtra?.(fila);
+  }, [tieneAccionesExtra]);
+
   const ejecutarAccion = useMemo(() => {
     if (!idsAcciones) return undefined;
     return (idAccion: string, fila: TFila) => {
@@ -324,6 +330,7 @@ export function useServerSource<TFila = FilaConsulta>(
       columnasExtra,
       renderizar,
       ejecutarAccion,
+      accionesExtra,
     });
     const noOrdenables = new Set(source.columnasNoOrdenables ?? []);
     if (noOrdenables.size === 0) return generadas;
@@ -339,6 +346,7 @@ export function useServerSource<TFila = FilaConsulta>(
     columnasExtra,
     renderizar,
     ejecutarAccion,
+    accionesExtra,
     source.columnasNoOrdenables,
   ]);
 
