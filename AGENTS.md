@@ -92,9 +92,10 @@ API y la base reales) y **tests adversariales**: un agente distinto, en contexto
 nuevo y sin ver la conversación que escribió el código, intenta romperlo; cada fallo
 aceptado se convierte en un test de integración que falla sin el arreglo. Motivo: la
 IA que escribe el código y sus unitarios comparte los mismos puntos ciegos.
-Los tests existentes se quedan mientras no se decida otra cosa.
+El mismo día se **eliminaron todos los tests unitarios** (Vitest del frontend y el
+proyecto `Lefarma.Tests`) junto con Vitest, Testing Library, jsdom y fast-check.
 
-Los tests del proyecto **no se borran** para «testear con IA». La medición de
+Los tests de integración y adversariales **no se borran** para «testear con IA». La medición de
 Stryker (23-nov-2026) sobre `lefarma.frontend/src/apps/viaticos/services/calculoViaje.ts`
 con los tests de viáticos dio 857 mutantes, 362 muertos y 315 vivos: **42 % global
 y 53 % sobre el código cubierto**. Cobertura alta no es protección real.
@@ -108,9 +109,8 @@ Reglas al escribir o tocar tests:
   (una en contexto nuevo, sin la conversación que lo escribió) y un juez que acepta
   o rechaza cada fallo; por cada fallo aceptado se exige un test que falle sin el
   arreglo.
-- **Lógica pura con property-based** (`fast-check` dentro de Vitest): invariantes
-  (el total es la suma de sus partes, nunca negativo, el orden se conserva), no
-  solo ejemplos sueltos.
+- **Invariantes, no solo ejemplos**: el total es la suma de sus partes, nunca
+  negativo, el orden se conserva.
 - **Nada de tests espejo**: los fixtures salen de datos reales; repetir la
   implementación en el test no detecta errores.
 - **No «arregles» un test cambiando la expectativa** para que pase. Si el
@@ -130,7 +130,7 @@ Only facts that change how you work. If a line is obvious from file names, it do
 01-lefarma-project/
 ├── lefarma.backend/          # .NET 10 Web API (single project: Lefarma.API)
 │   ├── src/Lefarma.API/      # API, Features/, Infrastructure/, Shared/
-│   └── tests/                # Lefarma.Tests (legado, no crecer), Lefarma.IntegrationTests
+│   └── tests/                # Lefarma.IntegrationTests (único proyecto de tests)
 ├── lefarma.frontend/         # React 19 + Vite + TypeScript SPA
 ├── lefarma.database/         # Manual SQL Server migration scripts (no EF migrations)
 └── lefarma.docs/             # Project docs, specs, plans, reports
@@ -150,7 +150,6 @@ npm run format       # prettier write src/**/*.{ts,tsx,json,css,md}
 ```bash
 cd src/Lefarma.API
 dotnet build         # build the API
-dotnet test          # run all test projects from solution
 dotnet test ../../tests/Lefarma.IntegrationTests/   # integration tests
 ```
 
@@ -272,12 +271,9 @@ Naming: `000001_<tipo>_<nombre>` (6 digits reference the ADR: `000001` → ADR `
 
 ## Testing
 
-- Backend: xUnit + Moq + FluentAssertions. Integration tests use `Microsoft.AspNetCore.Mvc.Testing` and EF Core InMemory.
-- Test projects:
-  - `Lefarma.Tests` (legacy unit tests: keep, do not add new ones)
-  - `Lefarma.IntegrationTests` (the only place for new tests)
-- No new unit tests, backend or frontend (decision 02-dic-2026, section 6).
-- Frontend: Playwright is installed (`@playwright/test`) but no standard test scripts are wired in `package.json`.
+- Unit tests were removed on 02-dic-2026 (Vitest and `Lefarma.Tests`); do not add new ones (section 6).
+- Backend: `Lefarma.IntegrationTests` (xUnit, against the real API and database) is the only test project.
+- Frontend: Playwright E2E/adversarial specs in `tests/` (`npm run test:e2e`). There is no Vitest.
 
 ## Important File Locations
 
