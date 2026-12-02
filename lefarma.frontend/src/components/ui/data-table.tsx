@@ -41,7 +41,7 @@ import {
   SearchIcon,
   Rows3Icon,
   CheckIcon,
-  XIcon,
+  FunnelXIcon,
 } from 'lucide-react';
 import {
   Table,
@@ -705,6 +705,16 @@ function DataTableBase<TData>({
     asa.addEventListener('pointercancel', soltar);
   };
 
+  /** Doble clic: la columna se queda con el espacio libre a la derecha, si todo cabe sin scroll. */
+  const ocuparEspacioLibre = (id: string, actual: number) => {
+    const disponible = scrollRef.current?.clientWidth ?? 0;
+    const ocupado = table
+      .getVisibleLeafColumns()
+      .reduce((suma, columna) => suma + anchoColumna(columna), 0);
+    const libre = Math.floor(disponible - ocupado);
+    if (libre > 0) cambiarAnchoColumna(id, actual + libre);
+  };
+
   const anchoColumnaConTeclado = (
     evento: ReactKeyboardEvent<HTMLDivElement>,
     id: string,
@@ -734,6 +744,11 @@ function DataTableBase<TData>({
         onPointerDown={(evento) => iniciarAnchoColumna(evento, id, actual)}
         onKeyDown={(evento) => anchoColumnaConTeclado(evento, id, actual)}
         onClick={(evento) => evento.stopPropagation()}
+        onDoubleClick={(evento) => {
+          evento.stopPropagation();
+          ocuparEspacioLibre(id, actual);
+        }}
+        title="Arrastra para cambiar el ancho; doble clic para ocupar el espacio libre"
         className={cn(
           'absolute inset-y-0 right-0 z-20 w-2 cursor-col-resize touch-none select-none outline-none',
           'after:absolute after:inset-y-2 after:right-0 after:w-0.5 after:rounded-full after:transition-colors',
@@ -1230,13 +1245,13 @@ function DataTableBase<TData>({
             {toolbar.showClear && toolbar.onClear && (
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="sm"
-                className="h-8 gap-1.5 text-xs"
+                className="h-8 gap-1.5 rounded-full border-rose-200 bg-rose-50 px-3 text-xs font-medium text-rose-700 shadow-none hover:border-rose-300 hover:bg-rose-100 hover:text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300 dark:hover:bg-rose-950/70 dark:hover:text-rose-200"
                 onClick={toolbar.onClear}
               >
-                <XIcon className="h-3.5 w-3.5" />
-                Limpiar
+                <FunnelXIcon className="h-3.5 w-3.5" />
+                Limpiar filtros
               </Button>
             )}
           </>

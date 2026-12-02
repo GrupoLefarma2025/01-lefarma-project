@@ -884,4 +884,55 @@ describe('DataTable · anchos de columna fijos', () => {
     await user.keyboard('{ArrowLeft}');
     expect(onColumnWidthsChange).toHaveBeenLastCalledWith({ nombre: 184 });
   });
+
+  it('con doble clic la columna ocupa el espacio libre solo si todo cabe sin scroll', async () => {
+    const user = userEvent.setup();
+    const onColumnWidthsChange = vi.fn();
+    const anchoVisible = vi
+      .spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+      .mockReturnValue(1000);
+    const anchos = { nombre: 200, puesto: 150, acciones: 100 };
+    const { rerender } = render(
+      <DataTable
+        columns={COLUMNS}
+        data={DATOS}
+        columnWidths={anchos}
+        onColumnWidthsChange={onColumnWidthsChange}
+      />
+    );
+
+    await user.dblClick(
+      screen.getByRole('separator', { name: 'Cambiar el ancho de la columna Acciones' })
+    );
+    expect(onColumnWidthsChange).toHaveBeenLastCalledWith({ ...anchos, acciones: 650 });
+
+    onColumnWidthsChange.mockClear();
+    rerender(
+      <DataTable
+        columns={COLUMNS}
+        data={DATOS}
+        columnWidths={{ ...anchos, nombre: 900 }}
+        onColumnWidthsChange={onColumnWidthsChange}
+      />
+    );
+    await user.dblClick(
+      screen.getByRole('separator', { name: 'Cambiar el ancho de la columna Acciones' })
+    );
+    expect(onColumnWidthsChange).not.toHaveBeenCalled();
+    anchoVisible.mockRestore();
+  });
+});
+describe('DataTable · barra de filtros', () => {
+  it('muestra «Limpiar filtros» con icono y lo ejecuta', async () => {
+    const user = userEvent.setup();
+    const onClear = vi.fn();
+    render(
+      <DataTable columns={COLUMNS} data={DATOS} toolbar={{ showClear: true, onClear }} />
+    );
+
+    const boton = screen.getByRole('button', { name: 'Limpiar filtros' });
+    expect(boton.querySelector('svg')).not.toBeNull();
+    await user.click(boton);
+    expect(onClear).toHaveBeenCalledTimes(1);
+  });
 });
