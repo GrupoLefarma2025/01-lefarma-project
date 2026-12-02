@@ -87,14 +87,18 @@ import { ModulosPanel } from '../components/ModulosPanel';
 import { TipoVariable } from '../components/TipoVariable';
 import { ValorVariable } from '../components/ValorVariable';
 import { DestinosVariable } from '../components/DestinosVariable';
-import { ConfiguracionTablaDialog } from '../components/ConfiguracionTablaDialog';
+import { ConfiguracionTablaDialog } from '@/components/table/ConfiguracionTablaDialog';
+import { filtrarCabeceros } from '@/components/table/configuracionTabla';
 import {
+  CAMPOS_ORDEN_COLUMNAS,
   COLUMNAS_CONFIGURABLES,
   COLUMNAS_TECNICAS,
-  FILTROS_CONFIGURABLES,
+  DEFINICION_TABLA_VARIABLES,
+  TIPOS_FILTRO_COLUMNAS,
   cargarConfiguracionTabla,
   filtrosDeColumnas,
   guardarConfiguracionTabla,
+  limitarAlturaTabla,
   type ConfiguracionTablaServidor,
 } from '../configuracionTabla';
 import {
@@ -152,18 +156,6 @@ const CABECEROS_MEDIOS: GrupoCabeceroDataTable[] = [
     tono: 'esmeralda',
   },
 ];
-
-function filtrarCabeceros(
-  grupos: GrupoCabeceroDataTable[],
-  columnasVisibles: Set<string>
-): GrupoCabeceroDataTable[] {
-  return grupos
-    .map((grupo) => ({
-      ...grupo,
-      columnas: grupo.columnas.filter((columna) => columnasVisibles.has(columna)),
-    }))
-    .filter((grupo) => grupo.columnas.length > 0);
-}
 
 const ICONO_SNIPPET: Record<SnippetCodigo, typeof Code2> = {
   frontend: Code2,
@@ -316,14 +308,16 @@ export function ConfiguracionVariablesPage() {
   }, [columnasVisiblesConfig]);
 
   const columnasFiltrables = useMemo(
+    () => configuracionTabla.columnasFiltrables.filter((id) => columnasVisiblesConfig.has(id)),
+    [columnasVisiblesConfig, configuracionTabla.columnasFiltrables]
+  );
+
+  const columnasNoOrdenables = useMemo(
     () =>
       COLUMNAS_CONFIGURABLES.filter(
-        (columna) =>
-          columna.filtrable &&
-          columnasVisiblesConfig.has(columna.id) &&
-          !configuracionTabla.columnasNoFiltrables.includes(columna.id)
+        (columna) => !configuracionTabla.columnasOrdenables.includes(columna.id)
       ).map((columna) => columna.id),
-    [columnasVisiblesConfig, configuracionTabla.columnasNoFiltrables]
+    [configuracionTabla.columnasOrdenables]
   );
 
   const filtrosColumnasServidor = useMemo(() => {
@@ -390,6 +384,13 @@ export function ConfiguracionVariablesPage() {
     if (!nueva.filtrosVisibles.includes('estado')) setActivo('todos');
     if (!nueva.filtrosVisibles.includes('actualizado')) setActualizadoFiltro('todos');
     setConfiguracionAbierta(false);
+  };
+
+  // Lo que la persona ajusta directo en la tabla (altura, filas por página) se guarda al instante.
+  const guardarAjusteTabla = (cambio: Partial<ConfiguracionTablaServidor>) => {
+    const nueva = { ...configuracionTabla, ...cambio };
+    setConfiguracionTabla(nueva);
+    guardarConfiguracionTabla(nueva);
   };
 
   const abrirCrear = () => {
@@ -597,7 +598,8 @@ export function ConfiguracionVariablesPage() {
       {
         id: 'destinos',
         header: 'Destinos',
-        enableSorting: false,
+        // Se ordena por las banderas de destino; «Configurar tabla» decide si se permite.
+        enableSorting: true,
         meta: { despuesDe: 'activo' },
         cell: ({ row }) => <DestinosVariable variable={variableDesdeFila(row.original)} />,
       },
@@ -909,7 +911,9 @@ export function ConfiguracionVariablesPage() {
             buscar: buscarDebounced,
             filtros: filtrosVariables,
             orden: [configuracionTabla.ordenInicial],
-            columnasNoOrdenables: configuracionTabla.columnasNoOrdenables,
+            columnasNoOrdenables,
+            camposOrden: CAMPOS_ORDEN_COLUMNAS,
+            tamano: configuracionTabla.tamanoPagina,
             renderers: renderersVariables,
             acciones: accionesVariables,
             columnasExtra: columnasExtraVariables,
@@ -919,6 +923,10 @@ export function ConfiguracionVariablesPage() {
           extraCabeceros={cabecerasMediasVisibles}
           columnVisibilityState={visibilidadTabla}
           filterableColumns={columnasFiltrables}
+          columnFilterTypes={TIPOS_FILTRO_COLUMNAS}
+          height={configuracionTabla.alturaTabla ?? undefined}
+          onHeightChange={(altura) => guardarAjusteTabla({ alturaTabla: limitarAlturaTabla(altura) })}
+          onPageSizeChange={(tamanoPagina) => guardarAjusteTabla({ tamanoPagina })}
           filterTableId="configuracion.variables.columnas"
           onColumnFiltersChange={setFiltrosColumna}
           showRowCount
@@ -947,9 +955,8 @@ export function ConfiguracionVariablesPage() {
 
       {configuracionAbierta && (
         <ConfiguracionTablaDialog
+          definicion={DEFINICION_TABLA_VARIABLES}
           initial={configuracionTabla}
-          columnas={COLUMNAS_CONFIGURABLES}
-          filtros={FILTROS_CONFIGURABLES}
           onAplicar={aplicarConfiguracionTabla}
           onCerrar={() => setConfiguracionAbierta(false)}
         />

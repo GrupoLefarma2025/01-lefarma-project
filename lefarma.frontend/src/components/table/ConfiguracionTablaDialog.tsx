@@ -1,5 +1,13 @@
 import { useState } from 'react';
-import { ArrowDown, ArrowUp, Columns3, Filter, ListFilter, Settings } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Columns3,
+  Filter,
+  ListFilter,
+  RotateCcw,
+  Settings,
+} from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -11,6 +19,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
   Select,
@@ -21,49 +30,68 @@ import {
 } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
-  COLUMNAS_CONFIGURABLES,
-  crearConfiguracionTablaInicial,
-  type ColumnaConfigurable,
-  type ConfiguracionTablaServidor,
-  type FiltroConfigurable,
-} from '../configuracionTabla';
+  ALTURA_TABLA_MAXIMA,
+  ALTURA_TABLA_MINIMA,
+  ALTURA_TABLA_PREDETERMINADA,
+  TAMANOS_PAGINA,
+  crearConfiguracionInicial,
+  limitarAlturaTabla,
+  type ConfiguracionTabla,
+  type DefinicionTabla,
+} from './configuracionTabla';
+
+const ALTURAS_RAPIDAS = [400, 600, 800];
 
 interface ConfiguracionTablaDialogProps {
-  initial: ConfiguracionTablaServidor;
-  columnas: ColumnaConfigurable[];
-  filtros: FiltroConfigurable[];
-  onAplicar: (configuracion: ConfiguracionTablaServidor) => void;
+  definicion: DefinicionTabla;
+  initial: ConfiguracionTabla;
+  onAplicar: (configuracion: ConfiguracionTabla) => void;
   onCerrar: () => void;
 }
 
-function copiarConfiguracion(
-  configuracion: ConfiguracionTablaServidor
-): ConfiguracionTablaServidor {
+function copiarConfiguracion(configuracion: ConfiguracionTabla): ConfiguracionTabla {
   return {
     ...configuracion,
     columnasVisibles: [...configuracion.columnasVisibles],
-    columnasNoOrdenables: [...configuracion.columnasNoOrdenables],
-    columnasNoFiltrables: [...configuracion.columnasNoFiltrables],
+    columnasOrdenables: [...configuracion.columnasOrdenables],
+    columnasFiltrables: [...configuracion.columnasFiltrables],
     filtrosVisibles: [...configuracion.filtrosVisibles],
     ordenInicial: { ...configuracion.ordenInicial },
   };
 }
 
 export function ConfiguracionTablaDialog({
+  definicion,
   initial,
-  columnas,
-  filtros,
   onAplicar,
   onCerrar,
 }: ConfiguracionTablaDialogProps) {
+  const { columnas, filtros } = definicion;
   const [draft, setDraft] = useState(() => copiarConfiguracion(initial));
   const visibles = new Set(draft.columnasVisibles);
-  const noOrdenables = new Set(draft.columnasNoOrdenables);
-  const noFiltrables = new Set(draft.columnasNoFiltrables);
+  const ordenables = new Set(draft.columnasOrdenables);
+  const filtrables = new Set(draft.columnasFiltrables);
   const filtrosVisibles = new Set(draft.filtrosVisibles);
-  const columnasOrdenables = columnas.filter(
-    (columna) => columna.ordenable && !noOrdenables.has(columna.id)
+  const columnasOrdenables = columnas.filter((columna) => ordenables.has(columna.id));
+  const [alturaTexto, setAlturaTexto] = useState(() =>
+    String(initial.alturaTabla ?? ALTURA_TABLA_PREDETERMINADA)
   );
+
+  const fijarAltura = (altura: number | null) => {
+    setDraft((anterior) => ({ ...anterior, alturaTabla: altura }));
+    if (altura !== null) setAlturaTexto(String(altura));
+  };
+
+  const cambiarAlturaTexto = (texto: string) => {
+    setAlturaTexto(texto);
+    const altura = Number(texto);
+    if (texto !== '' && Number.isFinite(altura)) {
+      setDraft((anterior) => ({
+        ...anterior,
+        alturaTabla: limitarAlturaTabla(altura),
+      }));
+    }
+  };
 
   const alternarColumna = (id: string) => {
     setDraft((anterior) => {
@@ -76,39 +104,46 @@ export function ConfiguracionTablaDialog({
       }
       return {
         ...anterior,
-        columnasVisibles: COLUMNAS_CONFIGURABLES.filter((columna) => actuales.has(columna.id)).map(
-          (columna) => columna.id
-        ),
+        columnasVisibles: columnas
+          .filter((columna) => actuales.has(columna.id))
+          .map((columna) => columna.id),
       };
     });
   };
 
   const alternarOrdenable = (id: string) => {
     setDraft((anterior) => {
-      const actuales = new Set(anterior.columnasNoOrdenables);
+      const actuales = new Set(anterior.columnasOrdenables);
       if (actuales.has(id)) {
+        if (actuales.size === 1) return anterior;
         actuales.delete(id);
-        return { ...anterior, columnasNoOrdenables: [...actuales] };
+      } else {
+        actuales.add(id);
       }
-      actuales.add(id);
-      const siguiente = columnas.find((columna) => columna.ordenable && !actuales.has(columna.id));
+      const columnasOrdenables = columnas
+        .filter((columna) => actuales.has(columna.id))
+        .map((columna) => columna.id);
       return {
         ...anterior,
-        columnasNoOrdenables: [...actuales],
-        ordenInicial:
-          anterior.ordenInicial.campo === id && siguiente
-            ? { ...anterior.ordenInicial, campo: siguiente.id }
-            : anterior.ordenInicial,
+        columnasOrdenables,
+        ordenInicial: actuales.has(anterior.ordenInicial.campo)
+          ? anterior.ordenInicial
+          : { ...anterior.ordenInicial, campo: columnasOrdenables[0] },
       };
     });
   };
 
   const alternarFiltrable = (id: string) => {
     setDraft((anterior) => {
-      const actuales = new Set(anterior.columnasNoFiltrables);
+      const actuales = new Set(anterior.columnasFiltrables);
       if (actuales.has(id)) actuales.delete(id);
       else actuales.add(id);
-      return { ...anterior, columnasNoFiltrables: [...actuales] };
+      return {
+        ...anterior,
+        columnasFiltrables: columnas
+          .filter((columna) => actuales.has(columna.id))
+          .map((columna) => columna.id),
+      };
     });
   };
 
@@ -132,7 +167,7 @@ export function ConfiguracionTablaDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Settings className="h-5 w-5" />
-            Configurar tabla: configuración.variables
+            Configurar tabla: {definicion.titulo}
           </DialogTitle>
           <DialogDescription>
             Configura columnas, filtros, orden y cabeceras. Los cambios se guardan al aplicar.
@@ -140,10 +175,11 @@ export function ConfiguracionTablaDialog({
         </DialogHeader>
 
         <Tabs defaultValue="columnas" className="w-full">
-          <TabsList className="grid w-full grid-cols-3">
+          <TabsList className="grid w-full grid-cols-4">
             <TabsTrigger value="columnas">Columnas</TabsTrigger>
             <TabsTrigger value="filtros">Filtros</TabsTrigger>
             <TabsTrigger value="orden">Orden</TabsTrigger>
+            <TabsTrigger value="vista">Vista</TabsTrigger>
           </TabsList>
 
           <TabsContent value="columnas" className="mt-4 space-y-4">
@@ -174,31 +210,30 @@ export function ConfiguracionTablaDialog({
                       </Badge>
                     )}
                   </label>
-                  <div className="flex flex-wrap items-center gap-4">
-                    {columna.ordenable ? (
+                  {columna.sinOrdenNiFiltro ? (
+                    <span className="text-[11px] text-muted-foreground" title={columna.sinOrdenNiFiltro}>
+                      Sin orden ni filtro
+                    </span>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-4">
                       <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
                         <Checkbox
-                          checked={!noOrdenables.has(columna.id)}
+                          checked={ordenables.has(columna.id)}
+                          disabled={ordenables.has(columna.id) && ordenables.size === 1}
                           onCheckedChange={() => alternarOrdenable(columna.id)}
                         />
                         Ordenable
                       </label>
-                    ) : (
-                      <span className="text-[11px] text-muted-foreground">Sin orden</span>
-                    )}
-                    {columna.filtrable ? (
                       <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
                         <Checkbox
-                          checked={!noFiltrables.has(columna.id)}
+                          checked={filtrables.has(columna.id)}
                           onCheckedChange={() => alternarFiltrable(columna.id)}
                         />
                         <Filter className="h-3.5 w-3.5" />
                         Filtrable
                       </label>
-                    ) : (
-                      <span className="text-[11px] text-muted-foreground">Sin filtro</span>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -308,22 +343,105 @@ export function ConfiguracionTablaDialog({
               </div>
             </div>
           </TabsContent>
+
+          <TabsContent value="vista" className="mt-4 space-y-4">
+            <div className="space-y-1">
+              <h3 className="font-medium">Altura de la tabla</h3>
+              <p className="text-xs text-muted-foreground">
+                Con altura fija, los datos se desplazan dentro de la tabla y el encabezado queda
+                visible. En automática, la tabla crece con las filas de la página.
+              </p>
+            </div>
+            <label className="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5 text-sm">
+              <Checkbox
+                checked={draft.alturaTabla !== null}
+                onCheckedChange={(valor) =>
+                  fijarAltura(valor === true ? Number(alturaTexto) || ALTURA_TABLA_PREDETERMINADA : null)
+                }
+              />
+              Altura fija con scroll
+            </label>
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="space-y-2">
+                <Label htmlFor="altura-tabla">Altura en píxeles</Label>
+                <Input
+                  id="altura-tabla"
+                  type="number"
+                  min={ALTURA_TABLA_MINIMA}
+                  max={ALTURA_TABLA_MAXIMA}
+                  step={20}
+                  className="w-32"
+                  value={alturaTexto}
+                  disabled={draft.alturaTabla === null}
+                  onChange={(evento) => cambiarAlturaTexto(evento.target.value)}
+                  onBlur={() => draft.alturaTabla !== null && setAlturaTexto(String(draft.alturaTabla))}
+                />
+              </div>
+              {ALTURAS_RAPIDAS.map((altura) => (
+                <Button
+                  key={altura}
+                  type="button"
+                  size="sm"
+                  variant={draft.alturaTabla === altura ? 'default' : 'outline'}
+                  onClick={() => fijarAltura(altura)}
+                >
+                  {altura} px
+                </Button>
+              ))}
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              Entre {ALTURA_TABLA_MINIMA} y {ALTURA_TABLA_MAXIMA} px. También puedes arrastrar la
+              línea del borde inferior de la tabla.
+            </p>
+
+            <div className="space-y-1 border-t pt-4">
+              <h3 className="font-medium">Paginado</h3>
+              <p className="text-xs text-muted-foreground">
+                Filas por página. Si lo cambias desde el pie de la tabla, también se guarda.
+              </p>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="tamano-pagina">Filas por página</Label>
+              <Select
+                value={String(draft.tamanoPagina)}
+                onValueChange={(valor) =>
+                  setDraft((anterior) => ({ ...anterior, tamanoPagina: Number(valor) }))
+                }
+              >
+                <SelectTrigger id="tamano-pagina" className="w-32" aria-label="Filas por página">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {TAMANOS_PAGINA.map((tamano) => (
+                    <SelectItem key={tamano} value={String(tamano)}>
+                      {tamano}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </TabsContent>
         </Tabs>
 
-        <DialogFooter className="flex-wrap gap-2">
+        <DialogFooter className="flex-wrap gap-2 sm:justify-between">
           <Button
             type="button"
             variant="outline"
-            onClick={() => setDraft(crearConfiguracionTablaInicial())}
+            className="text-destructive hover:text-destructive"
+            title="Vuelve a la configuración original de la tabla y la aplica de inmediato"
+            onClick={() => onAplicar(crearConfiguracionInicial(definicion))}
           >
-            Restaurar defaults
+            <RotateCcw className="h-4 w-4" />
+            Restablecer configuración original
           </Button>
-          <Button type="button" variant="outline" onClick={onCerrar}>
-            Cancelar
-          </Button>
-          <Button type="button" onClick={() => onAplicar(copiarConfiguracion(draft))}>
-            Aplicar cambios
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" onClick={onCerrar}>
+              Cancelar
+            </Button>
+            <Button type="button" onClick={() => onAplicar(copiarConfiguracion(draft))}>
+              Aplicar cambios
+            </Button>
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>

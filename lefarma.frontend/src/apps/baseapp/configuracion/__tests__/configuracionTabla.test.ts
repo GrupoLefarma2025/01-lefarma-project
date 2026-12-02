@@ -34,16 +34,24 @@ describe('configuración de tabla del servidor', () => {
       desc: true,
     });
     expect(configuracion.mostrarCabeceras).toBe(true);
+    expect(configuracion.alturaTabla).toBe(600);
+    // Destinos y Valor no se ordenan ni filtran por defecto.
+    expect(configuracion.columnasOrdenables).not.toContain('destinos');
+    expect(configuracion.columnasFiltrables).not.toContain('destinos');
+    expect(configuracion.columnasOrdenables).not.toContain('valor');
   });
 
   it('guarda y recupera la configuración por tabla', () => {
     const configuracion = {
       ...crearConfiguracionTablaInicial(),
       columnasVisibles: ['nombre', 'clave', 'valor'],
-      columnasNoOrdenables: ['clave'],
+      columnasOrdenables: ['nombre', 'destinos'],
+      columnasFiltrables: ['destinos'],
       filtrosVisibles: ['namespace', 'estado'],
       ordenInicial: { campo: 'nombre', desc: false },
       mostrarCabeceras: false,
+      alturaTabla: null,
+      tamanoPagina: 50,
     };
 
     guardarConfiguracionTabla(configuracion);
@@ -95,13 +103,53 @@ describe('configuración de tabla del servidor', () => {
     ]);
   });
 
+  it('traduce el filtro de destinos a las banderas del servidor', () => {
+    expect(
+      filtrosDeColumnas([
+        {
+          columnId: 'destinos',
+          type: 'select',
+          operator: 'contains',
+          value: ['backend', 'sql'],
+          displayLabel: 'Backend, SQL',
+        },
+      ])
+    ).toEqual([
+      { campo: 'disponibleBackend', op: 'eq', valor: true },
+      { campo: 'disponibleSql', op: 'eq', valor: true },
+    ]);
+  });
+
   it('descarta una configuración corrupta y vuelve a los valores iniciales', () => {
     localStorage.setItem(STORAGE_KEY, '{respuesta inválida');
 
     expect(cargarConfiguracionTabla()).toEqual(crearConfiguracionTablaInicial());
   });
 
-  it('sanea columnas, filtros, duplicados y un orden inhabilitado', () => {
+  it('sanea ids sin soporte del servidor y alturas fuera de rango', () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify([
+        {
+          ...crearConfiguracionTablaInicial(),
+          tableId: 'configuracion.variables',
+          columnasOrdenables: ['nombre', 'valor', 'campoInventado'],
+          columnasFiltrables: ['valor', 'destinos'],
+          alturaTabla: 50,
+          tamanoPagina: 37,
+        },
+      ])
+    );
+
+    const configuracion = cargarConfiguracionTabla();
+    expect(configuracion.tamanoPagina).toBe(20);
+
+    expect(configuracion.columnasOrdenables).toEqual(['nombre']);
+    expect(configuracion.columnasFiltrables).toEqual(['destinos']);
+    expect(configuracion.alturaTabla).toBe(240);
+  });
+
+  it('migra la configuración v1 (listas de desactivados, sin altura)', () => {
     localStorage.setItem(
       STORAGE_KEY,
       JSON.stringify([
@@ -120,11 +168,15 @@ describe('configuración de tabla del servidor', () => {
     const configuracion = cargarConfiguracionTabla();
 
     expect(configuracion.columnasVisibles).toEqual(['nombre', 'clave']);
-    expect(configuracion.columnasNoOrdenables).toEqual(['nombre']);
-    expect(configuracion.columnasNoFiltrables).toEqual(['clave']);
+    expect(configuracion.columnasOrdenables).not.toContain('nombre');
+    expect(configuracion.columnasOrdenables).toContain('clave');
+    expect(configuracion.columnasFiltrables).not.toContain('clave');
+    expect(configuracion.columnasFiltrables).toContain('nombre');
+    expect(configuracion.columnasFiltrables).not.toContain('destinos');
     expect(configuracion.filtrosVisibles).toEqual(['namespace']);
     expect(configuracion.ordenInicial.campo).not.toBe('nombre');
     expect(configuracion.ordenInicial.desc).toBe(false);
     expect(configuracion.mostrarCabeceras).toBe(false);
+    expect(configuracion.alturaTabla).toBe(600);
   });
 });
