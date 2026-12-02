@@ -74,6 +74,9 @@ import {
   type FilterConfig as FilterConfigType,
 } from '@/types/table.types';
 import { useConfigStore } from '@/store/configStore';
+
+/** Columnas que no se estiran al llenar el ancho: la selección y la de acciones. */
+const COLUMNAS_ANCHO_FIJO = new Set(['select', 'acciones', 'actions']);
 import { Skeleton } from '@/components/ui/skeleton';
 import { useServerSource } from '@/components/ui/data-table-source/useServerSource';
 import type { DataTableSource, FilaConsulta } from '@/components/ui/data-table-source/types';
@@ -176,6 +179,11 @@ export interface DataTableProps<TData> {
   columnWidths?: Record<string, number>;
   /** Si se indica, cada encabezado tiene un asa en su borde derecho para cambiar su ancho. */
   onColumnWidthsChange?: (widths: Record<string, number>) => void;
+  /**
+   * Con `columnWidths`: si las columnas no llenan el ancho, se estiran en proporción hasta llenarlo
+   * (la de acciones conserva el suyo). Al cambiar un ancho a mano se emiten los anchos que se ven.
+   */
+  fitColumnsToWidth?: boolean;
 
   collapsible?: boolean;
   defaultCollapsed?: boolean;
@@ -449,6 +457,7 @@ function DataTableBase<TData>({
   onHeightChange,
   columnWidths,
   onColumnWidthsChange,
+  fitColumnsToWidth = false,
   collapsible = true,
   defaultCollapsed = false,
   globalFilter = false,
@@ -667,13 +676,39 @@ function DataTableBase<TData>({
   const anchosFijos = columnWidths !== undefined;
   const [anchoArrastre, setAnchoArrastre] = useState<{ id: string; ancho: number } | null>(null);
 
+  // Ancho visible del área con scroll, para estirar las columnas hasta llenarla.
+  const [anchoDisponible, setAnchoDisponible] = useState(0);
+  const ajustarAlAncho = anchosFijos && fitColumnsToWidth;
+  // Ref de callback: el área con scroll puede montarse después (tabla colapsada o sin datos).
+  const [contenedorScroll, setContenedorScroll] = useState<HTMLDivElement | null>(null);
+  const refScroll = useCallback((nodo: HTMLDivElement | null) => {
+    scrollRef.current = nodo;
+    setContenedorScroll(nodo);
+  }, []);
+  useEffect(() => {
+    const contenedor = contenedorScroll;
+    if (!ajustarAlAncho || !contenedor || typeof ResizeObserver === 'undefined') return;
+    // El observador avisa una vez al empezar a observar y luego en cada cambio de tamaño.
+    const observador = new ResizeObserver(() => setAnchoDisponible(contenedor.clientWidth));
+    observador.observe(contenedor);
+    return () => observador.disconnect();
+  }, [ajustarAlAncho, contenedorScroll]);
+
+  const anchoBase = (columna: { id: string; getSize: () => number }) =>
+    columnWidths?.[columna.id] ?? columna.getSize();
+
   const anchoColumna = (columna: { id: string; getSize: () => number }) =>
     anchoArrastre?.id === columna.id
       ? anchoArrastre.ancho
-      : (columnWidths?.[columna.id] ?? columna.getSize());
+      : (anchosAlAncho?.[columna.id] ?? anchoBase(columna));
 
   const cambiarAnchoColumna = (id: string, ancho: number) => {
-    onColumnWidthsChange?.({ ...columnWidths, [id]: limitarAnchoColumna(ancho) });
+    // Si las columnas estaban estiradas, se guardan los anchos que se ven para que no salten.
+    onColumnWidthsChange?.({
+      ...columnWidths,
+      ...anchosAlAncho,
+      [id]: limitarAnchoColumna(ancho),
+    });
   };
 
   const iniciarAnchoColumna = (
@@ -931,6 +966,31 @@ function DataTableBase<TData>({
     ...(manualSorting ? { manualSorting: true as const } : {}),
     ...(manualFiltering ? { manualFiltering: true as const } : {}),
   });
+
+  /** Anchos estirados en proporción para llenar el ancho disponible; `null` si no hace falta. */
+  const anchosAlAncho = (() => {
+    if (!ajustarAlAncho || anchoDisponible <= 0) return null;
+    const columnas = table.getVisibleLeafColumns();
+    const total = columnas.reduce((suma, columna) => suma + anchoBase(columna), 0);
+    const elasticas = columnas.filter((columna) => !COLUMNAS_ANCHO_FIJO.has(columna.id));
+    const totalElasticas = elasticas.reduce((suma, columna) => suma + anchoBase(columna), 0);
+    const libre = Math.floor(anchoDisponible - total);
+    if (libre <= 0 || totalElasticas <= 0) return null;
+    const anchos: Record<string, number> = {};
+    let repartido = 0;
+    for (const columna of columnas) {
+      const base = anchoBase(columna);
+      const extra = COLUMNAS_ANCHO_FIJO.has(columna.id)
+        ? 0
+        : Math.floor((libre * base) / totalElasticas);
+      anchos[columna.id] = base + extra;
+      repartido += extra;
+    }
+    // Lo que se pierde al redondear va a la última columna elástica.
+    const ultima = elasticas[elasticas.length - 1];
+    anchos[ultima.id] += libre - repartido;
+    return anchos;
+  })();
 
   const analisisCabeceros = (() => {
     const advertencias: string[] = [];
@@ -1460,7 +1520,7 @@ function DataTableBase<TData>({
             </div>
           )}
           <div
-            ref={scrollRef}
+            ref={refScroll}
             className="overflow-auto"
             style={alturaVisible ? { height: alturaVisible } : undefined}
           >
