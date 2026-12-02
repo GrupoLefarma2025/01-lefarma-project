@@ -10,6 +10,7 @@ import { ConnectionLostOverlay } from '@/components/connection/ConnectionLostOve
 import { startConnectivityWatchers } from '@/shared/connection/connectionStore';
 import { ConfigSyncProvider } from '@/shared/configuracion/ConfigSyncProvider';
 import { ErrorBoundary } from './shared/telemetria/ErrorBoundary';
+import { RecargaPorVersionNueva } from './shared/version/RecargaPorVersionNueva';
 
 function NavigationRegistrar() {
   const navigate = useNavigate();
@@ -43,6 +44,7 @@ function App() {
   return (
     <BrowserRouter basename={import.meta.env.BASE_URL}>
       <NavigationRegistrar />
+      <RecargaPorVersionNueva />
       <ConfigSyncProvider>
         <ErrorBoundary>
           <BaseAppRoutes />

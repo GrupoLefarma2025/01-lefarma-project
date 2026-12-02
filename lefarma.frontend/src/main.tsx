@@ -6,8 +6,10 @@ import './index_educacion_medica.css'
 import App from './App.tsx'
 import { iniciarTelemetria } from './shared/telemetria/iniciarTelemetria'
 import { useAuthStore } from './shared/auth/authStore'
+import { iniciarDeteccionDeVersion } from './shared/version/deteccionVersion'
 
 iniciarTelemetria()
+iniciarDeteccionDeVersion()
 
 useAuthStore.getState().initialize()
 
