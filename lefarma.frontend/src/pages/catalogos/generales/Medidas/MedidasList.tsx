@@ -1,15 +1,5 @@
 ﻿import { useState, useEffect } from 'react';
-import { DataTable } from '@/components/ui/data-table';
-import type { ColumnDef } from '@/components/ui/data-table';
-import {
-  Ruler,
-  Plus,
-  Pencil,
-  Trash2,
-  Loader2,
-  RefreshCcw,
-  ArrowRightLeft,
-} from 'lucide-react';
+import { Ruler, Plus, Loader2, ArrowRightLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
@@ -40,6 +30,27 @@ import { toast } from 'sonner';
 import { usePageTitle } from '@/hooks/usePageTitle';
 import { toApiError } from '@/utils/errors';
 import { PermissionElement } from '@/components/permissions/PermissionElement';
+import { BadgeEstado, TablaServidor } from '@/components/table/TablaServidor';
+import {
+  FILTRO_ESTADO,
+  cargarOpcionesCatalogo,
+  filaComo,
+  type FiltroBarraServidor,
+} from '@/components/table/filtrosTablaServidor';
+import {
+  CABECEROS_MEDIOS_MEDIDAS,
+  CABECEROS_SUPERIORES_MEDIDAS,
+  DEFINICION_TABLA_MEDIDAS,
+  FUENTE_MEDIDAS,
+  TIPOS_FILTRO_MEDIDAS,
+} from './medidasTabla';
+import {
+  CABECEROS_MEDIOS_UNIDADES_MEDIDA,
+  CABECEROS_SUPERIORES_UNIDADES_MEDIDA,
+  DEFINICION_TABLA_UNIDADES_MEDIDA,
+  FUENTE_UNIDADES_MEDIDA,
+  TIPOS_FILTRO_UNIDADES_MEDIDA,
+} from './unidadesMedidaTabla';
 
 const ENDPOINT = '/catalogos/Medidas';
 const UNIDADES_ENDPOINT = '/catalogos/UnidadesMedida';
@@ -64,21 +75,41 @@ type MedidaRequest = MedidaFormValues & { idMedida: number };
 type UnidadMedidaFormValues = z.infer<typeof unidadMedidaSchema>;
 type UnidadMedidaRequest = UnidadMedidaFormValues & { idUnidadMedida: number };
 
+/** Fila de medidas del motor de consultas: trae cuántas unidades tiene. */
+type FilaMedida = Medida & { unidades: number };
+
+const medidaDeFila = filaComo<FilaMedida>;
+const unidadDeFila = filaComo<UnidadMedida>;
+
+const FILTROS_BARRA_UNIDADES: FiltroBarraServidor[] = [
+  {
+    id: 'medida',
+    label: 'Filtrar por medida',
+    placeholder: 'Medida',
+    className: 'w-[190px]',
+    cargarOpciones: cargarOpcionesCatalogo<Medida>(ENDPOINT, 'Todas las medidas', (medida) => ({
+      value: String(medida.idMedida),
+      label: medida.nombre,
+    })),
+    aFiltros: (valor) => [{ campo: 'idMedida', op: 'eq', valor: Number(valor) }],
+  },
+  FILTRO_ESTADO,
+];
+
 export default function MedidasList() {
   usePageTitle('Medidas', 'Gestión de medidas del catálogo general');
+  // Las medidas se siguen cargando completas para los selectores de los modales.
   const [medidas, setMedidas] = useState<Medida[]>([]);
-  const [unidadesMedida, setUnidadesMedida] = useState<UnidadMedida[]>([]);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [isSaving, setIsSaving] = useState(false);
   const [isSavingUnidad, setIsSavingUnidad] = useState(false);
-  const [searchMedidas, setSearchMedidas] = useState('');
-  const [searchUnidades, setSearchUnidades] = useState('');
   const [isEditing, setIsEditing] = useState(false);
   const [medidaId, setMedidaId] = useState(0);
   const [isEditingUnidad, setIsEditingUnidad] = useState(false);
   const [unidadMedidaId, setUnidadMedidaId] = useState(0);
   const [modalUnidadOpen, setModalUnidadOpen] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
-  const [reasignarUnidadId, setReasignarUnidadId] = useState<number | null>(null);
+  const [unidadReasignar, setUnidadReasignar] = useState<UnidadMedida | null>(null);
 
   const formMedida = useForm<MedidaFormValues>({
     resolver: zodResolver(medidasSchema),
@@ -106,7 +137,6 @@ export default function MedidasList() {
 
   useEffect(() => {
     fetchMedidas();
-    fetchUnidadesMedida();
   }, []);
 
   const fetchMedidas = async () => {
@@ -121,16 +151,10 @@ export default function MedidasList() {
     }
   };
 
-  const fetchUnidadesMedida = async () => {
-    try {
-      const response = await API.get<ApiResponse<UnidadMedida[]>>(UNIDADES_ENDPOINT);
-      if (response.data.success) {
-        setUnidadesMedida(response.data.data || []);
-      }
-    } catch (error: unknown) {
-      const err = toApiError(error);
-      toast.error(err.message ?? 'Error al cargar las unidades de medida');
-    }
+  /** Vuelve a pedir las dos tablas (el conteo de unidades cambia) y las medidas de los selectores. */
+  const recargar = () => {
+    setRefreshKey((actual) => actual + 1);
+    void fetchMedidas();
   };
 
   const handleNuevaMedida = () => {
@@ -140,18 +164,15 @@ export default function MedidasList() {
     setModalOpen(true);
   };
 
-  const handleEditMedida = (id: number) => {
-    const medida = medidas.find((t) => t.idMedida === id);
-    if (medida) {
-      setMedidaId(id);
-      formMedida.reset({
-        nombre: medida.nombre,
-        descripcion: medida.descripcion || '',
-        activo: medida.activo,
-      });
-      setIsEditing(true);
-      setModalOpen(true);
-    }
+  const handleEditMedida = (medida: Medida) => {
+    setMedidaId(medida.idMedida);
+    formMedida.reset({
+      nombre: medida.nombre,
+      descripcion: medida.descripcion || '',
+      activo: medida.activo,
+    });
+    setIsEditing(true);
+    setModalOpen(true);
   };
 
   const handleSaveMedida = async (values: MedidaFormValues) => {
@@ -165,7 +186,7 @@ export default function MedidasList() {
       if (response.data.success) {
         toast.success(isEditing ? 'Medida actualizada.' : 'Medida creada.');
         setModalOpen(false);
-        await fetchMedidas();
+        recargar();
       } else {
         toast.error(response.data.message ?? 'Error al guardar');
       }
@@ -183,7 +204,7 @@ export default function MedidasList() {
       const response = await API.delete<ApiResponse<void>>(`${ENDPOINT}/${id}`);
       if (response.data.success) {
         toast.success('Medida eliminada');
-        fetchMedidas();
+        recargar();
       }
     } catch (error: unknown) {
       const err = toApiError(error);
@@ -241,8 +262,7 @@ export default function MedidasList() {
       if (response.data.success) {
         toast.success(isEditingUnidad ? 'Unidad actualizada.' : 'Unidad creada.');
         handleCancelarUnidad();
-        await fetchUnidadesMedida();
-        await fetchMedidas();
+        recargar();
       } else {
         toast.error(response.data.message ?? 'Error al guardar');
       }
@@ -260,8 +280,7 @@ export default function MedidasList() {
       const response = await API.delete<ApiResponse<void>>(`${UNIDADES_ENDPOINT}/${id}`);
       if (response.data.success) {
         toast.success('Unidad eliminada');
-        await fetchUnidadesMedida();
-        await fetchMedidas();
+        recargar();
       }
     } catch (error: unknown) {
       const err = toApiError(error);
@@ -269,42 +288,35 @@ export default function MedidasList() {
     }
   };
 
-  const handleAbrirReasignar = (idUnidadMedida: number) => {
-    setReasignarUnidadId(idUnidadMedida);
-    const unidad = unidadesMedida.find((u) => u.idUnidadMedida === idUnidadMedida);
-    formReasignar.reset({ idMedida: unidad?.idMedida || 0 });
+  const handleAbrirReasignar = (unidad: UnidadMedida) => {
+    setUnidadReasignar(unidad);
+    formReasignar.reset({ idMedida: unidad.idMedida || 0 });
   };
 
   const handleCerrarReasignar = () => {
-    setReasignarUnidadId(null);
+    setUnidadReasignar(null);
     formReasignar.reset({ idMedida: 0 });
   };
 
   const handleReasignar = async (values: { idMedida: number }) => {
-    if (!reasignarUnidadId || !values.idMedida) return;
+    const unidad = unidadReasignar;
+    if (!unidad || !values.idMedida) return;
     setIsSavingUnidad(true);
     try {
-      const unidad = unidadesMedida.find((u) => u.idUnidadMedida === reasignarUnidadId);
-      if (!unidad) {
-        toast.error('Unidad no encontrada');
-        setIsSavingUnidad(false);
-        return;
-      }
       const payload = {
-        idUnidadMedida: reasignarUnidadId,
+        idUnidadMedida: unidad.idUnidadMedida,
         idMedida: values.idMedida,
         nombre: unidad.nombre,
         abreviatura: unidad.abreviatura,
         descripcion: unidad.descripcion || '',
         activo: unidad.activo,
       };
-      const response = await API.put(`${UNIDADES_ENDPOINT}/${reasignarUnidadId}`, payload);
+      const response = await API.put(`${UNIDADES_ENDPOINT}/${unidad.idUnidadMedida}`, payload);
 
       if (response.data.success) {
         toast.success('Unidad reasignada correctamente');
         handleCerrarReasignar();
-        await fetchUnidadesMedida();
-        await fetchMedidas();
+        recargar();
       } else {
         toast.error(response.data.message ?? 'Error al reasignar');
       }
@@ -316,221 +328,113 @@ export default function MedidasList() {
     }
   };
 
-  const filteredMedidas = medidas.filter(
-    (m) =>
-      m.nombre.toLowerCase().includes(searchMedidas.toLowerCase()) ||
-      m.descripcion?.toLowerCase().includes(searchMedidas.toLowerCase())
-  );
-
-  const filteredUnidades = unidadesMedida.filter(
-    (u) =>
-      u.nombre.toLowerCase().includes(searchUnidades.toLowerCase()) ||
-      u.abreviatura.toLowerCase().includes(searchUnidades.toLowerCase())
-  );
-
-  const medidaColumns: ColumnDef<Medida>[] = [
-    {
-      accessorKey: 'nombre',
-      header: 'Medida',
-      cell: ({ row }) => (
-        <div className="flex items-center gap-3">
-          <div className="rounded-lg bg-muted p-2">
-            <Ruler className="h-4 w-4" />
-          </div>
-          <span className="font-medium">{row.original.nombre}</span>
-        </div>
-      ),
-    },
-    {
-      accessorKey: 'descripcion',
-      header: 'Descripción',
-      cell: ({ row }) => (
-        <span className="text-muted-foreground">{row.original.descripcion || '—'}</span>
-      ),
-    },
-    {
-      id: 'unidades',
-      header: 'Unidades',
-      cell: ({ row }) => {
-        const unidades = row.original.unidadesMedida?.filter((u) => u.activo) || [];
-        return unidades.length > 0 ? (
-          <div className="flex flex-wrap gap-1">
-            {unidades.slice(0, 5).map((u) => (
-              <Badge key={u.idUnidadMedida} variant="outline" className="text-xs">
-                {u.abreviatura}
-              </Badge>
-            ))}
-            {unidades.length > 5 && (
-              <Badge variant="secondary" className="text-xs">
-                +{unidades.length - 5}
-              </Badge>
-            )}
-          </div>
-        ) : (
-          <span className="text-xs text-muted-foreground">Sin unidades</span>
-        );
-      },
-    },
-    {
-      accessorKey: 'activo',
-      header: 'Estado',
-      cell: ({ row }) => (
-        <Badge variant={row.original.activo ? 'default' : 'secondary'} className="h-5">
-          {row.original.activo ? 'Activo' : 'Inactivo'}
-        </Badge>
-      ),
-    },
-    {
-      id: 'actions',
-      header: '',
-      cell: ({ row }) => (
-        <div className="flex gap-1">
-          <PermissionElement require={['medidas.editar']}>
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-7"
-              onClick={() => handleEditMedida(row.original.idMedida)}
-            >
-              <Pencil className="h-3 w-3" />
-            </Button>
-          </PermissionElement>
-          <PermissionElement require={['medidas.eliminar']}>
-            <Button
-              size="sm"
-              variant="destructive"
-              className="h-7"
-              onClick={() => handleDeleteMedida(row.original.idMedida)}
-            >
-              <Trash2 className="h-3 w-3" />
-            </Button>
-          </PermissionElement>
-        </div>
-      ),
-    },
-  ];
-
-  const unidadColumns: ColumnDef<UnidadMedida>[] = [
-    {
-      accessorKey: 'nombre',
-      header: 'Nombre',
-      cell: ({ row }) => <span className="font-medium">{row.original.nombre}</span>,
-    },
-    {
-      accessorKey: 'abreviatura',
-      header: 'Abreviatura',
-      cell: ({ row }) => <Badge variant="outline">{row.original.abreviatura}</Badge>,
-    },
-    {
-      accessorKey: 'idMedida',
-      header: 'Medida',
-      cell: ({ row }) => {
-        const medida = medidas.find((m) => m.idMedida === row.original.idMedida);
-        return <span>{medida?.nombre || '—'}</span>;
-      },
-    },
-    {
-      accessorKey: 'activo',
-      header: 'Estado',
-      cell: ({ row }) => (
-        <Badge variant={row.original.activo ? 'default' : 'secondary'} className="h-5">
-          {row.original.activo ? 'Activo' : 'Inactivo'}
-        </Badge>
-      ),
-    },
-    {
-      id: 'actions',
-      header: '',
-      cell: ({ row }) => (
-        <div className="flex gap-1">
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-7 w-7 p-0"
-            onClick={() => handleAbrirReasignar(row.original.idUnidadMedida)}
-            title="Reasignar"
-          >
-            <ArrowRightLeft className="h-3 w-3" />
-          </Button>
-          <PermissionElement require={['unidades-medida.editar']}>
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-7"
-              onClick={() => handleEditUnidad(row.original)}
-            >
-              <Pencil className="h-3 w-3" />
-            </Button>
-          </PermissionElement>
-          <PermissionElement require={['unidades-medida.eliminar']}>
-            <Button
-              size="sm"
-              variant="destructive"
-              className="h-7"
-              onClick={() => handleDeleteUnidad(row.original.idUnidadMedida)}
-            >
-              <Trash2 className="h-3 w-3" />
-            </Button>
-          </PermissionElement>
-        </div>
-      ),
-    },
-  ];
-
   return (
     <div className="space-y-8">
-      {}
-      <div className="space-y-4">
+      <section className="space-y-4">
         <div className="flex items-center justify-between gap-4">
           <h2 className="text-lg font-semibold">Medidas</h2>
-          <div className="flex items-center gap-2">
-            <Input
-              placeholder="Buscar medidas..."
-              className="w-48"
-              value={searchMedidas}
-              onChange={(e) => setSearchMedidas(e.target.value)}
-            />
-            <Button size="sm" variant="outline" onClick={fetchMedidas}>
-              <RefreshCcw className="h-3 w-3" />
+          <PermissionElement require={['medidas.crear']}>
+            <Button size="sm" onClick={handleNuevaMedida}>
+              <Plus className="mr-1 h-3 w-3" /> Nueva Medida
             </Button>
-            <PermissionElement require={['medidas.crear']}>
-              <Button size="sm" onClick={handleNuevaMedida}>
-                <Plus className="mr-1 h-3 w-3" /> Nueva Medida
-              </Button>
-            </PermissionElement>
-          </div>
+          </PermissionElement>
         </div>
 
-        <DataTable columns={medidaColumns} data={filteredMedidas} showRowCount />
-      </div>
+        <TablaServidor
+          definicion={DEFINICION_TABLA_MEDIDAS}
+          fuente={FUENTE_MEDIDAS}
+          busqueda={{ placeholder: 'Buscar por nombre o descripción…', ariaLabel: 'Buscar medidas' }}
+          filtrosBarra={[FILTRO_ESTADO]}
+          cabecerosSuperiores={CABECEROS_SUPERIORES_MEDIDAS}
+          cabecerosMedios={CABECEROS_MEDIOS_MEDIDAS}
+          tiposFiltro={TIPOS_FILTRO_MEDIDAS}
+          refreshKey={refreshKey}
+          renderers={{
+            nombre: (fila) => (
+              <div className="flex items-center gap-2">
+                <div className="rounded-md bg-muted p-1.5">
+                  <Ruler className="h-3.5 w-3.5 text-foreground" />
+                </div>
+                <span className="text-sm font-medium">{medidaDeFila(fila).nombre}</span>
+              </div>
+            ),
+            unidades: (fila) => {
+              const unidades = medidaDeFila(fila).unidades;
+              return unidades > 0 ? (
+                <Badge variant="outline" className="tabular-nums">
+                  {unidades} {unidades === 1 ? 'unidad' : 'unidades'}
+                </Badge>
+              ) : (
+                <span className="text-xs text-muted-foreground">Sin unidades</span>
+              );
+            },
+            activo: (fila) => <BadgeEstado activo={medidaDeFila(fila).activo} femenino />,
+          }}
+          acciones={{
+            editar: (fila) => handleEditMedida(medidaDeFila(fila)),
+            eliminar: (fila) => void handleDeleteMedida(medidaDeFila(fila).idMedida),
+          }}
+          vacio={{
+            icono: <Ruler className="h-10 w-10" />,
+            titulo: 'No hay medidas registradas',
+            descripcion: 'Agrega una medida o cambia los filtros.',
+          }}
+        />
+      </section>
 
-      {}
       <div className="border-t" />
 
-      {}
-      <div className="space-y-4">
+      <section className="space-y-4">
         <div className="flex items-center justify-between gap-4">
           <h2 className="text-lg font-semibold">Unidades de Medida</h2>
-          <div className="flex items-center gap-2">
-            <Input
-              placeholder="Buscar unidades..."
-              className="w-48"
-              value={searchUnidades}
-              onChange={(e) => setSearchUnidades(e.target.value)}
-            />
-            <Button size="sm" variant="outline" onClick={fetchUnidadesMedida}>
-              <RefreshCcw className="h-3 w-3" />
+          <PermissionElement require={['unidades-medida.crear']}>
+            <Button size="sm" onClick={handleNuevaUnidad}>
+              <Plus className="mr-1 h-3 w-3" /> Nueva Unidad
             </Button>
-            <PermissionElement require={['unidades-medida.crear']}>
-              <Button size="sm" onClick={handleNuevaUnidad}>
-                <Plus className="mr-1 h-3 w-3" /> Nueva Unidad
-              </Button>
-            </PermissionElement>
-          </div>
+          </PermissionElement>
         </div>
 
-        <DataTable columns={unidadColumns} data={filteredUnidades} showRowCount />
-      </div>
+        <TablaServidor
+          definicion={DEFINICION_TABLA_UNIDADES_MEDIDA}
+          fuente={FUENTE_UNIDADES_MEDIDA}
+          busqueda={{
+            placeholder: 'Buscar por nombre, abreviatura, medida o descripción…',
+            ariaLabel: 'Buscar unidades de medida',
+          }}
+          filtrosBarra={FILTROS_BARRA_UNIDADES}
+          cabecerosSuperiores={CABECEROS_SUPERIORES_UNIDADES_MEDIDA}
+          cabecerosMedios={CABECEROS_MEDIOS_UNIDADES_MEDIDA}
+          tiposFiltro={TIPOS_FILTRO_UNIDADES_MEDIDA}
+          columnasTecnicas={['idMedida']}
+          refreshKey={refreshKey}
+          renderers={{
+            nombre: (fila) => <span className="text-sm font-medium">{unidadDeFila(fila).nombre}</span>,
+            abreviatura: (fila) => <Badge variant="outline">{unidadDeFila(fila).abreviatura}</Badge>,
+            activo: (fila) => <BadgeEstado activo={unidadDeFila(fila).activo} femenino />,
+          }}
+          acciones={{
+            editar: (fila) => handleEditUnidad(unidadDeFila(fila)),
+            eliminar: (fila) => void handleDeleteUnidad(unidadDeFila(fila).idUnidadMedida),
+          }}
+          accionesExtra={(fila) => (
+            <Button
+              size="icon"
+              variant="ghost"
+              className="h-8 w-8"
+              onClick={() => handleAbrirReasignar(unidadDeFila(fila))}
+              title="Reasignar a otra medida"
+              aria-label={`Reasignar ${unidadDeFila(fila).nombre} a otra medida`}
+            >
+              <ArrowRightLeft className="h-4 w-4" />
+            </Button>
+          )}
+          vacio={{
+            icono: <Ruler className="h-10 w-10" />,
+            titulo: 'No hay unidades de medida registradas',
+            descripcion: 'Agrega una unidad o cambia los filtros.',
+          }}
+        />
+      </section>
 
       {}
       <Modal
@@ -701,7 +605,7 @@ export default function MedidasList() {
       {}
       <Modal
         id="modal-reasignar-unidad"
-        open={reasignarUnidadId !== null}
+        open={unidadReasignar !== null}
         setOpen={(open) => !open && handleCerrarReasignar()}
         title="Reasignar Unidad de Medida"
         size="sm"

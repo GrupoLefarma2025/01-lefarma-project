@@ -1,11 +1,8 @@
-import { useState, useEffect, useMemo } from 'react';
-import { DataTable } from '@/components/ui/data-table';
-import type { ColumnDef } from '@/components/ui/data-table';
-import { FileText, Plus, Pencil, Trash2, Search, Loader2, RefreshCcw, HelpCircle, X } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { FileText, Plus, Loader2, HelpCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
-import { Badge } from '@/components/ui/badge';
 import { API } from '@/shared/api/apiClient';
 import { ApiResponse } from '@/types/api.types';
 import type { Empresa } from '@/types/catalogo.types';
@@ -33,6 +30,22 @@ import { toast } from 'sonner';
 import { usePageTitle } from '@/hooks/usePageTitle';
 import { toApiError } from '@/utils/errors';
 import { PermissionElement } from '@/components/permissions/PermissionElement';
+import { BadgeEstado, TablaServidor } from '@/components/table/TablaServidor';
+import {
+  FILTRO_ESTADO,
+  SIN_FILTRO,
+  cargarOpcionesCatalogo,
+  filaComo,
+  filtroEmpresa,
+  type FiltroBarraServidor,
+} from '@/components/table/filtrosTablaServidor';
+import {
+  CABECEROS_MEDIOS_CUENTAS_CONTABLES,
+  CABECEROS_SUPERIORES_CUENTAS_CONTABLES,
+  DEFINICION_TABLA_CUENTAS_CONTABLES,
+  FUENTE_CUENTAS_CONTABLES,
+  TIPOS_FILTRO_CUENTAS_CONTABLES,
+} from './cuentasContablesTabla';
 import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from '@/components/ui/tooltip';
 
 const ENDPOINT = '/catalogos/CuentasContables';
@@ -105,15 +118,39 @@ type CuentaContableRequest = Omit<CuentaContableFormValues, 'nivel3' | 'nivel4'>
   cuenta: string;
 };
 
+const cuentaDeFila = filaComo<CuentaContable>;
+
+const FILTROS_BARRA_CUENTAS: FiltroBarraServidor[] = [
+  {
+    id: 'nivel1',
+    label: 'Filtrar por cuenta mayor',
+    placeholder: 'Cuenta mayor (AAA)',
+    className: 'w-[230px]',
+    opciones: [{ value: SIN_FILTRO, label: 'Todas las cuentas mayores' }, ...NIVEL1_OPTIONS],
+    aFiltros: (valor) => [{ campo: 'nivel1', op: 'eq', valor }],
+  },
+  filtroEmpresa(),
+  {
+    id: 'centroCosto',
+    label: 'Filtrar por centro de costo',
+    placeholder: 'Centro de costo',
+    className: 'w-[200px]',
+    cargarOpciones: cargarOpcionesCatalogo<CentroCosto>(
+      CENTROS_COSTO_ENDPOINT,
+      'Todos los centros de costo',
+      (centro) => ({ value: String(centro.idCentroCosto), label: centro.nombre })
+    ),
+    aFiltros: (valor) => [{ campo: 'centroCostoId', op: 'eq', valor: Number(valor) }],
+  },
+  FILTRO_ESTADO,
+];
+
 export default function CuentasContablesList() {
   usePageTitle('Cuentas Contables', 'Catálogo contable del sistema');
-  const [cuentas, setCuentas] = useState<CuentaContable[]>([]);
   const [empresas, setEmpresas] = useState<Empresa[]>([]);
   const [centrosCosto, setCentrosCosto] = useState<CentroCosto[]>([]);
-  const [loading, setLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
-  const [search, setSearch] = useState('');
-  const [nivel1Filter, setNivel1Filter] = useState<string>('');
+  const [refreshKey, setRefreshKey] = useState(0);
   const [isEditing, setIsEditing] = useState(false);
   const [cuentaId, setCuentaId] = useState(0);
   const [modalOpen, setModalOpen] = useState(false);
@@ -132,20 +169,7 @@ export default function CuentasContablesList() {
     },
   });
 
-  const fetchCuentas = async () => {
-    try {
-      setLoading(true);
-      const response = await API.get<ApiResponse<CuentaContable[]>>(ENDPOINT);
-      if (response.data.success) {
-        setCuentas(response.data.data || []);
-      }
-    } catch (error: unknown) {
-      const err = toApiError(error);
-      toast.error(err.message ?? 'Error al cargar las cuentas contables');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const recargar = () => setRefreshKey((actual) => actual + 1);
 
   const fetchCentrosCosto = async () => {
     try {
@@ -168,7 +192,6 @@ export default function CuentasContablesList() {
   };
 
   useEffect(() => {
-    fetchCuentas();
     fetchCentrosCosto();
     fetchEmpresas();
   }, []);
@@ -189,24 +212,21 @@ export default function CuentasContablesList() {
     setModalOpen(true);
   };
 
-  const handleEditCuenta = (id: number) => {
-    const cuenta = cuentas.find((c) => c.idCuentaContable === id);
-    if (cuenta) {
-      setCuentaId(cuenta.idCuentaContable);
-      const parts = parseCuenta(cuenta.cuenta);
-      form.reset({
-        nivel1: parts.nivel1,
-        nivel2: parts.nivel2,
-        nivel3: parts.nivel3,
-        nivel4: parts.nivel4,
-        descripcion: cuenta.descripcion,
-        idEmpresa: cuenta.idEmpresa ?? null,
-        centroCostoId: cuenta.centroCostoId,
-        activo: cuenta.activo,
-      });
-      setIsEditing(true);
-      setModalOpen(true);
-    }
+  const handleEditCuenta = (cuenta: CuentaContable) => {
+    setCuentaId(cuenta.idCuentaContable);
+    const parts = parseCuenta(cuenta.cuenta);
+    form.reset({
+      nivel1: parts.nivel1,
+      nivel2: parts.nivel2,
+      nivel3: parts.nivel3,
+      nivel4: parts.nivel4,
+      descripcion: cuenta.descripcion,
+      idEmpresa: cuenta.idEmpresa ?? null,
+      centroCostoId: cuenta.centroCostoId,
+      activo: cuenta.activo,
+    });
+    setIsEditing(true);
+    setModalOpen(true);
   };
 
   const handleSaveCuenta = async (values: CuentaContableFormValues) => {
@@ -240,7 +260,7 @@ export default function CuentasContablesList() {
             : 'Cuenta contable creada correctamente.',
         );
         setModalOpen(false);
-        await fetchCuentas();
+        recargar();
       } else {
         toast.error(response.data.message ?? 'Error al guardar la cuenta contable');
       }
@@ -263,7 +283,7 @@ export default function CuentasContablesList() {
       const response = await API.delete<ApiResponse<void>>(`${ENDPOINT}/${id}`);
       if (response.data.success) {
         toast.success('Cuenta contable eliminada correctamente');
-        fetchCuentas();
+        recargar();
       }
     } catch (error: unknown) {
       const err = toApiError(error);
@@ -271,186 +291,35 @@ export default function CuentasContablesList() {
     }
   };
 
-  const nivel1Options = useMemo(() => {
-    const seen = new Set<string>();
-    return cuentas
-      .map((c) => c.nivel1)
-      .filter((n) => n && !seen.has(n) && seen.add(n))
-      .sort();
-  }, [cuentas]);
-
-  const filteredCuentas = useMemo(() => {
-    return cuentas.filter((c) => {
-      const matchesSearch =
-        c.cuenta.toLowerCase().includes(search.toLowerCase()) ||
-        c.descripcion.toLowerCase().includes(search.toLowerCase());
-      const matchesNivel1 = !nivel1Filter || c.nivel1 === nivel1Filter;
-      return matchesSearch && matchesNivel1;
-    });
-  }, [cuentas, search, nivel1Filter]);
-
-  const columns: ColumnDef<CuentaContable>[] = [
-    {
-      accessorKey: 'cuenta',
-      header: 'Cuenta',
-      cell: ({ row }) => (
-        <div className="flex items-center gap-3">
-          <div className="rounded-lg bg-muted p-2">
-            <FileText className="h-4 w-4 text-foreground" />
-          </div>
-          <div className="flex flex-col">
-            <span className="text-sm font-mono font-medium">{row.original.cuenta}</span>
-            {row.original.empresaNombre && (
-              <span className="text-xs text-muted-foreground">{row.original.empresaNombre}</span>
-            )}
-          </div>
-        </div>
-      ),
-    },
-    {
-      accessorKey: 'descripcion',
-      header: 'Descripción',
-      cell: ({ row }) => <span className="text-sm">{row.original.descripcion}</span>,
-    },
-    {
-      accessorKey: 'nivel1',
-      header: 'Cuenta Mayor (AAA)',
-      cell: ({ row }) => (
-        <span className="text-sm font-mono text-muted-foreground">{row.original.nivel1}</span>
-      ),
-    },
-    {
-      accessorKey: 'nivel2',
-      header: 'Sub-cuenta (BBB)',
-      cell: ({ row }) => (
-        <span className="text-sm font-mono text-muted-foreground">{row.original.nivel2}</span>
-      ),
-    },
-    {
-      accessorKey: 'centroCosto',
-      id: 'centroCosto',
-      header: 'Centro de Costo',
-      cell: ({ row }) => {
-        const nombre =
-          row.original.centroCostoNombre ||
-          row.original.centroCosto?.nombre ||
-          '—';
-        return (
-          <span className="text-sm text-muted-foreground">{nombre}</span>
-        );
-      },
-    },
-    {
-      accessorKey: 'activo',
-      header: 'Estado',
-      cell: ({ row }) => (
-        <Badge
-          variant={row.original.activo ? 'default' : 'secondary'}
-          className="h-5"
-        >
-          {row.original.activo ? 'Activo' : 'Inactivo'}
-        </Badge>
-      ),
-    },
-    {
-      id: 'actions',
-      header: '',
-      cell: ({ row }) => (
-        <div className="flex items-center gap-2">
-          <PermissionElement require={['cuentas-contables.editar']}>
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-8 gap-1.5"
-              onClick={() => handleEditCuenta(row.original.idCuentaContable)}
-            >
-              <Pencil className="h-3.5 w-3.5" />
-              Editar
-            </Button>
-          </PermissionElement>
-          <PermissionElement require={['cuentas-contables.eliminar']}>
-            <Button
-              size="sm"
-              variant="destructive"
-              className="h-8 gap-1.5"
-              onClick={() => handleDeleteCuenta(row.original.idCuentaContable)}
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              Eliminar
-            </Button>
-          </PermissionElement>
-        </div>
-      ),
-    },
-  ];
-
   return (
     <TooltipProvider>
       <div className="space-y-6">
-        {}
-        <div className="flex items-center justify-between gap-4 flex-wrap">
-          <div className="relative max-w-sm flex-1">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              placeholder="Buscar por cuenta o descripción..."
-              className="pl-10 pr-10"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <div className="absolute right-3 top-1/2 -translate-y-1/2 cursor-help text-muted-foreground hover:text-foreground">
-                  <HelpCircle className="h-4 w-4" />
+        <div className="flex items-center justify-end gap-2">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button variant="ghost" size="icon" aria-label="Formato de cuenta">
+                <HelpCircle className="h-4 w-4" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom" className="max-w-xs">
+              <div className="space-y-2">
+                <p className="font-semibold text-xs">Formato de Cuenta: AAA-BBB-CCC-DD</p>
+                <div className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 text-xs">
+                  <span className="font-mono font-bold">AAA</span>
+                  <span>Cuenta mayor (AAA)</span>
+                  <span className="font-mono font-bold">BBB</span>
+                  <span>Sub-cuenta</span>
+                  <span className="font-mono font-bold">CCC</span>
+                  <span>Analítica</span>
+                  <span className="font-mono font-bold">DD</span>
+                  <span>Auxiliar</span>
                 </div>
-              </TooltipTrigger>
-              <TooltipContent side="top" className="max-w-xs">
-                <div className="space-y-2">
-                  <p className="font-semibold text-xs">Formato de Cuenta: AAA-BBB-CCC-DD</p>
-                  <div className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 text-xs">
-                    <span className="font-mono font-bold">AAA</span>
-                    <span>Cuenta mayor (AAA)</span>
-                    <span className="font-mono font-bold">BBB</span>
-                    <span>Sub-cuenta</span>
-                    <span className="font-mono font-bold">CCC</span>
-                    <span>Analítica</span>
-                    <span className="font-mono font-bold">DD</span>
-                    <span>Auxiliar</span>
-                  </div>
-                  <p className="text-xs text-muted-foreground pt-1 border-t">
-                    Ejemplo: 601-001-001-01
-                  </p>
-                </div>
-              </TooltipContent>
-            </Tooltip>
-          </div>
-
-          {nivel1Options.length > 0 && (
-            <div className="flex items-center gap-2">
-              <span className="text-sm text-muted-foreground whitespace-nowrap">Cuenta Mayor (AAA):</span>
-              <select
-                value={nivel1Filter}
-                onChange={(e) => setNivel1Filter(e.target.value)}
-                className="h-9 rounded-md border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-              >
-                <option value="">Todos</option>
-                {nivel1Options.map((n) => (
-                  <option key={n} value={n}>
-                    {n}
-                  </option>
-                ))}
-              </select>
-              {nivel1Filter && (
-                <button
-                  onClick={() => setNivel1Filter('')}
-                  className="text-muted-foreground hover:text-foreground transition-colors"
-                  title="Limpiar filtro"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              )}
-            </div>
-          )}
-
+                <p className="text-xs text-muted-foreground pt-1 border-t">
+                  Ejemplo: 601-001-001-01
+                </p>
+              </div>
+            </TooltipContent>
+          </Tooltip>
           <PermissionElement require={['cuentas-contables.crear']}>
             <Button onClick={handleNuevaCuenta}>
               <Plus className="mr-2 h-4 w-4" /> Nueva Cuenta Contable
@@ -458,41 +327,42 @@ export default function CuentasContablesList() {
           </PermissionElement>
         </div>
 
-        {}
-        <div className="relative">
-          {!loading && cuentas.length === 0 ? (
-            <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-card py-16 text-center">
-              <FileText className="mb-4 h-10 w-10 text-muted-foreground/40" />
-              <p className="text-sm font-medium text-foreground">No hay cuentas contables registradas</p>
-              <p className="text-xs text-muted-foreground mt-1">Catálogo contable del sistema</p>
-              <Button className="mt-4" size="sm" onClick={fetchCuentas}>
-                <RefreshCcw className="mr-2 h-4 w-4" /> Refrescar
-              </Button>
-            </div>
-          ) : (
-            <>
-              <DataTable
-                columns={columns}
-                data={filteredCuentas}
-                title="Cuentas Contables"
-                showRowCount
-                showRefreshButton
-                onRefresh={fetchCuentas}
-                filterConfig={{
-                  tableId: 'cuentas-contables',
-                  searchableColumns: ['cuenta', 'descripcion'],
-                  defaultSearchColumns: ['cuenta'],
-                  defaultVisibleColumns: ['cuenta', 'descripcion', 'centroCosto', 'activo', 'actions'],
-                }}
-              />
-              {loading && (
-                <div className="absolute inset-0 flex items-center justify-center rounded-lg bg-background/60 backdrop-blur-sm">
-                  <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+        <TablaServidor
+          definicion={DEFINICION_TABLA_CUENTAS_CONTABLES}
+          fuente={FUENTE_CUENTAS_CONTABLES}
+          busqueda={{
+            placeholder: 'Buscar por cuenta o descripción…',
+            ariaLabel: 'Buscar cuentas contables',
+          }}
+          filtrosBarra={FILTROS_BARRA_CUENTAS}
+          cabecerosSuperiores={CABECEROS_SUPERIORES_CUENTAS_CONTABLES}
+          cabecerosMedios={CABECEROS_MEDIOS_CUENTAS_CONTABLES}
+          tiposFiltro={TIPOS_FILTRO_CUENTAS_CONTABLES}
+          columnasTecnicas={['idEmpresa', 'centroCostoId']}
+          refreshKey={refreshKey}
+          renderers={{
+            cuenta: (fila) => (
+              <div className="flex items-center gap-2">
+                <div className="rounded-md bg-muted p-1.5">
+                  <FileText className="h-3.5 w-3.5 text-foreground" />
                 </div>
-              )}
-            </>
-          )}
-        </div>
+                <span className="font-mono text-sm font-medium">{cuentaDeFila(fila).cuenta}</span>
+              </div>
+            ),
+            nivel1: (fila) => <span className="font-mono text-sm">{cuentaDeFila(fila).nivel1}</span>,
+            nivel2: (fila) => <span className="font-mono text-sm">{cuentaDeFila(fila).nivel2}</span>,
+            activo: (fila) => <BadgeEstado activo={cuentaDeFila(fila).activo} femenino />,
+          }}
+          acciones={{
+            editar: (fila) => handleEditCuenta(cuentaDeFila(fila)),
+            eliminar: (fila) => void handleDeleteCuenta(cuentaDeFila(fila).idCuentaContable),
+          }}
+          vacio={{
+            icono: <FileText className="h-10 w-10" />,
+            titulo: 'No hay cuentas contables registradas',
+            descripcion: 'Catálogo contable del sistema',
+          }}
+        />
 
         {}
         <Modal

@@ -1,11 +1,8 @@
-﻿import { useState, useEffect, useMemo } from 'react';
-import { DataTable } from '@/components/ui/data-table';
-import type { ColumnDef } from '@/components/ui/data-table';
-import { MapPin, Plus, Pencil, Trash2, Search, Loader2, RefreshCcw } from 'lucide-react';
+﻿import { useState } from 'react';
+import { MapPin, Plus, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
-import { Badge } from '@/components/ui/badge';
 import { API } from '@/shared/api/apiClient';
 import { ApiResponse } from '@/types/api.types';
 import { useForm } from 'react-hook-form';
@@ -25,6 +22,15 @@ import { toast } from 'sonner';
 import { usePageTitle } from '@/hooks/usePageTitle';
 import { toApiError } from '@/utils/errors';
 import { PermissionElement } from '@/components/permissions/PermissionElement';
+import { BadgeEstado, TablaServidor } from '@/components/table/TablaServidor';
+import { FILTRO_ESTADO, filaComo } from '@/components/table/filtrosTablaServidor';
+import {
+  CABECEROS_MEDIOS_CENTROS_COSTO,
+  CABECEROS_SUPERIORES_CENTROS_COSTO,
+  DEFINICION_TABLA_CENTROS_COSTO,
+  FUENTE_CENTROS_COSTO,
+  TIPOS_FILTRO_CENTROS_COSTO,
+} from './centrosCostoTabla';
 
 const ENDPOINT = '/catalogos/CentrosCosto';
 
@@ -50,12 +56,12 @@ interface CentroCosto {
 type CentroCostoFormValues = z.infer<typeof centroCostoSchema>;
 type CentroCostoRequest = CentroCostoFormValues & { idCentroCosto: number };
 
+const centroCostoDeFila = filaComo<CentroCosto>;
+
 export default function CentrosCostoList() {
   usePageTitle('Centros de Costo', 'Catálogo de centros de costo');
-  const [centrosCosto, setCentrosCosto] = useState<CentroCosto[]>([]);
-  const [loading, setLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
-  const [search, setSearch] = useState('');
+  const [refreshKey, setRefreshKey] = useState(0);
   const [isEditing, setIsEditing] = useState(false);
   const [centroCostoId, setCentroCostoId] = useState(0);
   const [modalOpen, setModalOpen] = useState(false);
@@ -70,24 +76,7 @@ export default function CentrosCostoList() {
     },
   });
 
-  const fetchCentrosCosto = async () => {
-    try {
-      setLoading(true);
-      const response = await API.get<ApiResponse<CentroCosto[]>>(ENDPOINT);
-      if (response.data.success) {
-        setCentrosCosto(response.data.data || []);
-      }
-    } catch (error: unknown) {
-      const err = toApiError(error);
-      toast.error(err.message ?? 'Error al cargar los centros de costo');
-    }finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchCentrosCosto();
-  }, []);
+  const recargar = () => setRefreshKey((actual) => actual + 1);
 
   const handleNuevoCentroCosto = () => {
     setCentroCostoId(0);
@@ -96,19 +85,16 @@ export default function CentrosCostoList() {
     setModalOpen(true);
   };
 
-  const handleEditCentroCosto = (id: number) => {
-    const centroCosto = centrosCosto.find((c) => c.idCentroCosto === id);
-    if (centroCosto) {
-      setCentroCostoId(centroCosto.idCentroCosto);
-      form.reset({
-        nombre: centroCosto.nombre,
-        descripcion: centroCosto.descripcion || '',
-        limitePresupuesto: centroCosto.limitePresupuesto ?? undefined,
-        activo: centroCosto.activo,
-      });
-      setIsEditing(true);
-      setModalOpen(true);
-    }
+  const handleEditCentroCosto = (centroCosto: CentroCosto) => {
+    setCentroCostoId(centroCosto.idCentroCosto);
+    form.reset({
+      nombre: centroCosto.nombre,
+      descripcion: centroCosto.descripcion || '',
+      limitePresupuesto: centroCosto.limitePresupuesto ?? undefined,
+      activo: centroCosto.activo,
+    });
+    setIsEditing(true);
+    setModalOpen(true);
   };
 
   const handleSaveCentroCosto = async (values: CentroCostoFormValues) => {
@@ -123,7 +109,7 @@ export default function CentrosCostoList() {
       if (response.data.success) {
         toast.success(isEditing ? 'Centro de costo actualizado correctamente.' : 'Centro de costo creado correctamente.');
         setModalOpen(false);
-        await fetchCentrosCosto();
+        recargar();
       } else {
         toast.error(response.data.message ?? 'Error al guardar el centro de costo');
       }
@@ -146,7 +132,7 @@ export default function CentrosCostoList() {
       const response = await API.delete<ApiResponse<void>>(`${ENDPOINT}/${id}`);
       if (response.data.success) {
         toast.success('Centro de costo eliminado correctamente');
-        fetchCentrosCosto();
+        recargar();
       }
     } catch (error: unknown) {
       const err = toApiError(error);
@@ -154,106 +140,9 @@ export default function CentrosCostoList() {
     }
   };
 
-  const filteredCentrosCosto = useMemo(() => {
-    return centrosCosto.filter((c) =>
-      c.nombre.toLowerCase().includes(search.toLowerCase()) ||
-      c.descripcion?.toLowerCase().includes(search.toLowerCase())
-    );
-  }, [centrosCosto, search]);
-
-  const columns: ColumnDef<CentroCosto>[] = [
-    {
-      accessorKey: 'nombre',
-      header: 'Centro de Costo',
-      cell: ({ row }) => (
-        <div className="flex items-center gap-3">
-          <div className="rounded-lg bg-muted p-2">
-            <MapPin className="h-4 w-4 text-foreground" />
-          </div>
-          <div className="flex flex-col">
-            <span className="text-sm font-medium">{row.original.nombre}</span>
-            {row.original.descripcion && (
-              <span className="text-xs text-muted-foreground truncate max-w-[200px]">
-                {row.original.descripcion}
-              </span>
-            )}
-          </div>
-        </div>
-      ),
-    },
-    {
-      accessorKey: 'descripcion',
-      header: 'Descripción',
-      cell: ({ row }) => (
-        <span className="text-sm text-muted-foreground">
-          {row.original.descripcion || '—'}
-        </span>
-      ),
-    },
-    {
-      accessorKey: 'limitePresupuesto',
-      header: 'Límite de Presupuesto',
-      cell: ({ row }) => (
-        <span className="text-sm tabular-nums">
-          {row.original.limitePresupuesto != null
-            ? row.original.limitePresupuesto.toLocaleString('es-MX', { style: 'currency', currency: 'MXN' })
-            : <span className="text-muted-foreground">—</span>}
-        </span>
-      ),
-    },
-    {
-      accessorKey: 'activo',
-      header: 'Estado',
-      cell: ({ row }) => (
-        <Badge variant={row.original.activo ? 'default' : 'secondary'} className="h-5">
-          {row.original.activo ? 'Activo' : 'Inactivo'}
-        </Badge>
-      ),
-    },
-    {
-      id: 'actions',
-      header: '',
-      cell: ({ row }) => (
-        <div className="flex items-center gap-2">
-          <PermissionElement require={['centros-costo.editar']}>
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-8 gap-1.5"
-              onClick={() => handleEditCentroCosto(row.original.idCentroCosto)}
-            >
-              <Pencil className="h-3.5 w-3.5" />
-              Editar
-            </Button>
-          </PermissionElement>
-          <PermissionElement require={['centros-costo.eliminar']}>
-            <Button
-              size="sm"
-              variant="destructive"
-              className="h-8 gap-1.5"
-              onClick={() => handleDeleteCentroCosto(row.original.idCentroCosto)}
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              Eliminar
-            </Button>
-          </PermissionElement>
-        </div>
-      ),
-    },
-  ];
-
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div className="relative max-w-sm flex-1">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            placeholder="Buscar por nombre o descripción..."
-            className="pl-10"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
+      <div className="flex items-center justify-end">
         <PermissionElement require={['centros-costo.crear']}>
           <Button onClick={handleNuevoCentroCosto}>
             <Plus className="mr-2 h-4 w-4" /> Nuevo Centro de Costo
@@ -261,38 +150,39 @@ export default function CentrosCostoList() {
         </PermissionElement>
       </div>
 
-      <div className="relative">
-        {!loading && centrosCosto.length === 0 ? (
-          <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-card py-16 text-center">
-            <MapPin className="mb-4 h-10 w-10 text-muted-foreground/40" />
-            <p className="text-sm font-medium text-foreground">No hay centros de costo registrados</p>
-            <Button className="mt-4" size="sm" onClick={fetchCentrosCosto}>
-              <RefreshCcw className="mr-2 h-4 w-4" /> Refrescar
-            </Button>
-          </div>
-        ) : (
-          <>
-            <DataTable
-              columns={columns}
-              data={filteredCentrosCosto}
-              title="Centros de Costo"
-              showRowCount
-              showRefreshButton
-              onRefresh={fetchCentrosCosto}
-              filterConfig={{
-                tableId: 'centros-costo',
-                searchableColumns: ['nombre', 'codigo', 'descripcion'],
-                defaultSearchColumns: ['nombre'],
-              }}
-            />
-            {loading && (
-              <div className="absolute inset-0 flex items-center justify-center rounded-lg bg-background/60 backdrop-blur-sm">
-                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+      <TablaServidor
+        definicion={DEFINICION_TABLA_CENTROS_COSTO}
+        fuente={FUENTE_CENTROS_COSTO}
+        busqueda={{
+          placeholder: 'Buscar por nombre o descripción…',
+          ariaLabel: 'Buscar centros de costo',
+        }}
+        filtrosBarra={[FILTRO_ESTADO]}
+        cabecerosSuperiores={CABECEROS_SUPERIORES_CENTROS_COSTO}
+        cabecerosMedios={CABECEROS_MEDIOS_CENTROS_COSTO}
+        tiposFiltro={TIPOS_FILTRO_CENTROS_COSTO}
+        refreshKey={refreshKey}
+        renderers={{
+          nombre: (fila) => (
+            <div className="flex items-center gap-2">
+              <div className="rounded-md bg-muted p-1.5">
+                <MapPin className="h-3.5 w-3.5 text-foreground" />
               </div>
-            )}
-          </>
-        )}
-      </div>
+              <span className="text-sm font-medium">{centroCostoDeFila(fila).nombre}</span>
+            </div>
+          ),
+          activo: (fila) => <BadgeEstado activo={centroCostoDeFila(fila).activo} />,
+        }}
+        acciones={{
+          editar: (fila) => handleEditCentroCosto(centroCostoDeFila(fila)),
+          eliminar: (fila) => void handleDeleteCentroCosto(centroCostoDeFila(fila).idCentroCosto),
+        }}
+        vacio={{
+          icono: <MapPin className="h-10 w-10" />,
+          titulo: 'No hay centros de costo registrados',
+          descripcion: 'Agrega un centro de costo o cambia los filtros.',
+        }}
+      />
 
       <Modal
         id="modal-centro-costo"

@@ -1,11 +1,8 @@
-import { useState, useEffect, useMemo } from 'react';
-import { DataTable } from '@/components/ui/data-table';
-import type { ColumnDef } from '@/components/ui/data-table';
-import { Wallet, Plus, Pencil, Trash2, Search, Loader2, RefreshCcw, CheckCircle2, XCircle } from 'lucide-react';
+import { useState } from 'react';
+import { Wallet, Plus, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
-import { Badge } from '@/components/ui/badge';
 import { API } from '@/shared/api/apiClient';
 import { ApiResponse } from '@/types/api.types';
 import { TipoGasto } from '@/types/catalogo.types';
@@ -26,6 +23,15 @@ import { toast } from 'sonner';
 import { usePageTitle } from '@/hooks/usePageTitle';
 import { toApiError } from '@/utils/errors';
 import { PermissionElement } from '@/components/permissions/PermissionElement';
+import { BadgeEstado, BadgeSiNo, TablaServidor } from '@/components/table/TablaServidor';
+import { FILTRO_ESTADO, filaComo, filtroSiNo } from '@/components/table/filtrosTablaServidor';
+import {
+  CABECEROS_MEDIOS_TIPOS_GASTO,
+  CABECEROS_SUPERIORES_TIPOS_GASTO,
+  DEFINICION_TABLA_TIPOS_GASTO,
+  FUENTE_TIPOS_GASTO,
+  TIPOS_FILTRO_TIPOS_GASTO,
+} from './tiposGastoTabla';
 
 const ENDPOINT = '/catalogos/TiposGasto';
 
@@ -41,17 +47,12 @@ const tipoGastoSchema = z.object({
 type TipoGastoFormValues = z.infer<typeof tipoGastoSchema>;
 type TipoGastoRequest = TipoGastoFormValues & { idTipoGasto: number };
 
-const BoolCell = ({ value }: { value: boolean }) =>
-  value
-    ? <CheckCircle2 className="h-4 w-4 text-green-500" />
-    : <XCircle className="h-4 w-4 text-muted-foreground/40" />;
+const tipoGastoDeFila = filaComo<TipoGasto>;
 
 export default function TiposGastoList() {
   usePageTitle('Tipos de Gasto', 'Gestión de tipos de gasto del catálogo general');
-  const [tiposGasto, setTiposGasto] = useState<TipoGasto[]>([]);
-  const [loading, setLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
-  const [search, setSearch] = useState('');
+  const [refreshKey, setRefreshKey] = useState(0);
   const [isEditing, setIsEditing] = useState(false);
   const [tipoGastoId, setTipoGastoId] = useState(0);
 
@@ -73,28 +74,7 @@ export default function TiposGastoList() {
     },
   });
 
-  const fetchTiposGasto = async () => {
-    try {
-      setLoading(true);
-      const response = await API.get<ApiResponse<TipoGasto[]>>(ENDPOINT);
-      if (response.data.success) {
-        setTiposGasto(response.data.data || []);
-      }
-    } catch (error: unknown) {
-      const err = toApiError(error);
-      if (err.statusCode === 403) {
-        toast.error('No tienes permisos para ver los tipos de gasto');
-      } else {
-        toast.error(err.message ?? 'Error al cargar los tipos de gasto');
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchTiposGasto();
-  }, []);
+  const recargar = () => setRefreshKey((actual) => actual + 1);
 
   const handleNuevoTipoGasto = () => {
     setTipoGastoId(0);
@@ -110,21 +90,18 @@ export default function TiposGastoList() {
     toggleModal('newTipoGasto', true);
   };
 
-  const handleEditTipoGasto = (id: number) => {
-    const item = tiposGasto.find((t) => t.idTipoGasto === id);
-    if (item) {
-      setTipoGastoId(item.idTipoGasto);
-      formTipoGasto.reset({
-        nombre: item.nombre,
-        descripcion: item.descripcion || '',
-        clave: item.clave || '',
-        requiereComprobacionPago: item.requiereComprobacionPago,
-        requiereComprobacionGasto: item.requiereComprobacionGasto,
-        activo: item.activo,
-      });
-      setIsEditing(true);
-      toggleModal('newTipoGasto', true);
-    }
+  const handleEditTipoGasto = (item: TipoGasto) => {
+    setTipoGastoId(item.idTipoGasto);
+    formTipoGasto.reset({
+      nombre: item.nombre,
+      descripcion: item.descripcion || '',
+      clave: item.clave || '',
+      requiereComprobacionPago: item.requiereComprobacionPago,
+      requiereComprobacionGasto: item.requiereComprobacionGasto,
+      activo: item.activo,
+    });
+    setIsEditing(true);
+    toggleModal('newTipoGasto', true);
   };
 
   const handleSaveTipoGasto = async (values: TipoGastoFormValues) => {
@@ -139,7 +116,7 @@ export default function TiposGastoList() {
       if (response.data.success) {
         toast.success(isEditing ? 'Tipo de gasto actualizado correctamente.' : 'Tipo de gasto creado correctamente.');
         toggleModal('newTipoGasto', false);
-        await fetchTiposGasto();
+        recargar();
       } else {
         toast.error(response.data.message ?? 'Error al guardar el tipo de gasto');
       }
@@ -162,7 +139,7 @@ export default function TiposGastoList() {
       const response = await API.delete<ApiResponse<void>>(`${ENDPOINT}/${id}`);
       if (response.data.success) {
         toast.success('Tipo de gasto eliminado correctamente');
-        fetchTiposGasto();
+        recargar();
       }
     } catch (error: unknown) {
       const err = toApiError(error);
@@ -170,102 +147,9 @@ export default function TiposGastoList() {
     }
   };
 
-  const filteredTiposGasto = useMemo(() => {
-    return tiposGasto.filter((t) =>
-      t.nombre.toLowerCase().includes(search.toLowerCase()) ||
-      t.clave?.toLowerCase().includes(search.toLowerCase()) ||
-      t.descripcion?.toLowerCase().includes(search.toLowerCase())
-    );
-  }, [tiposGasto, search]);
-
-  const columns: ColumnDef<TipoGasto>[] = [
-    {
-      accessorKey: 'nombre',
-      header: 'Tipo de Gasto',
-      cell: ({ row }) => (
-        <div className="flex items-center gap-3">
-          <div className="rounded-lg bg-muted p-2">
-            <Wallet className="h-4 w-4 text-foreground" />
-          </div>
-          <div className="flex flex-col">
-            <span className="text-sm font-medium">{row.original.nombre}</span>
-            {row.original.clave && (
-              <span className="text-xs text-muted-foreground">{row.original.clave}</span>
-            )}
-          </div>
-        </div>
-      ),
-    },
-    {
-      accessorKey: 'descripcion',
-      header: 'Descripcion',
-      cell: ({ row }) => (
-        <span className="text-sm text-muted-foreground truncate max-w-[240px] block">
-          {row.original.descripcion || '-'}
-        </span>
-      ),
-    },
-    {
-      id: 'comprobacion',
-      header: 'Comprobación',
-      cell: ({ row }) => (
-        <div className="flex flex-col gap-1 text-xs text-muted-foreground">
-          <div className="flex items-center gap-1.5">
-            <BoolCell value={row.original.requiereComprobacionPago} />
-            <span>Pago</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <BoolCell value={row.original.requiereComprobacionGasto} />
-            <span>Gasto</span>
-          </div>
-        </div>
-      ),
-    },
-    {
-      accessorKey: 'activo',
-      header: 'Estado',
-      cell: ({ row }) => (
-        <Badge variant={row.original.activo ? 'default' : 'secondary'} className="h-5">
-          {row.original.activo ? 'Activo' : 'Inactivo'}
-        </Badge>
-      ),
-    },
-    {
-      id: 'actions',
-      header: '',
-      cell: ({ row }) => (
-        <div className="flex items-center gap-2">
-          <PermissionElement require={['tipos-gasto.editar']}>
-            <Button size="sm" variant="outline" className="h-8 gap-1.5"
-              onClick={() => handleEditTipoGasto(row.original.idTipoGasto)}>
-              <Pencil className="h-3.5 w-3.5" />
-              Editar
-            </Button>
-          </PermissionElement>
-          <PermissionElement require={['tipos-gasto.eliminar']}>
-            <Button size="sm" variant="destructive" className="h-8 gap-1.5"
-              onClick={() => handleDelete(row.original.idTipoGasto)}>
-              <Trash2 className="h-3.5 w-3.5" />
-              Eliminar
-            </Button>
-          </PermissionElement>
-        </div>
-      ),
-    },
-  ];
-
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div className="relative max-w-sm flex-1">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            placeholder="Buscar por nombre, clave o descripción..."
-            className="pl-10"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
+      <div className="flex items-center justify-end">
         <PermissionElement require={['tipos-gasto.crear']}>
           <Button onClick={handleNuevoTipoGasto}>
             <Plus className="mr-2 h-4 w-4" /> Nuevo Tipo de Gasto
@@ -273,38 +157,58 @@ export default function TiposGastoList() {
         </PermissionElement>
       </div>
 
-      <div className="relative">
-        {!loading && tiposGasto.length === 0 ? (
-          <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-card py-16 text-center">
-            <Wallet className="mb-4 h-10 w-10 text-muted-foreground/40" />
-            <p className="text-sm font-medium text-foreground">No hay tipos de gasto registrados</p>
-            <Button className="mt-4" size="sm" onClick={fetchTiposGasto}>
-              <RefreshCcw className="mr-2 h-4 w-4" /> Refrescar
-            </Button>
-          </div>
-        ) : (
-          <>
-            <DataTable
-              columns={columns}
-              data={filteredTiposGasto}
-              title="Listado de Tipos de Gasto"
-              showRowCount
-              showRefreshButton
-              onRefresh={fetchTiposGasto}
-              filterConfig={{
-                tableId: 'tipos-gasto',
-                searchableColumns: ['nombre', 'descripcion'],
-                defaultSearchColumns: ['nombre'],
-              }}
-            />
-            {loading && (
-              <div className="absolute inset-0 flex items-center justify-center rounded-lg bg-background/60 backdrop-blur-sm">
-                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+      <TablaServidor
+        definicion={DEFINICION_TABLA_TIPOS_GASTO}
+        fuente={FUENTE_TIPOS_GASTO}
+        busqueda={{
+          placeholder: 'Buscar por nombre, clave o descripción…',
+          ariaLabel: 'Buscar tipos de gasto',
+        }}
+        filtrosBarra={[
+          filtroSiNo('requiereComprobacionPago', 'Comprobación de pago', {
+            todos: 'Pago: todos',
+            si: 'Pide comprobante de pago',
+            no: 'Sin comprobante de pago',
+          }),
+          filtroSiNo('requiereComprobacionGasto', 'Comprobación de gasto', {
+            todos: 'Gasto: todos',
+            si: 'Pide comprobante de gasto',
+            no: 'Sin comprobante de gasto',
+          }),
+          FILTRO_ESTADO,
+        ]}
+        cabecerosSuperiores={CABECEROS_SUPERIORES_TIPOS_GASTO}
+        cabecerosMedios={CABECEROS_MEDIOS_TIPOS_GASTO}
+        tiposFiltro={TIPOS_FILTRO_TIPOS_GASTO}
+        refreshKey={refreshKey}
+        renderers={{
+          nombre: (fila) => (
+            <div className="flex items-center gap-2">
+              <div className="rounded-md bg-muted p-1.5">
+                <Wallet className="h-3.5 w-3.5 text-foreground" />
               </div>
-            )}
-          </>
-        )}
-      </div>
+              <span className="text-sm font-medium">{tipoGastoDeFila(fila).nombre}</span>
+            </div>
+          ),
+          clave: (fila) => <span className="font-mono text-sm">{tipoGastoDeFila(fila).clave || '—'}</span>,
+          requiereComprobacionPago: (fila) => (
+            <BadgeSiNo valor={tipoGastoDeFila(fila).requiereComprobacionPago} />
+          ),
+          requiereComprobacionGasto: (fila) => (
+            <BadgeSiNo valor={tipoGastoDeFila(fila).requiereComprobacionGasto} />
+          ),
+          activo: (fila) => <BadgeEstado activo={tipoGastoDeFila(fila).activo} />,
+        }}
+        acciones={{
+          editar: (fila) => handleEditTipoGasto(tipoGastoDeFila(fila)),
+          eliminar: (fila) => void handleDelete(tipoGastoDeFila(fila).idTipoGasto),
+        }}
+        vacio={{
+          icono: <Wallet className="h-10 w-10" />,
+          titulo: 'No hay tipos de gasto registrados',
+          descripcion: 'Agrega un tipo de gasto o cambia los filtros.',
+        }}
+      />
 
       <Modal
         id="modal-tipo-gasto"

@@ -1,14 +1,20 @@
-﻿import { useState, useEffect, useMemo } from 'react';
-import { DataTable } from '@/components/ui/data-table';
-import type { ColumnDef } from '@/components/ui/data-table';
-import { CreditCard, Plus, Pencil, Trash2, Search, Loader2, RefreshCcw } from 'lucide-react';
+﻿import { useState } from 'react';
+import { CreditCard, Plus, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
-import { Badge } from '@/components/ui/badge';
 import { API } from '@/shared/api/apiClient';
 import { ApiResponse } from '@/types/api.types';
 import { FormaPago } from '@/types/catalogo.types';
+import { BadgeEstado, BadgeSiNo, TablaServidor } from '@/components/table/TablaServidor';
+import { FILTRO_ESTADO, filaComo, filtroSiNo } from '@/components/table/filtrosTablaServidor';
+import {
+  CABECEROS_MEDIOS_FORMAS_PAGO,
+  CABECEROS_SUPERIORES_FORMAS_PAGO,
+  DEFINICION_TABLA_FORMAS_PAGO,
+  FUENTE_FORMAS_PAGO,
+  TIPOS_FILTRO_FORMAS_PAGO,
+} from './formasPagoTabla';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
@@ -39,12 +45,15 @@ const formaPagoSchema = z.object({
 type FormaPagoFormValues = z.infer<typeof formaPagoSchema>;
 type FormaPagoRequest = FormaPagoFormValues & { idFormaPago: number };
 
+/** Fila del motor de consultas: trae además si la forma de pago exige cuenta. */
+type FilaFormaPago = FormaPago & { requiereCuenta: boolean };
+
+const formaPagoDeFila = filaComo<FilaFormaPago>;
+
 export default function FormasPagoList() {
   usePageTitle('Formas de Pago', 'Gestión de formas de pago del catálogo general');
-  const [formasPago, setFormasPago] = useState<FormaPago[]>([]);
-  const [loading, setLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
-  const [search, setSearch] = useState('');
+  const [refreshKey, setRefreshKey] = useState(0);
   const [isEditing, setIsEditing] = useState(false);
   const [formaPagoId, setFormaPagoId] = useState(0);
 
@@ -64,24 +73,7 @@ export default function FormasPagoList() {
     },
   });
 
-  const fetchFormasPago = async () => {
-    try {
-      setLoading(true);
-      const response = await API.get<ApiResponse<FormaPago[]>>(ENDPOINT);
-      if (response.data.success) {
-        setFormasPago(response.data.data || []);
-      }
-    } catch (error: unknown) {
-      const err = toApiError(error);
-      toast.error(err.message ?? 'Error al cargar las formas de pago');
-    }finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchFormasPago();
-  }, []);
+  const recargar = () => setRefreshKey((actual) => actual + 1);
 
   const handleNuevaFormaPago = () => {
     setFormaPagoId(0);
@@ -90,19 +82,16 @@ export default function FormasPagoList() {
     toggleModal('newFormaPago', true);
   };
 
-  const handleEditFormaPago = (id: number) => {
-    const formaPago = formasPago.find((f) => f.idFormaPago === id);
-    if (formaPago) {
-      setFormaPagoId(formaPago.idFormaPago);
-      formFormaPago.reset({
-        nombre: formaPago.nombre,
-        descripcion: formaPago.descripcion || '',
-        clave: formaPago.clave || '',
-        activo: formaPago.activo,
-      });
-      setIsEditing(true);
-      toggleModal('newFormaPago', true);
-    }
+  const handleEditFormaPago = (formaPago: FormaPago) => {
+    setFormaPagoId(formaPago.idFormaPago);
+    formFormaPago.reset({
+      nombre: formaPago.nombre,
+      descripcion: formaPago.descripcion || '',
+      clave: formaPago.clave || '',
+      activo: formaPago.activo,
+    });
+    setIsEditing(true);
+    toggleModal('newFormaPago', true);
   };
 
   const handleSaveFormaPago = async (values: FormaPagoFormValues) => {
@@ -117,7 +106,7 @@ export default function FormasPagoList() {
       if (response.data.success) {
         toast.success(isEditing ? 'Forma de pago actualizada correctamente.' : 'Forma de pago creada correctamente.');
         toggleModal('newFormaPago', false);
-        await fetchFormasPago();
+        recargar();
       } else {
         toast.error(response.data.message ?? 'Error al guardar la forma de pago');
       }
@@ -140,7 +129,7 @@ export default function FormasPagoList() {
       const response = await API.delete<ApiResponse<void>>(`${ENDPOINT}/${id}`);
       if (response.data.success) {
         toast.success('Forma de pago eliminada correctamente');
-        fetchFormasPago();
+        recargar();
       }
     } catch (error: unknown) {
       const err = toApiError(error);
@@ -148,86 +137,9 @@ export default function FormasPagoList() {
     }
   };
 
-  const filteredFormasPago = useMemo(() => {
-    return formasPago.filter((f) =>
-      f.nombre.toLowerCase().includes(search.toLowerCase()) ||
-      f.clave?.toLowerCase().includes(search.toLowerCase()) ||
-      f.descripcion?.toLowerCase().includes(search.toLowerCase())
-    );
-  }, [formasPago, search]);
-
-  const columns: ColumnDef<FormaPago>[] = [
-    {
-      accessorKey: 'nombre',
-      header: 'Forma de Pago',
-      cell: ({ row }) => (
-        <div className="flex items-center gap-3">
-          <div className="rounded-lg bg-muted p-2">
-            <CreditCard className="h-4 w-4 text-foreground" />
-          </div>
-          <div className="flex flex-col">
-            <span className="text-sm font-medium">{row.original.nombre}</span>
-            {row.original.clave && (
-              <span className="text-xs text-muted-foreground">{row.original.clave}</span>
-            )}
-          </div>
-        </div>
-      ),
-    },
-    {
-      accessorKey: 'descripcion',
-      header: 'Descripción',
-      cell: ({ row }) => (
-        <span className="text-sm text-muted-foreground truncate max-w-[240px] block">
-          {row.original.descripcion || '-'}
-        </span>
-      ),
-    },
-    {
-      accessorKey: 'activo',
-      header: 'Estado',
-      cell: ({ row }) => (
-        <Badge variant={row.original.activo ? 'default' : 'secondary'} className="h-5">
-          {row.original.activo ? 'Activo' : 'Inactivo'}
-        </Badge>
-      ),
-    },
-    {
-      id: 'actions',
-      header: '',
-      cell: ({ row }) => (
-        <div className="flex items-center gap-2">
-          <PermissionElement require={['formas-pago.editar']}>
-            <Button size="sm" variant="outline" className="h-8 gap-1.5"
-              onClick={() => handleEditFormaPago(row.original.idFormaPago)}>
-              <Pencil className="h-3.5 w-3.5" />
-              Editar
-            </Button>
-          </PermissionElement>
-          <PermissionElement require={['formas-pago.eliminar']}>
-            <Button size="sm" variant="destructive" className="h-8 gap-1.5"
-              onClick={() => handleDelete(row.original.idFormaPago)}>
-              <Trash2 className="h-3.5 w-3.5" />
-              Eliminar
-            </Button>
-          </PermissionElement>
-        </div>
-      ),
-    },
-  ];
-
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div className="relative max-w-sm flex-1">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            placeholder="Buscar por nombre, clave o descripción..."
-            className="pl-10"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
+      <div className="flex items-center justify-end">
         <PermissionElement require={['formas-pago.crear']}>
           <Button onClick={handleNuevaFormaPago}>
             <Plus className="mr-2 h-4 w-4" /> Nueva Forma de Pago
@@ -235,38 +147,50 @@ export default function FormasPagoList() {
         </PermissionElement>
       </div>
 
-      <div className="relative">
-        {!loading && formasPago.length === 0 ? (
-          <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-card py-16 text-center">
-            <CreditCard className="mb-4 h-10 w-10 text-muted-foreground/40" />
-            <p className="text-sm font-medium text-foreground">No hay formas de pago registradas</p>
-            <Button className="mt-4" size="sm" onClick={fetchFormasPago}>
-              <RefreshCcw className="mr-2 h-4 w-4" /> Refrescar
-            </Button>
-          </div>
-        ) : (
-          <>
-            <DataTable
-              columns={columns}
-              data={filteredFormasPago}
-              title="Listado de Formas de Pago"
-              showRowCount
-              showRefreshButton
-              onRefresh={fetchFormasPago}
-              filterConfig={{
-                tableId: 'formas-pago',
-                searchableColumns: ['nombre', 'descripcion'],
-                defaultSearchColumns: ['nombre'],
-              }}
-            />
-            {loading && (
-              <div className="absolute inset-0 flex items-center justify-center rounded-lg bg-background/60 backdrop-blur-sm">
-                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+      <TablaServidor
+        definicion={DEFINICION_TABLA_FORMAS_PAGO}
+        fuente={FUENTE_FORMAS_PAGO}
+        busqueda={{
+          placeholder: 'Buscar por nombre, clave o descripción…',
+          ariaLabel: 'Buscar formas de pago',
+        }}
+        filtrosBarra={[
+          filtroSiNo('requiereCuenta', 'Requiere cuenta', {
+            todos: 'Con y sin cuenta',
+            si: 'Requiere cuenta',
+            no: 'Sin cuenta',
+          }),
+          FILTRO_ESTADO,
+        ]}
+        cabecerosSuperiores={CABECEROS_SUPERIORES_FORMAS_PAGO}
+        cabecerosMedios={CABECEROS_MEDIOS_FORMAS_PAGO}
+        tiposFiltro={TIPOS_FILTRO_FORMAS_PAGO}
+        refreshKey={refreshKey}
+        renderers={{
+          nombre: (fila) => (
+            <div className="flex items-center gap-2">
+              <div className="rounded-md bg-muted p-1.5">
+                <CreditCard className="h-3.5 w-3.5 text-foreground" />
               </div>
-            )}
-          </>
-        )}
-      </div>
+              <span className="text-sm font-medium">{formaPagoDeFila(fila).nombre}</span>
+            </div>
+          ),
+          clave: (fila) => (
+            <span className="font-mono text-sm">{formaPagoDeFila(fila).clave || '—'}</span>
+          ),
+          requiereCuenta: (fila) => <BadgeSiNo valor={formaPagoDeFila(fila).requiereCuenta} />,
+          activo: (fila) => <BadgeEstado activo={formaPagoDeFila(fila).activo} femenino />,
+        }}
+        acciones={{
+          editar: (fila) => handleEditFormaPago(formaPagoDeFila(fila)),
+          eliminar: (fila) => void handleDelete(formaPagoDeFila(fila).idFormaPago),
+        }}
+        vacio={{
+          icono: <CreditCard className="h-10 w-10" />,
+          titulo: 'No hay formas de pago registradas',
+          descripcion: 'Agrega una forma de pago o cambia los filtros.',
+        }}
+      />
 
       <Modal
         id="modal-forma-pago"

@@ -1,11 +1,8 @@
-﻿import { useState, useEffect, useMemo } from 'react';
-import { DataTable } from '@/components/ui/data-table';
-import type { ColumnDef } from '@/components/ui/data-table';
-import { LayoutGrid, Plus, Pencil, Trash2, Search, Loader2, RefreshCcw, Building2 } from 'lucide-react';
+﻿import { useState, useEffect } from 'react';
+import { LayoutGrid, Plus, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
-import { Badge } from '@/components/ui/badge';
 import { API } from '@/shared/api/apiClient';
 import { ApiResponse } from '@/types/api.types';
 import { Empresa, Area } from '@/types/catalogo.types';
@@ -33,6 +30,15 @@ import { toast } from 'sonner';
 import { usePageTitle } from '@/hooks/usePageTitle';
 import { toApiError } from '@/utils/errors';
 import { PermissionElement } from '@/components/permissions/PermissionElement';
+import { BadgeEstado, TablaServidor } from '@/components/table/TablaServidor';
+import { FILTRO_ESTADO, filaComo, filtroEmpresa } from '@/components/table/filtrosTablaServidor';
+import {
+  CABECEROS_MEDIOS_AREAS,
+  CABECEROS_SUPERIORES_AREAS,
+  DEFINICION_TABLA_AREAS,
+  FUENTE_AREAS,
+  TIPOS_FILTRO_AREAS,
+} from './areasTabla';
 
 const ENDPOINT = '/catalogos/Areas';
 const EMPRESAS_ENDPOINT = '/catalogos/Empresas';
@@ -49,13 +55,15 @@ const areaSchema = z.object({
 type AreaFormValues = z.infer<typeof areaSchema>;
 type AreaRequest = AreaFormValues & { idArea: number };
 
+const areaDeFila = filaComo<Area>;
+
+const FILTROS_BARRA_AREAS = [filtroEmpresa(), FILTRO_ESTADO];
+
 export default function AreasList() {
   usePageTitle('Áreas', 'Gestión de áreas del catálogo general');
-  const [areas, setAreas] = useState<Area[]>([]);
   const [empresas, setEmpresas] = useState<Empresa[]>([]);
-  const [loading, setLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
-  const [search, setSearch] = useState('');
+  const [refreshKey, setRefreshKey] = useState(0);
   const [isEditing, setIsEditing] = useState(false);
   const [areaId, setAreaId] = useState(0);
 
@@ -77,20 +85,7 @@ export default function AreasList() {
     },
   });
 
-  const fetchAreas = async () => {
-    try {
-      setLoading(true);
-      const response = await API.get<ApiResponse<Area[]>>(ENDPOINT);
-      if (response.data.success) {
-        setAreas(response.data.data || []);
-      }
-    } catch (error: unknown) {
-      const err = toApiError(error);
-      toast.error(err.message ?? 'Error al cargar las áreas');
-    }finally {
-      setLoading(false);
-    }
-  };
+  const recargar = () => setRefreshKey((actual) => actual + 1);
 
   const fetchEmpresas = async () => {
     try {
@@ -103,7 +98,6 @@ export default function AreasList() {
   };
 
   useEffect(() => {
-    fetchAreas();
     fetchEmpresas();
   }, []);
 
@@ -114,21 +108,18 @@ export default function AreasList() {
     toggleModal('newArea', true);
   };
 
-  const handleEditArea = (id: number) => {
-    const area = areas.find((a) => a.idArea === id);
-    if (area) {
-      setAreaId(area.idArea);
-      formArea.reset({
-        idEmpresa: area.idEmpresa,
-        nombre: area.nombre,
-        descripcion: area.descripcion || '',
-        clave: area.clave || '',
-        numeroEmpleados: area.numeroEmpleados || 0,
-        activo: area.activo,
-      });
-      setIsEditing(true);
-      toggleModal('newArea', true);
-    }
+  const handleEditArea = (area: Area) => {
+    setAreaId(area.idArea);
+    formArea.reset({
+      idEmpresa: area.idEmpresa,
+      nombre: area.nombre,
+      descripcion: area.descripcion || '',
+      clave: area.clave || '',
+      numeroEmpleados: area.numeroEmpleados || 0,
+      activo: area.activo,
+    });
+    setIsEditing(true);
+    toggleModal('newArea', true);
   };
 
   const handleSaveArea = async (values: AreaFormValues) => {
@@ -143,7 +134,7 @@ export default function AreasList() {
       if (response.data.success) {
         toast.success(isEditing ? 'Área actualizada correctamente.' : 'Área creada correctamente.');
         toggleModal('newArea', false);
-        await fetchAreas();
+        recargar();
       } else {
         toast.error(response.data.message ?? 'Error al guardar el área');
       }
@@ -166,7 +157,7 @@ export default function AreasList() {
       const response = await API.delete<ApiResponse<void>>(`${ENDPOINT}/${id}`);
       if (response.data.success) {
         toast.success('Área eliminada correctamente');
-        fetchAreas();
+        recargar();
       }
     } catch (error: unknown) {
       const err = toApiError(error);
@@ -174,108 +165,9 @@ export default function AreasList() {
     }
   };
 
-  const filteredAreas = useMemo(() => {
-    return areas.filter((a) =>
-      a.nombre.toLowerCase().includes(search.toLowerCase()) ||
-      a.clave?.toLowerCase().includes(search.toLowerCase()) ||
-      a.descripcion?.toLowerCase().includes(search.toLowerCase())
-    );
-  }, [areas, search]);
-
-  const columns: ColumnDef<Area>[] = [
-    {
-      accessorKey: 'nombre',
-      header: 'Área',
-      cell: ({ row }) => (
-        <div className="flex items-center gap-3">
-          <div className="rounded-lg bg-muted p-2">
-            <LayoutGrid className="h-4 w-4 text-foreground" />
-          </div>
-          <div className="flex flex-col">
-            <span className="text-sm font-medium">{row.original.nombre}</span>
-            {row.original.clave && (
-              <span className="text-xs text-muted-foreground">{row.original.clave}</span>
-            )}
-          </div>
-        </div>
-      ),
-    },
-    {
-      accessorKey: 'idEmpresa',
-      header: 'Empresa',
-      cell: ({ row }) => {
-        const empresa = empresas.find((e) => e.idEmpresa === row.original.idEmpresa);
-        return empresa ? (
-          <div className="flex items-center gap-1.5 text-sm">
-            <Building2 className="h-3.5 w-3.5 text-muted-foreground" />
-            {empresa.nombre}
-          </div>
-        ) : (
-          <span className="text-xs text-muted-foreground">—</span>
-        );
-      },
-    },
-    {
-      accessorKey: 'descripcion',
-      header: 'Descripcion',
-      cell: ({ row }) => (
-        <span className="text-sm text-muted-foreground truncate max-w-[240px] block">
-          {row.original.descripcion || '-'}
-        </span>
-      ),
-    },
-    {
-      accessorKey: 'numeroEmpleados',
-      header: 'Empleados',
-      cell: ({ row }) => (
-        <span className="text-sm">{row.original.numeroEmpleados ?? 0}</span>
-      ),
-    },
-    {
-      accessorKey: 'activo',
-      header: 'Estado',
-      cell: ({ row }) => (
-        <Badge variant={row.original.activo ? 'default' : 'secondary'} className="h-5">
-          {row.original.activo ? 'Activo' : 'Inactivo'}
-        </Badge>
-      ),
-    },
-    {
-      id: 'actions',
-      header: '',
-      cell: ({ row }) => (
-        <div className="flex items-center gap-2">
-          <PermissionElement require={['areas.editar']}>
-            <Button size="sm" variant="outline" className="h-8 gap-1.5"
-              onClick={() => handleEditArea(row.original.idArea)}>
-              <Pencil className="h-3.5 w-3.5" />
-              Editar
-            </Button>
-          </PermissionElement>
-          <PermissionElement require={['areas.eliminar']}>
-            <Button size="sm" variant="destructive" className="h-8 gap-1.5"
-              onClick={() => handleDelete(row.original.idArea)}>
-              <Trash2 className="h-3.5 w-3.5" />
-              Eliminar
-            </Button>
-          </PermissionElement>
-        </div>
-      ),
-    },
-  ];
-
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div className="relative max-w-sm flex-1">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            placeholder="Buscar por nombre, clave o descripción..."
-            className="pl-10"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
+      <div className="flex items-center justify-end">
         <PermissionElement require={['areas.crear']}>
           <Button onClick={handleNuevaArea}>
             <Plus className="mr-2 h-4 w-4" /> Nueva Área
@@ -283,39 +175,41 @@ export default function AreasList() {
         </PermissionElement>
       </div>
 
-      <div className="relative">
-        {!loading && areas.length === 0 ? (
-          <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-card py-16 text-center">
-            <LayoutGrid className="mb-4 h-10 w-10 text-muted-foreground/40" />
-            <p className="text-sm font-medium text-foreground">No hay áreas registradas</p>
-            <p className="mt-1 text-xs text-muted-foreground">Crea la primera área para comenzar.</p>
-            <Button className="mt-4" size="sm" onClick={fetchAreas}>
-              <RefreshCcw className="mr-2 h-4 w-4" /> Refrescar
-            </Button>
-          </div>
-        ) : (
-          <>
-            <DataTable
-              columns={columns}
-              data={filteredAreas}
-              title="Listado de Áreas"
-              showRowCount
-              showRefreshButton
-              onRefresh={fetchAreas}
-              filterConfig={{
-                tableId: 'areas',
-                searchableColumns: ['nombre', 'descripcion'],
-                defaultSearchColumns: ['nombre'],
-              }}
-            />
-            {loading && (
-              <div className="absolute inset-0 flex items-center justify-center rounded-lg bg-background/60 backdrop-blur-sm">
-                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+      <TablaServidor
+        definicion={DEFINICION_TABLA_AREAS}
+        fuente={FUENTE_AREAS}
+        busqueda={{
+          placeholder: 'Buscar por nombre, clave o descripción…',
+          ariaLabel: 'Buscar áreas',
+        }}
+        filtrosBarra={FILTROS_BARRA_AREAS}
+        cabecerosSuperiores={CABECEROS_SUPERIORES_AREAS}
+        cabecerosMedios={CABECEROS_MEDIOS_AREAS}
+        tiposFiltro={TIPOS_FILTRO_AREAS}
+        columnasTecnicas={['idEmpresa']}
+        refreshKey={refreshKey}
+        renderers={{
+          nombre: (fila) => (
+            <div className="flex items-center gap-2">
+              <div className="rounded-md bg-muted p-1.5">
+                <LayoutGrid className="h-3.5 w-3.5 text-foreground" />
               </div>
-            )}
-          </>
-        )}
-      </div>
+              <span className="text-sm font-medium">{areaDeFila(fila).nombre}</span>
+            </div>
+          ),
+          clave: (fila) => <span className="font-mono text-sm">{areaDeFila(fila).clave || '—'}</span>,
+          activo: (fila) => <BadgeEstado activo={areaDeFila(fila).activo} femenino />,
+        }}
+        acciones={{
+          editar: (fila) => handleEditArea(areaDeFila(fila)),
+          eliminar: (fila) => void handleDelete(areaDeFila(fila).idArea),
+        }}
+        vacio={{
+          icono: <LayoutGrid className="h-10 w-10" />,
+          titulo: 'No hay áreas registradas',
+          descripcion: 'Crea la primera área o cambia los filtros.',
+        }}
+      />
 
       <Modal
         id="modal-area"

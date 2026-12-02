@@ -1,16 +1,10 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { DataTable } from '@/components/ui/data-table';
-import type { ColumnDef } from '@/components/ui/data-table';
-import { resetConfig } from '@/lib/tableConfigStorage';
 import {
   Building,
   Plus,
-  Pencil,
   Trash2,
-  Search,
   Loader2,
-  RefreshCcw,
   Check,
   X,
   FileText,
@@ -53,6 +47,20 @@ import { PermissionElement } from '@/components/permissions/PermissionElement';
 import { BulkUploadModal } from './BulkUploadModal';
 import { ClavesReferenciaModal } from './ClavesReferenciaModal';
 import { ProveedorDocumentosModal } from '@/components/proveedores/ProveedorDocumentosModal';
+import { TablaServidor } from '@/components/table/TablaServidor';
+import {
+  cargarOpcionesCatalogo,
+  filaComo,
+  type FiltroBarraServidor,
+} from '@/components/table/filtrosTablaServidor';
+import {
+  CABECEROS_MEDIOS_PROVEEDORES,
+  CABECEROS_SUPERIORES_PROVEEDORES,
+  DEFINICION_TABLA_PROVEEDORES,
+  ESTATUS_PROVEEDOR,
+  FUENTE_PROVEEDORES,
+  TIPOS_FILTRO_PROVEEDORES,
+} from './proveedoresTabla';
 
 const ENDPOINT = '/catalogos/Proveedores';
 const REGIMENES_ENDPOINT = '/catalogos/RegimenesFiscales';
@@ -233,18 +241,68 @@ interface Banco {
   codigoSwift?: string;
 }
 
+/** Fila tal como la entrega el motor de consultas (`catalogos.proveedores`). */
+interface FilaProveedor {
+  idProveedor: number;
+  razonSocial: string;
+  rfc?: string;
+  regimenFiscal?: string;
+  cuentas: number;
+  caratulas: number;
+  contacto?: string;
+  contactoTelefono?: string;
+  contactoEmail?: string;
+  comentario?: string;
+  estatus: number;
+}
+
+const proveedorDeFila = filaComo<FilaProveedor>;
+
+const FILTROS_BARRA_PROVEEDORES: FiltroBarraServidor[] = [
+  {
+    id: 'estatus',
+    label: 'Filtrar por estatus',
+    placeholder: 'Estatus',
+    className: 'w-[180px]',
+    opciones: [{ value: 'todos', label: 'Todos los estatus' }, ...ESTATUS_PROVEEDOR],
+    aFiltros: (valor) => [{ campo: 'estatus', op: 'eq', valor: Number(valor) }],
+  },
+  {
+    id: 'regimenFiscal',
+    label: 'Filtrar por régimen fiscal',
+    placeholder: 'Régimen fiscal',
+    className: 'w-[220px]',
+    cargarOpciones: cargarOpcionesCatalogo<RegimenFiscal>(
+      REGIMENES_ENDPOINT,
+      'Todos los regímenes',
+      (regimen) => ({ value: String(regimen.idRegimenFiscal), label: `${regimen.clave} - ${regimen.descripcion}` })
+    ),
+    aFiltros: (valor) => [{ campo: 'regimenFiscalId', op: 'eq', valor: Number(valor) }],
+  },
+];
+
+/** Cuentas con número y CLABE solo en dígitos, como las espera el formulario. */
+const normalizarProveedor = (proveedor: Proveedor): Proveedor => ({
+  ...proveedor,
+  cuentasFormaPago: proveedor.cuentasFormaPago?.map((c) => ({
+    ...c,
+    numeroCuenta: c.numeroCuenta?.replace(/\D/g, '').slice(0, 11) ?? c.numeroCuenta,
+    clabe: c.clabe?.replace(/\D/g, '').slice(0, 18) ?? c.clabe,
+  })),
+});
+
 type ProveedorFormValues = z.infer<typeof proveedorSchema>;
 type ProveedorRequest = ProveedorFormValues & { idProveedor: number };
 
 export default function ProveedoresList() {
   usePageTitle('Proveedores', 'Catálogo de proveedores CxP');
-  const [proveedores, setProveedores] = useState<Proveedor[]>([]);
+  // Proveedor completo (detalle y cuentas) que se está editando; con él se detectan los cambios.
+  const [proveedorEditado, setProveedorEditado] = useState<Proveedor | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [regimenesFiscales, setRegimenesFiscales] = useState<RegimenFiscal[]>([]);
   const [formasPago, setFormasPago] = useState<FormaPago[]>([]);
   const [bancos, setBancos] = useState<Banco[]>([]);
-  const [loading, setLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
-  const [search, setSearch] = useState('');
   const [isEditing, setIsEditing] = useState(false);
   const [proveedorId, setProveedorId] = useState(0);
   const [modalOpen, setModalOpen] = useState(false);
@@ -305,28 +363,7 @@ export default function ProveedoresList() {
     },
   });
 
-  const fetchProveedores = async () => {
-    try {
-      setLoading(true);
-      const response = await API.get<ApiResponse<Proveedor[]>>(ENDPOINT);
-      if (response.data.success) {
-        const data = (response.data.data || []).map((p) => ({
-          ...p,
-          cuentasFormaPago: p.cuentasFormaPago?.map((c) => ({
-            ...c,
-            numeroCuenta: c.numeroCuenta?.replace(/\D/g, '').slice(0, 11) ?? c.numeroCuenta,
-            clabe: c.clabe?.replace(/\D/g, '').slice(0, 18) ?? c.clabe,
-          })),
-        }));
-        setProveedores(data);
-      }
-    } catch (error: unknown) {
-      const err = toApiError(error);
-      toast.error(err.message ?? 'Error al cargar los proveedores');
-    }finally {
-      setLoading(false);
-    }
-  };
+  const recargar = () => setRefreshKey((actual) => actual + 1);
 
   const fetchRegimenesFiscales = async () => {
     try {
@@ -359,11 +396,9 @@ export default function ProveedoresList() {
   };
 
   useEffect(() => {
-    fetchProveedores();
     fetchRegimenesFiscales();
     fetchFormasPago();
     fetchBancos();
-    resetConfig('proveedores');
   }, []);
 
   useEffect(() => {
@@ -381,6 +416,7 @@ export default function ProveedoresList() {
 
   const handleNuevoProveedor = () => {
     setProveedorId(0);
+    setProveedorEditado(null);
     setOriginalValues({});
     form.reset({
       razonSocial: '',
@@ -401,35 +437,46 @@ export default function ProveedoresList() {
     setModalOpen(true);
   };
 
-  const handleEditProveedor = (id: number) => {
-    const proveedor = proveedores.find((p) => p.idProveedor === id);
-    if (proveedor) {
-      setProveedorId(proveedor.idProveedor);
-      setOriginalValues({
-        regimenFiscalId: proveedor.regimenFiscalId ?? null,
-        usoCfdi: proveedor.usoCfdi ?? null,
-        rfc: proveedor.rfc ?? null,
-        codigoPostal: proveedor.codigoPostal ?? null,
-        razonSocial: proveedor.razonSocial,
-      });
-      form.reset({
-        razonSocial: proveedor.razonSocial,
-        rfc: proveedor.rfc || '',
-        codigoPostal: proveedor.codigoPostal || '',
-        regimenFiscalId: proveedor.regimenFiscalId,
-        usoCfdi: proveedor.usoCfdi || '',
-        personaContactoNombre: proveedor.detalle?.personaContactoNombre || '',
-        contactoTelefono: proveedor.detalle?.contactoTelefono || '',
-        contactoEmail: proveedor.detalle?.contactoEmail || '',
-        comentario: proveedor.detalle?.comentario || '',
-      });
-      setCuentasFormaPago((proveedor.cuentasFormaPago || []).map((c) => ({ ...c })));
-      setCuentasEditMode(new Set());
-      setPendingCaratulas({});
-      setPendingConstancia(null);
-      setIsEditing(true);
-      setModalOpen(true);
+  const handleEditProveedor = async (id: number) => {
+    let proveedor: Proveedor;
+    try {
+      const response = await API.get<ApiResponse<Proveedor>>(`${ENDPOINT}/${id}`);
+      if (!response.data.success || !response.data.data) {
+        toast.error(response.data.message ?? 'No se pudo cargar el proveedor');
+        return;
+      }
+      proveedor = normalizarProveedor(response.data.data);
+    } catch (error: unknown) {
+      const err = toApiError(error);
+      toast.error(err.message ?? 'No se pudo cargar el proveedor');
+      return;
     }
+    setProveedorEditado(proveedor);
+    setProveedorId(proveedor.idProveedor);
+    setOriginalValues({
+      regimenFiscalId: proveedor.regimenFiscalId ?? null,
+      usoCfdi: proveedor.usoCfdi ?? null,
+      rfc: proveedor.rfc ?? null,
+      codigoPostal: proveedor.codigoPostal ?? null,
+      razonSocial: proveedor.razonSocial,
+    });
+    form.reset({
+      razonSocial: proveedor.razonSocial,
+      rfc: proveedor.rfc || '',
+      codigoPostal: proveedor.codigoPostal || '',
+      regimenFiscalId: proveedor.regimenFiscalId,
+      usoCfdi: proveedor.usoCfdi || '',
+      personaContactoNombre: proveedor.detalle?.personaContactoNombre || '',
+      contactoTelefono: proveedor.detalle?.contactoTelefono || '',
+      contactoEmail: proveedor.detalle?.contactoEmail || '',
+      comentario: proveedor.detalle?.comentario || '',
+    });
+    setCuentasFormaPago((proveedor.cuentasFormaPago || []).map((c) => ({ ...c })));
+    setCuentasEditMode(new Set());
+    setPendingCaratulas({});
+    setPendingConstancia(null);
+    setIsEditing(true);
+    setModalOpen(true);
   };
 
   const handleSelectCaratula = (originalIndex: number, file: File) => {
@@ -533,7 +580,7 @@ export default function ProveedoresList() {
 
       let dataChanged = true;
       if (isEditing) {
-        const original = proveedores.find((p) => p.idProveedor === proveedorId);
+        const original = proveedorEditado;
         if (original) {
           const originalSnap = buildProveedorSnapshot({
             razonSocial: original.razonSocial,
@@ -608,7 +655,7 @@ export default function ProveedoresList() {
       }
 
       setModalOpen(false);
-      await fetchProveedores();
+      recargar();
     } catch (error: unknown) {
       const err = toApiError(error);
       const errs: Array<{ description: string }> = err.errors ?? [];
@@ -628,7 +675,7 @@ export default function ProveedoresList() {
       const response = await API.delete<ApiResponse<void>>(`${ENDPOINT}/${id}`);
       if (response.data.success) {
         toast.success('Proveedor eliminado correctamente');
-        fetchProveedores();
+        recargar();
       }
     } catch (error: unknown) {
       const err = toApiError(error);
@@ -641,7 +688,7 @@ export default function ProveedoresList() {
     try {
       await proveedorApi.autorizar(id);
       toast.success('Proveedor autorizado');
-      await fetchProveedores();
+      recargar();
     } catch (error: unknown) {
       const err = toApiError(error);
       toast.error(err.message ?? 'Error al autorizar proveedor');
@@ -655,7 +702,7 @@ export default function ProveedoresList() {
       toast.success('Proveedor rechazado');
       setRejectModal({ open: false, proveedorId: null });
       setRejectMotivo('');
-      await fetchProveedores();
+      recargar();
     } catch (error: unknown) {
       const err = toApiError(error);
       toast.error(err.message ?? 'Error al rechazar proveedor');
@@ -684,7 +731,7 @@ export default function ProveedoresList() {
       await API.post(AUTORIZAR_EDICION_ENDPOINT(diffModal.stagingData.idProveedor));
       toast.success('Cambios autorizados y aplicados correctamente');
       setDiffModal({ open: false, stagingData: null, loading: false });
-      await fetchProveedores();
+      recargar();
     } catch (error: any) {
       toast.error(error?.message ?? 'Error al autorizar los cambios');
     }
@@ -697,20 +744,12 @@ export default function ProveedoresList() {
       await API.post(RECHAZAR_EDICION_ENDPOINT(proveedorId));
       toast.success('Cambios rechazados. El proveedor vuelve a su estado anterior.');
       setDiffModal({ open: false, stagingData: null, loading: false });
-      await fetchProveedores();
+      recargar();
     } catch (error: any) {
       toast.error(error?.message ?? 'Error al rechazar los cambios');
     }
   };
 
-const filteredProveedores = useMemo(() => {
-    return proveedores.filter((p) =>
-      p.razonSocial.toLowerCase().includes(search.toLowerCase()) ||
-      p.rfc?.toLowerCase().includes(search.toLowerCase())
-    );
-  }, [proveedores, search]);
-
-  const proveedorEditado = proveedores.find((p) => p.idProveedor === proveedorId);
   const constanciaExistenteUrl = proveedorEditado?.detalle?.constanciaFiscalUrl
     ? `${import.meta.env.VITE_API_URL || ''}/media/archivos/${proveedorEditado.detalle.constanciaFiscalUrl}`
     : null;
@@ -735,250 +774,9 @@ const filteredProveedores = useMemo(() => {
     );
   };
 
-  const columns: ColumnDef<Proveedor>[] = [
-    {
-      accessorKey: 'razonSocial',
-      header: 'Razón Social',
-      cell: ({ row }) => {
-        const caratulasCount =
-          row.original.cuentasFormaPago?.filter((c) => !!c.caratulaUrl).length ?? 0;
-        return (
-          <div className="flex items-center gap-3">
-            <div className="rounded-lg bg-muted p-2">
-              <Building className="h-4 w-4 text-foreground" />
-            </div>
-            <div className="flex flex-col gap-1">
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-medium">{row.original.razonSocial}</span>
-                {caratulasCount > 0 && (
-                  <Badge
-                    variant="secondary"
-                    className="cursor-pointer text-xs"
-                    title="Ver documentos"
-                    onClick={() => setCaratulasModalProveedorId(row.original.idProveedor)}
-                  >
-                    {caratulasCount} carátula{caratulasCount > 1 ? 's' : ''}
-                  </Badge>
-                )}
-              </div>
-              {row.original.rfc && (
-                <span className="text-xs text-muted-foreground font-mono">{row.original.rfc}</span>
-              )}
-            </div>
-          </div>
-        );
-      },
-    },
-    {
-      accessorKey: 'rfc',
-      header: 'RFC',
-      cell: ({ row }) => (
-        <span className="text-sm font-mono">{row.original.rfc || '—'}</span>
-      ),
-    },
-    {
-      accessorKey: 'codigoPostal',
-      header: 'C.P.',
-      cell: ({ row }) => (
-        <span className="text-sm text-muted-foreground">{row.original.codigoPostal || '—'}</span>
-      ),
-    },
-    {
-      accessorKey: 'regimenFiscalDescripcion',
-      header: 'Régimen Fiscal',
-      cell: ({ row }) => (
-        <span className="text-sm text-muted-foreground">{row.original.regimenFiscalDescripcion || '—'}</span>
-      ),
-    },
-    {
-      id: 'cuentas',
-      header: 'Ctas',
-      cell: ({ row }) => {
-        const count = row.original.cuentasFormaPago?.length ?? 0;
-        if (count === 0) return <span className="text-xs text-muted-foreground">—</span>;
-        return <Badge variant="outline" className="text-xs bg-blue-50 text-blue-700 border-blue-200">{count}</Badge>;
-      },
-    },
-    {
-      id: 'detalle',
-      header: 'Contacto',
-      cell: ({ row }) => {
-        const detalle = row.original.detalle;
-        if (!detalle?.personaContactoNombre && !detalle?.contactoTelefono && !detalle?.contactoEmail) {
-          return <span className="text-xs text-muted-foreground">—</span>;
-        }
-        return (
-          <div className="flex flex-col gap-0.5">
-            {detalle?.personaContactoNombre && (
-              <span className="text-xs font-medium">{detalle.personaContactoNombre}</span>
-            )}
-            {detalle?.contactoTelefono && (
-              <span className="text-xs text-muted-foreground">{detalle.contactoTelefono}</span>
-            )}
-            {detalle?.contactoEmail && (
-              <span className="text-xs text-muted-foreground truncate max-w-[150px]" title={detalle.contactoEmail}>
-                {detalle.contactoEmail}
-              </span>
-            )}
-          </div>
-        );
-      },
-    },
-    {
-      id: 'estatus',
-      header: 'Estatus',
-      cell: ({ row }) => {
-        const estatus = row.original.estatus;
-        const isAprobado = estatus === ESTATUS.APROBADO;
-        const isRechazado = estatus === ESTATUS.RECHAZADO;
-        const isNuevo = estatus === ESTATUS.NUEVO;
-        const isEditadoPendiente = estatus === ESTATUS.EDITADO_PENDIENTE;
-
-        const badgeClass = isAprobado
-          ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-50'
-          : isRechazado
-          ? 'bg-red-50 text-red-700 border-red-200 hover:bg-red-50'
-          : isEditadoPendiente
-          ? 'bg-purple-50 text-purple-700 border-purple-200 hover:bg-purple-50'
-          : 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-50';
-
-        return (
-          <Badge
-            variant="outline"
-            className={`${badgeClass} border font-medium text-xs px-2 py-0.5 w-fit`}
-          >
-            {getEstatusLabel(estatus)}
-          </Badge>
-        );
-      },
-    },
-    {
-      id: 'comentario',
-      header: 'Comentario',
-      cell: ({ row }) => {
-        const comentario = row.original.detalle?.comentario;
-        if (!comentario) {
-          return <span className="text-xs text-muted-foreground">—</span>;
-        }
-        const isRechazado = row.original.estatus === ESTATUS.RECHAZADO;
-        return (
-          <div className={`flex items-start gap-1.5 rounded-md px-2 py-1.5 border ${isRechazado ? 'bg-red-50 border-red-100' : 'bg-gray-50 border-gray-100'}`}>
-            {isRechazado && <X className="h-3 w-3 text-red-400 mt-0.5 shrink-0" />}
-            <span className={`text-xs leading-relaxed ${isRechazado ? 'text-red-600' : 'text-gray-600'}`}>
-              {comentario}
-            </span>
-          </div>
-        );
-      },
-    },
-    {
-      id: 'actions',
-      header: '',
-      cell: ({ row }) => {
-        const proveedor = row.original;
-        return (
-          <div className="flex items-center gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-8 gap-1.5"
-              onClick={() => setCaratulasModalProveedorId(proveedor.idProveedor)}
-              title="Ver documentos"
-            >
-              <FileText className="h-3.5 w-3.5" />
-              Ver documentos
-            </Button>
-            {proveedor.estatus === ESTATUS.NUEVO && (
-              <>
-              <PermissionElement require={'proveedores.autorizar'}>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-8 gap-1.5 text-green-600 border-green-600 hover:bg-green-50"
-                  onClick={() => handleAutorizar(proveedor.idProveedor)}
-                >
-                  
-                  <Check className="h-3.5 w-3.5" />
-                  Autorizar
-                </Button>
-                </PermissionElement>
-                <PermissionElement require={'proveedores.rechazar'}>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-8 gap-1.5 text-red-600 border-red-600 hover:bg-red-50"
-                  onClick={() => setRejectModal({ open: true, proveedorId: proveedor.idProveedor })}
-                >
-                  <X className="h-3.5 w-3.5" />
-                  Rechazar
-                </Button>
-                </PermissionElement>
-              </>
-            )}
-            <PermissionElement require={'proveedores.autorizar'}> 
-            {proveedor.estatus === ESTATUS.EDITADO_PENDIENTE && (
-              <>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-8 gap-1.5 text-purple-600 border-purple-600 hover:bg-purple-50"
-                  onClick={() => handleVerDiff(proveedor.idProveedor)}
-                >
-                  <Eye className="h-3.5 w-3.5" />
-                  Ver Cambios
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-8 gap-1.5 text-red-600 border-red-600 hover:bg-red-50"
-                  onClick={() => handleRechazarEdicion(proveedor.idProveedor)}
-                >
-                  <X className="h-3.5 w-3.5" />
-                  Rechazar
-                </Button>
-              </>
-            )}
-            </PermissionElement>
-            <PermissionElement require={'proveedores.editar'}>
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-8 gap-1.5"
-                onClick={() => handleEditProveedor(proveedor.idProveedor)}
-              >
-                <Pencil className="h-3.5 w-3.5" />
-                Editar
-              </Button>
-            </PermissionElement>
-            <PermissionElement require={'proveedores.eliminar'}>
-              <Button
-                size="sm"
-                variant="destructive"
-                className="h-8 gap-1.5"
-                onClick={() => handleDeleteProveedor(proveedor.idProveedor)}
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                Eliminar
-              </Button>
-            </PermissionElement>
-          </div>
-        );
-      },
-    },
-  ];
-
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div className="relative max-w-sm flex-1">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            placeholder="Buscar por razón social o RFC..."
-            className="pl-10"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
+      <div className="flex items-center justify-end">
         <PermissionElement require={['proveedores.crear']}>
           <div className="flex items-center gap-2">
             <PermissionElement require={['proveedores.carga-masiva']}>
@@ -999,40 +797,125 @@ const filteredProveedores = useMemo(() => {
         </PermissionElement>
       </div>
 
-      <div className="relative">
-        {!loading && proveedores.length === 0 ? (
-          <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-card py-16 text-center">
-            <Building className="mb-4 h-10 w-10 text-muted-foreground/40" />
-            <p className="text-sm font-medium text-foreground">No hay proveedores registrados</p>
-            <p className="text-xs text-muted-foreground mt-1">Los proveedores se crean cuando CxP autoriza</p>
-            <Button className="mt-4" size="sm" onClick={fetchProveedores}>
-              <RefreshCcw className="mr-2 h-4 w-4" /> Refrescar
-            </Button>
-          </div>
-        ) : (
-          <>
-            <DataTable
-              columns={columns}
-              data={filteredProveedores}
-              title="Proveedores"
-              showRowCount
-              showRefreshButton
-              showColumnToggle
-              onRefresh={fetchProveedores}
-              filterConfig={{
-                tableId: 'proveedores',
-                searchableColumns: ['razonSocial', 'rfc'],
-                defaultSearchColumns: ['razonSocial'],
-              }}
-            />
-            {loading && (
-              <div className="absolute inset-0 flex items-center justify-center rounded-lg bg-background/60 backdrop-blur-sm">
-                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+      <TablaServidor
+        definicion={DEFINICION_TABLA_PROVEEDORES}
+        fuente={FUENTE_PROVEEDORES}
+        busqueda={{
+          placeholder: 'Buscar por razón social, RFC, contacto o correo…',
+          ariaLabel: 'Buscar proveedores',
+        }}
+        filtrosBarra={FILTROS_BARRA_PROVEEDORES}
+        cabecerosSuperiores={CABECEROS_SUPERIORES_PROVEEDORES}
+        cabecerosMedios={CABECEROS_MEDIOS_PROVEEDORES}
+        tiposFiltro={TIPOS_FILTRO_PROVEEDORES}
+        columnasTecnicas={['regimenFiscalId']}
+        refreshKey={refreshKey}
+        renderers={{
+          razonSocial: (fila) => {
+            const proveedor = proveedorDeFila(fila);
+            return (
+              <div className="flex items-center gap-2">
+                <div className="rounded-md bg-muted p-1.5">
+                  <Building className="h-3.5 w-3.5 text-foreground" />
+                </div>
+                <span className="text-sm font-medium">{proveedor.razonSocial}</span>
+                {proveedor.caratulas > 0 && (
+                  <Badge
+                    variant="secondary"
+                    className="cursor-pointer text-xs"
+                    title="Ver documentos"
+                    onClick={() => setCaratulasModalProveedorId(proveedor.idProveedor)}
+                  >
+                    {proveedor.caratulas} carátula{proveedor.caratulas > 1 ? 's' : ''}
+                  </Badge>
+                )}
               </div>
-            )}
-          </>
+            );
+          },
+          rfc: (fila) => <span className="font-mono text-sm">{proveedorDeFila(fila).rfc || '—'}</span>,
+          cuentas: (fila) => {
+            const cuentas = proveedorDeFila(fila).cuentas;
+            return cuentas > 0 ? (
+              <Badge variant="outline" className="text-xs bg-blue-50 text-blue-700 border-blue-200">
+                {cuentas}
+              </Badge>
+            ) : (
+              <span className="text-xs text-muted-foreground">—</span>
+            );
+          },
+          contacto: (fila) => {
+            const { contacto, contactoTelefono, contactoEmail } = proveedorDeFila(fila);
+            if (!contacto && !contactoTelefono && !contactoEmail) {
+              return <span className="text-xs text-muted-foreground">—</span>;
+            }
+            return (
+              <div className="flex flex-col gap-0.5">
+                {contacto && <span className="text-xs font-medium">{contacto}</span>}
+                {contactoTelefono && <span className="text-xs text-muted-foreground">{contactoTelefono}</span>}
+                {contactoEmail && (
+                  <span className="truncate text-xs text-muted-foreground" title={contactoEmail}>
+                    {contactoEmail}
+                  </span>
+                )}
+              </div>
+            );
+          },
+          estatus: (fila) => {
+            const estatus = proveedorDeFila(fila).estatus;
+            const badgeClass =
+              estatus === ESTATUS.APROBADO
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-50'
+                : estatus === ESTATUS.RECHAZADO
+                  ? 'bg-red-50 text-red-700 border-red-200 hover:bg-red-50'
+                  : estatus === ESTATUS.EDITADO_PENDIENTE
+                    ? 'bg-purple-50 text-purple-700 border-purple-200 hover:bg-purple-50'
+                    : 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-50';
+            return (
+              <Badge variant="outline" className={`${badgeClass} border font-medium text-xs px-2 py-0.5 w-fit`}>
+                {getEstatusLabel(estatus)}
+              </Badge>
+            );
+          },
+          comentario: (fila) => {
+            const { comentario, estatus } = proveedorDeFila(fila);
+            if (!comentario) return <span className="text-xs text-muted-foreground">—</span>;
+            const isRechazado = estatus === ESTATUS.RECHAZADO;
+            return (
+              <div className={`flex items-start gap-1.5 rounded-md px-2 py-1.5 border ${isRechazado ? 'bg-red-50 border-red-100' : 'bg-gray-50 border-gray-100'}`}>
+                {isRechazado && <X className="h-3 w-3 text-red-400 mt-0.5 shrink-0" />}
+                <span className={`text-xs leading-relaxed ${isRechazado ? 'text-red-600' : 'text-gray-600'}`}>
+                  {comentario}
+                </span>
+              </div>
+            );
+          },
+        }}
+        acciones={{
+          autorizar: (fila) => void handleAutorizar(proveedorDeFila(fila).idProveedor),
+          rechazar: (fila) => setRejectModal({ open: true, proveedorId: proveedorDeFila(fila).idProveedor }),
+          verCambios: (fila) => void handleVerDiff(proveedorDeFila(fila).idProveedor),
+          rechazarEdicion: (fila) => void handleRechazarEdicion(proveedorDeFila(fila).idProveedor),
+          editar: (fila) => void handleEditProveedor(proveedorDeFila(fila).idProveedor),
+          eliminar: (fila) => void handleDeleteProveedor(proveedorDeFila(fila).idProveedor),
+        }}
+        accionesExtra={(fila) => (
+          <Button
+            size="icon"
+            variant="ghost"
+            className="h-8 w-8"
+            onClick={() => setCaratulasModalProveedorId(proveedorDeFila(fila).idProveedor)}
+            title="Ver documentos"
+            aria-label={`Ver documentos de ${proveedorDeFila(fila).razonSocial}`}
+          >
+            <FileText className="h-4 w-4" />
+          </Button>
         )}
-      </div>
+        vacio={{
+          icono: <Building className="h-10 w-10" />,
+          titulo: 'No hay proveedores registrados',
+          descripcion: 'Los proveedores se crean cuando CxP autoriza',
+        }}
+      />
 
       <Modal
         id="modal-proveedor"
@@ -1899,7 +1782,7 @@ const filteredProveedores = useMemo(() => {
       <BulkUploadModal
         open={bulkModalOpen}
         setOpen={setBulkModalOpen}
-        onImported={fetchProveedores}
+        onImported={recargar}
       />
 
       <ClavesReferenciaModal

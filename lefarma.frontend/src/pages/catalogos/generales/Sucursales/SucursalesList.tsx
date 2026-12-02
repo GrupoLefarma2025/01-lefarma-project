@@ -1,11 +1,8 @@
-﻿import { useState, useEffect, useMemo } from 'react';
-import { DataTable } from '@/components/ui/data-table';
-import type { ColumnDef } from '@/components/ui/data-table';
-import { Store, Plus, Pencil, Trash2, Search, Phone, MapPin, Loader2, RefreshCcw, Building2 } from 'lucide-react';
+﻿import { useState, useEffect } from 'react';
+import { Store, Plus, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
-import { Badge } from '@/components/ui/badge';
 import { API } from '@/shared/api/apiClient';
 import { ApiResponse } from '@/types/api.types';
 import { Empresa, Sucursal } from '@/types/catalogo.types';
@@ -33,6 +30,16 @@ import { toast } from 'sonner';
 import { usePageTitle } from '@/hooks/usePageTitle';
 import { toApiError } from '@/utils/errors';
 import { PermissionElement } from '@/components/permissions/PermissionElement';
+import { BadgeEstado, TablaServidor } from '@/components/table/TablaServidor';
+import { FILTRO_ESTADO, filaComo, filtroEmpresa } from '@/components/table/filtrosTablaServidor';
+import type { FilaConsulta } from '@/components/ui/data-table-source/types';
+import {
+  CABECEROS_MEDIOS_SUCURSALES,
+  CABECEROS_SUPERIORES_SUCURSALES,
+  DEFINICION_TABLA_SUCURSALES,
+  FUENTE_SUCURSALES,
+  TIPOS_FILTRO_SUCURSALES,
+} from './sucursalesTabla';
 
 const ENDPOINT = '/catalogos/Sucursales';
 const EMPRESAS_ENDPOINT = '/catalogos/Empresas';
@@ -57,13 +64,19 @@ const sucursalSchema = z.object({
 type SucursalFormValues = z.infer<typeof sucursalSchema>;
 type SucursalRequest = SucursalFormValues & { idSucursal: number };
 
+/** Fila del motor de consultas: la entidad federativa llega como `entidad` (no choca con el estado activo/inactivo). */
+const sucursalDeFila = (fila: FilaConsulta): Sucursal => {
+  const sucursal = filaComo<Sucursal & { entidad?: string }>(fila);
+  return { ...sucursal, estado: sucursal.entidad };
+};
+
+const FILTROS_BARRA_SUCURSALES = [filtroEmpresa(), FILTRO_ESTADO];
+
 export default function SucursalesList() {
   usePageTitle('Sucursales', 'Gestión de sucursales del catálogo general');
-  const [sucursales, setSucursales] = useState<Sucursal[]>([]);
   const [empresas, setEmpresas] = useState<Empresa[]>([]);
-  const [loading, setLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
-  const [search, setSearch] = useState('');
+  const [refreshKey, setRefreshKey] = useState(0);
   const [isEditing, setIsEditing] = useState(false);
   const [sucursalId, setSucursalId] = useState(0);
 
@@ -93,20 +106,7 @@ export default function SucursalesList() {
     },
   });
 
-  const fetchSucursales = async () => {
-    try {
-      setLoading(true);
-      const response = await API.get<ApiResponse<Sucursal[]>>(ENDPOINT);
-      if (response.data.success) {
-        setSucursales(response.data.data || []);
-      }
-    } catch (error: unknown) {
-      const err = toApiError(error);
-      toast.error(err.message ?? 'Error al cargar las sucursales');
-    }finally {
-      setLoading(false);
-    }
-  };
+  const recargar = () => setRefreshKey((actual) => actual + 1);
 
   const fetchEmpresas = async () => {
     try {
@@ -119,7 +119,6 @@ export default function SucursalesList() {
   };
 
   useEffect(() => {
-    fetchSucursales();
     fetchEmpresas();
   }, []);
 
@@ -130,29 +129,26 @@ export default function SucursalesList() {
     toggleModal('newSucursal', true);
   };
 
-  const handleEditSucursal = (id: number) => {
-    const sucursal = sucursales.find((s) => s.idSucursal === id);
-    if (sucursal) {
-      setSucursalId(sucursal.idSucursal);
-      formSucursal.reset({
-        idEmpresa: sucursal.idEmpresa,
-        nombre: sucursal.nombre,
-        descripcion: sucursal.descripcion || '',
-        clave: sucursal.clave || '',
-        claveContable: sucursal.claveContable || '',
-        direccion: sucursal.direccion || '',
-        codigoPostal: sucursal.codigoPostal || '',
-        ciudad: sucursal.ciudad || '',
-        estado: sucursal.estado || '',
-        telefono: sucursal.telefono || '',
-        latitud: sucursal.latitud || 0,
-        longitud: sucursal.longitud || 0,
-        numeroEmpleados: sucursal.numeroEmpleados || 0,
-        activo: sucursal.activo,
-      });
-      setIsEditing(true);
-      toggleModal('newSucursal', true);
-    }
+  const handleEditSucursal = (sucursal: Sucursal) => {
+    setSucursalId(sucursal.idSucursal);
+    formSucursal.reset({
+      idEmpresa: sucursal.idEmpresa,
+      nombre: sucursal.nombre,
+      descripcion: sucursal.descripcion || '',
+      clave: sucursal.clave || '',
+      claveContable: sucursal.claveContable || '',
+      direccion: sucursal.direccion || '',
+      codigoPostal: sucursal.codigoPostal || '',
+      ciudad: sucursal.ciudad || '',
+      estado: sucursal.estado || '',
+      telefono: sucursal.telefono || '',
+      latitud: sucursal.latitud || 0,
+      longitud: sucursal.longitud || 0,
+      numeroEmpleados: sucursal.numeroEmpleados || 0,
+      activo: sucursal.activo,
+    });
+    setIsEditing(true);
+    toggleModal('newSucursal', true);
   };
 
   const handleSaveSucursal = async (values: SucursalFormValues) => {
@@ -167,7 +163,7 @@ export default function SucursalesList() {
       if (response.data.success) {
         toast.success(isEditing ? 'Sucursal actualizada correctamente.' : 'Sucursal creada correctamente.');
         toggleModal('newSucursal', false);
-        await fetchSucursales();
+        recargar();
       } else {
         toast.error(response.data.message ?? 'Error al guardar la sucursal');
       }
@@ -190,7 +186,7 @@ export default function SucursalesList() {
       const response = await API.delete<ApiResponse<void>>(`${ENDPOINT}/${id}`);
       if (response.data.success) {
         toast.success('Sucursal eliminada correctamente');
-        fetchSucursales();
+        recargar();
       }
     } catch (error: unknown) {
       const err = toApiError(error);
@@ -198,134 +194,9 @@ export default function SucursalesList() {
     }
   };
 
-  const filteredSucursales = useMemo(() => {
-    return sucursales.filter((s) =>
-      s.nombre.toLowerCase().includes(search.toLowerCase()) ||
-      s.clave?.toLowerCase().includes(search.toLowerCase()) ||
-      s.ciudad?.toLowerCase().includes(search.toLowerCase())
-    );
-  }, [sucursales, search]);
-
-  const columns: ColumnDef<Sucursal>[] = [
-    {
-      accessorKey: 'nombre',
-      header: 'Sucursal',
-      cell: ({ row }) => (
-        <div className="flex items-center gap-3">
-          <div className="rounded-lg bg-muted p-2">
-            <Store className="h-4 w-4 text-foreground" />
-          </div>
-          <div className="flex flex-col">
-            <span className="text-sm font-medium">{row.original.nombre}</span>
-            {row.original.clave && (
-              <span className="text-xs text-muted-foreground">{row.original.clave}</span>
-            )}
-            {row.original.descripcion && (
-              <span className="text-xs text-muted-foreground truncate max-w-[200px]">{row.original.descripcion}</span>
-            )}
-          </div>
-        </div>
-      ),
-    },
-    {
-      accessorKey: 'idEmpresa',
-      header: 'Empresa',
-      cell: ({ row }) => {
-        const empresa = empresas.find((e) => e.idEmpresa === row.original.idEmpresa);
-        return empresa ? (
-          <div className="flex items-center gap-1.5 text-sm">
-            <Building2 className="h-3.5 w-3.5 text-muted-foreground" />
-            {empresa.nombre}
-          </div>
-        ) : (
-          <span className="text-xs text-muted-foreground">—</span>
-        );
-      },
-    },
-    {
-      id: 'ubicacion',
-      header: 'Ubicacion',
-      cell: ({ row }) => {
-        const partes = [row.original.ciudad, row.original.estado].filter(Boolean).join(', ');
-        return (
-          <div className="flex flex-col gap-1">
-            {partes ? (
-              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <MapPin className="h-3 w-3 shrink-0" />
-                <span>{partes}</span>
-              </div>
-            ) : null}
-            {row.original.direccion ? (
-              <span className="text-xs text-muted-foreground truncate max-w-[200px]">{row.original.direccion}</span>
-            ) : null}
-            {!partes && !row.original.direccion && (
-              <span className="text-xs text-muted-foreground">-</span>
-            )}
-          </div>
-        );
-      },
-    },
-    {
-      id: 'contacto',
-      header: 'Contacto',
-      cell: ({ row }) => (
-        <div className="flex flex-col gap-1">
-          {row.original.telefono ? (
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Phone className="h-3 w-3 shrink-0" />
-              <span>{row.original.telefono}</span>
-            </div>
-          ) : (
-            <span className="text-xs text-muted-foreground">Sin contacto</span>
-          )}
-        </div>
-      ),
-    },
-    {
-      accessorKey: 'activo',
-      header: 'Estado',
-      cell: ({ row }) => (
-        <Badge variant={row.original.activo ? 'default' : 'secondary'} className="h-5">
-          {row.original.activo ? 'Activo' : 'Inactivo'}
-        </Badge>
-      ),
-    },
-    {
-      id: 'actions',
-      header: '',
-      cell: ({ row }) => (
-        <div className="flex items-center gap-2">
-          <PermissionElement require={['sucursales.editar']}>
-            <Button size="sm" variant="outline" className="h-8 gap-1.5"
-              onClick={() => handleEditSucursal(row.original.idSucursal)}>
-              <Pencil className="h-3.5 w-3.5" />
-              Editar
-            </Button>
-          </PermissionElement>
-          <PermissionElement require={['sucursales.eliminar']}>
-            <Button size="sm" variant="destructive" className="h-8 gap-1.5"
-              onClick={() => handleDelete(row.original.idSucursal)}>
-              <Trash2 className="h-3.5 w-3.5" />
-              Eliminar
-            </Button>
-          </PermissionElement>
-        </div>
-      ),
-    },
-  ];
-
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div className="relative max-w-sm flex-1">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            placeholder="Buscar por nombre, clave o ciudad..."
-            className="pl-10"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
+      <div className="flex items-center justify-end">
         <PermissionElement require={['sucursales.crear']}>
           <Button onClick={handleNuevaSucursal}>
             <Plus className="mr-2 h-4 w-4" /> Nueva Sucursal
@@ -333,38 +204,41 @@ export default function SucursalesList() {
         </PermissionElement>
       </div>
 
-      <div className="relative">
-        {!loading && sucursales.length === 0 ? (
-          <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-card py-16 text-center">
-            <Store className="mb-4 h-10 w-10 text-muted-foreground/40" />
-            <p className="text-sm font-medium text-foreground">No hay sucursales registradas</p>
-            <Button className="mt-4" size="sm" onClick={fetchSucursales}>
-              <RefreshCcw className="mr-2 h-4 w-4" /> Refrescar
-            </Button>
-          </div>
-        ) : (
-          <>
-            <DataTable
-              columns={columns}
-              data={filteredSucursales}
-              title="Listado de Sucursales"
-              showRowCount
-              showRefreshButton
-              onRefresh={fetchSucursales}
-              filterConfig={{
-                tableId: 'sucursales',
-                searchableColumns: ['nombre', 'ciudad', 'estado', 'direccion', 'telefono'],
-                defaultSearchColumns: ['nombre'],
-              }}
-            />
-            {loading && (
-              <div className="absolute inset-0 flex items-center justify-center rounded-lg bg-background/60 backdrop-blur-sm">
-                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+      <TablaServidor
+        definicion={DEFINICION_TABLA_SUCURSALES}
+        fuente={FUENTE_SUCURSALES}
+        busqueda={{
+          placeholder: 'Buscar por nombre, clave, ciudad o descripción…',
+          ariaLabel: 'Buscar sucursales',
+        }}
+        filtrosBarra={FILTROS_BARRA_SUCURSALES}
+        cabecerosSuperiores={CABECEROS_SUPERIORES_SUCURSALES}
+        cabecerosMedios={CABECEROS_MEDIOS_SUCURSALES}
+        tiposFiltro={TIPOS_FILTRO_SUCURSALES}
+        columnasTecnicas={['idEmpresa']}
+        refreshKey={refreshKey}
+        renderers={{
+          nombre: (fila) => (
+            <div className="flex items-center gap-2">
+              <div className="rounded-md bg-muted p-1.5">
+                <Store className="h-3.5 w-3.5 text-foreground" />
               </div>
-            )}
-          </>
-        )}
-      </div>
+              <span className="text-sm font-medium">{sucursalDeFila(fila).nombre}</span>
+            </div>
+          ),
+          clave: (fila) => <span className="font-mono text-sm">{sucursalDeFila(fila).clave || '—'}</span>,
+          activo: (fila) => <BadgeEstado activo={sucursalDeFila(fila).activo} femenino />,
+        }}
+        acciones={{
+          editar: (fila) => handleEditSucursal(sucursalDeFila(fila)),
+          eliminar: (fila) => void handleDelete(sucursalDeFila(fila).idSucursal),
+        }}
+        vacio={{
+          icono: <Store className="h-10 w-10" />,
+          titulo: 'No hay sucursales registradas',
+          descripcion: 'Agrega una sucursal o cambia los filtros.',
+        }}
+      />
 
       <Modal
         id="modal-sucursal"

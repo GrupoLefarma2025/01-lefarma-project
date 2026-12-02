@@ -1,11 +1,8 @@
-﻿import { useState, useEffect, useMemo } from 'react';
-import { DataTable } from '@/components/ui/data-table';
-import type { ColumnDef } from '@/components/ui/data-table';
-import { Receipt, Plus, Pencil, Trash2, Search, Loader2, RefreshCcw } from 'lucide-react';
+﻿import { useState } from 'react';
+import { Receipt, Plus, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
-import { Badge } from '@/components/ui/badge';
 import { API } from '@/shared/api/apiClient';
 import { ApiResponse } from '@/types/api.types';
 import { TipoImpuesto } from '@/types/catalogo.types';
@@ -26,6 +23,15 @@ import { toast } from 'sonner';
 import { usePageTitle } from '@/hooks/usePageTitle';
 import { toApiError } from '@/utils/errors';
 import { PermissionElement } from '@/components/permissions/PermissionElement';
+import { BadgeEstado, TablaServidor } from '@/components/table/TablaServidor';
+import { FILTRO_ESTADO, filaComo } from '@/components/table/filtrosTablaServidor';
+import {
+  CABECEROS_MEDIOS_TIPOS_IMPUESTO,
+  CABECEROS_SUPERIORES_TIPOS_IMPUESTO,
+  DEFINICION_TABLA_TIPOS_IMPUESTO,
+  FUENTE_TIPOS_IMPUESTO,
+  TIPOS_FILTRO_TIPOS_IMPUESTO,
+} from './tiposImpuestoTabla';
 
 const ENDPOINT = '/catalogos/TiposImpuesto';
 
@@ -40,12 +46,16 @@ const tipoImpuestoSchema = z.object({
 type TipoImpuestoFormValues = z.infer<typeof tipoImpuestoSchema>;
 type TipoImpuestoRequest = TipoImpuestoFormValues & { idTipoImpuesto: number };
 
+const tipoImpuestoDeFila = filaComo<TipoImpuesto>;
+
+/** La tasa se guarda como fracción (0.16) y se muestra como porcentaje. */
+const formatTasa = (tasa: number) =>
+  `${(tasa * 100).toLocaleString('es-MX', { maximumFractionDigits: 2 })}%`;
+
 export default function TiposImpuestoList() {
   usePageTitle('Tipos de Impuesto', 'Gestión de tipos de impuesto del catálogo general');
-  const [tiposImpuesto, setTiposImpuesto] = useState<TipoImpuesto[]>([]);
-  const [loading, setLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
-  const [search, setSearch] = useState('');
+  const [refreshKey, setRefreshKey] = useState(0);
   const [isEditing, setIsEditing] = useState(false);
   const [tipoImpuestoId, setTipoImpuestoId] = useState(0);
 
@@ -66,24 +76,7 @@ export default function TiposImpuestoList() {
     },
   });
 
-  const fetchTiposImpuesto = async () => {
-    try {
-      setLoading(true);
-      const response = await API.get<ApiResponse<TipoImpuesto[]>>(ENDPOINT);
-      if (response.data.success) {
-        setTiposImpuesto(response.data.data || []);
-      }
-    } catch (error: unknown) {
-      const err = toApiError(error);
-      toast.error(err.message ?? 'Error al cargar los tipos de impuesto');
-    }finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchTiposImpuesto();
-  }, []);
+  const recargar = () => setRefreshKey((actual) => actual + 1);
 
   const handleNuevoTipoImpuesto = () => {
     setTipoImpuestoId(0);
@@ -92,20 +85,17 @@ export default function TiposImpuestoList() {
     toggleModal('newTipoImpuesto', true);
   };
 
-  const handleEditTipoImpuesto = (id: number) => {
-    const tipoImpuesto = tiposImpuesto.find((t) => t.idTipoImpuesto === id);
-    if (tipoImpuesto) {
-      setTipoImpuestoId(tipoImpuesto.idTipoImpuesto);
-      formTipoImpuesto.reset({
-        nombre: tipoImpuesto.nombre,
-        clave: tipoImpuesto.clave,
-        tasa: tipoImpuesto.tasa,
-        descripcion: tipoImpuesto.descripcion || '',
-        activo: tipoImpuesto.activo,
-      });
-      setIsEditing(true);
-      toggleModal('newTipoImpuesto', true);
-    }
+  const handleEditTipoImpuesto = (tipoImpuesto: TipoImpuesto) => {
+    setTipoImpuestoId(tipoImpuesto.idTipoImpuesto);
+    formTipoImpuesto.reset({
+      nombre: tipoImpuesto.nombre,
+      clave: tipoImpuesto.clave,
+      tasa: tipoImpuesto.tasa,
+      descripcion: tipoImpuesto.descripcion || '',
+      activo: tipoImpuesto.activo,
+    });
+    setIsEditing(true);
+    toggleModal('newTipoImpuesto', true);
   };
 
   const handleSaveTipoImpuesto = async (values: TipoImpuestoFormValues) => {
@@ -120,7 +110,7 @@ export default function TiposImpuestoList() {
       if (response.data.success) {
         toast.success(isEditing ? 'Tipo de impuesto actualizado correctamente.' : 'Tipo de impuesto creado correctamente.');
         toggleModal('newTipoImpuesto', false);
-        await fetchTiposImpuesto();
+        recargar();
       } else {
         toast.error(response.data.message ?? 'Error al guardar el tipo de impuesto');
       }
@@ -143,7 +133,7 @@ export default function TiposImpuestoList() {
       const response = await API.delete<ApiResponse<void>>(`${ENDPOINT}/${id}`);
       if (response.data.success) {
         toast.success('Tipo de impuesto eliminado correctamente');
-        fetchTiposImpuesto();
+        recargar();
       }
     } catch (error: unknown) {
       const err = toApiError(error);
@@ -151,97 +141,9 @@ export default function TiposImpuestoList() {
     }
   };
 
-  const filteredTiposImpuesto = useMemo(() => {
-    return tiposImpuesto.filter((t) =>
-      t.nombre.toLowerCase().includes(search.toLowerCase()) ||
-      t.clave?.toLowerCase().includes(search.toLowerCase()) ||
-      t.descripcion?.toLowerCase().includes(search.toLowerCase())
-    );
-  }, [tiposImpuesto, search]);
-
-  const formatTasa = (tasa: number) => {
-    return `${(tasa * 100).toFixed(0)}%`;
-  };
-
-  const columns: ColumnDef<TipoImpuesto>[] = [
-    {
-      accessorKey: 'nombre',
-      header: 'Tipo de Impuesto',
-      cell: ({ row }) => (
-        <div className="flex items-center gap-3">
-          <div className="rounded-lg bg-muted p-2">
-            <Receipt className="h-4 w-4 text-foreground" />
-          </div>
-          <div className="flex flex-col">
-            <span className="text-sm font-medium">{row.original.nombre}</span>
-            {row.original.clave && (
-              <span className="text-xs text-muted-foreground">{row.original.clave}</span>
-            )}
-          </div>
-        </div>
-      ),
-    },
-    {
-      accessorKey: 'tasa',
-      header: 'Tasa',
-      cell: ({ row }) => (
-        <span className="text-sm font-medium">{formatTasa(row.original.tasa)}</span>
-      ),
-    },
-    {
-      accessorKey: 'descripcion',
-      header: 'Descripción',
-      cell: ({ row }) => (
-        <span className="text-sm text-muted-foreground truncate max-w-[240px] block">
-          {row.original.descripcion || '-'}
-        </span>
-      ),
-    },
-    {
-      accessorKey: 'activo',
-      header: 'Estado',
-      cell: ({ row }) => (
-        <Badge variant={row.original.activo ? 'default' : 'secondary'} className="h-5">
-          {row.original.activo ? 'Activo' : 'Inactivo'}
-        </Badge>
-      ),
-    },
-    {
-      id: 'actions',
-      header: '',
-      cell: ({ row }) => (
-        <div className="flex items-center gap-2">
-          <PermissionElement require={['tipos-impuesto.editar']}>
-            <Button size="sm" variant="outline" className="h-8 gap-1.5"
-              onClick={() => handleEditTipoImpuesto(row.original.idTipoImpuesto)}>
-              <Pencil className="h-3.5 w-3.5" />
-              Editar
-            </Button>
-          </PermissionElement>
-          <PermissionElement require={['tipos-impuesto.eliminar']}>
-            <Button size="sm" variant="destructive" className="h-8 gap-1.5"
-              onClick={() => handleDelete(row.original.idTipoImpuesto)}>
-              <Trash2 className="h-3.5 w-3.5" />
-              Eliminar
-            </Button>
-          </PermissionElement>
-        </div>
-      ),
-    },
-  ];
-
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div className="relative max-w-sm flex-1">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            placeholder="Buscar por nombre, clave o descripción..."
-            className="pl-10"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
+      <div className="flex items-center justify-end">
         <PermissionElement require={['tipos-impuesto.crear']}>
           <Button onClick={handleNuevoTipoImpuesto}>
             <Plus className="mr-2 h-4 w-4" /> Nuevo Tipo de Impuesto
@@ -249,38 +151,45 @@ export default function TiposImpuestoList() {
         </PermissionElement>
       </div>
 
-      <div className="relative">
-        {!loading && tiposImpuesto.length === 0 ? (
-          <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-card py-16 text-center">
-            <Receipt className="mb-4 h-10 w-10 text-muted-foreground/40" />
-            <p className="text-sm font-medium text-foreground">No hay tipos de impuesto registrados</p>
-            <Button className="mt-4" size="sm" onClick={fetchTiposImpuesto}>
-              <RefreshCcw className="mr-2 h-4 w-4" /> Refrescar
-            </Button>
-          </div>
-        ) : (
-          <>
-            <DataTable
-              columns={columns}
-              data={filteredTiposImpuesto}
-              title="Listado de Tipos de Impuesto"
-              showRowCount
-              showRefreshButton
-              onRefresh={fetchTiposImpuesto}
-              filterConfig={{
-                tableId: 'tipos-impuesto',
-                searchableColumns: ['nombre', 'descripcion'],
-                defaultSearchColumns: ['nombre'],
-              }}
-            />
-            {loading && (
-              <div className="absolute inset-0 flex items-center justify-center rounded-lg bg-background/60 backdrop-blur-sm">
-                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+      <TablaServidor
+        definicion={DEFINICION_TABLA_TIPOS_IMPUESTO}
+        fuente={FUENTE_TIPOS_IMPUESTO}
+        busqueda={{
+          placeholder: 'Buscar por nombre, clave o descripción…',
+          ariaLabel: 'Buscar tipos de impuesto',
+        }}
+        filtrosBarra={[FILTRO_ESTADO]}
+        cabecerosSuperiores={CABECEROS_SUPERIORES_TIPOS_IMPUESTO}
+        cabecerosMedios={CABECEROS_MEDIOS_TIPOS_IMPUESTO}
+        tiposFiltro={TIPOS_FILTRO_TIPOS_IMPUESTO}
+        refreshKey={refreshKey}
+        renderers={{
+          nombre: (fila) => (
+            <div className="flex items-center gap-2">
+              <div className="rounded-md bg-muted p-1.5">
+                <Receipt className="h-3.5 w-3.5 text-foreground" />
               </div>
-            )}
-          </>
-        )}
-      </div>
+              <span className="text-sm font-medium">{tipoImpuestoDeFila(fila).nombre}</span>
+            </div>
+          ),
+          clave: (fila) => <span className="font-mono text-sm">{tipoImpuestoDeFila(fila).clave || '—'}</span>,
+          tasa: (fila) => (
+            <span className="text-sm font-medium tabular-nums">
+              {formatTasa(tipoImpuestoDeFila(fila).tasa)}
+            </span>
+          ),
+          activo: (fila) => <BadgeEstado activo={tipoImpuestoDeFila(fila).activo} />,
+        }}
+        acciones={{
+          editar: (fila) => handleEditTipoImpuesto(tipoImpuestoDeFila(fila)),
+          eliminar: (fila) => void handleDelete(tipoImpuestoDeFila(fila).idTipoImpuesto),
+        }}
+        vacio={{
+          icono: <Receipt className="h-10 w-10" />,
+          titulo: 'No hay tipos de impuesto registrados',
+          descripcion: 'Agrega un tipo de impuesto o cambia los filtros.',
+        }}
+      />
 
       <Modal
         id="modal-tipo-impuesto"

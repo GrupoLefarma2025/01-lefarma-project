@@ -1,12 +1,8 @@
-﻿import { useState, useEffect, useMemo } from 'react';
-import { DataTable } from '@/components/ui/data-table';
-import type { ColumnDef } from '@/components/ui/data-table';
-import { Building2, Plus, Pencil, Trash2, Search, Phone, Mail, Loader2, MapPin, Globe, RefreshCcw } from 'lucide-react';
+﻿import { useState } from 'react';
+import { Building2, Plus, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Loader } from '@/components/ui/loader';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
-import { Badge } from '@/components/ui/badge';
 import { API } from '@/shared/api/apiClient';
 import { ApiResponse } from '@/types/api.types';
 import { Empresa } from '@/types/catalogo.types';
@@ -27,13 +23,16 @@ import { toast } from 'sonner';
 import { usePageTitle } from '@/hooks/usePageTitle';
 import { toApiError } from '@/utils/errors';
 import { PermissionElement } from '@/components/permissions/PermissionElement';
-
-const normalizeText = (text: string): string => {
-  return text
-    .normalize('NFD') 
-    .replace(/[\u0300-\u036f]/g, '') 
-    .toLowerCase();
-};
+import { BadgeEstado, BadgeSiNo, TablaServidor } from '@/components/table/TablaServidor';
+import { FILTRO_ESTADO, filaComo } from '@/components/table/filtrosTablaServidor';
+import type { FilaConsulta } from '@/components/ui/data-table-source/types';
+import {
+  CABECEROS_MEDIOS_EMPRESAS,
+  CABECEROS_SUPERIORES_EMPRESAS,
+  DEFINICION_TABLA_EMPRESAS,
+  FUENTE_EMPRESAS,
+  TIPOS_FILTRO_EMPRESAS,
+} from './empresasTabla';
 
 const empresaSchema = z.object({
   nombre: z.string().min(3, 'El nombre debe tener al menos 3 caracteres'),
@@ -60,13 +59,16 @@ type EmpresaRequest = Omit<EmpresaFormValues, 'puedeSeleccionarEmpresas'> & {
   puedeSeleccionarEmpresas: boolean;
 };
 
+/** Fila del motor de consultas: la entidad federativa llega como `entidad` (no choca con el estado activo/inactivo). */
+const empresaDeFila = (fila: FilaConsulta): Empresa => {
+  const empresa = filaComo<Empresa & { entidad?: string }>(fila);
+  return { ...empresa, estado: empresa.entidad };
+};
+
 export default function EmpresasList() {
   usePageTitle('Empresas', 'Gestión de empresas del catálogo general');
-  const [empresas, setEmpresas] = useState<Empresa[]>([]);
-  const [loading, setLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
-  const [search, setSearch] = useState('');
-  const [, forceUpdate] = useState({}); 
+  const [refreshKey, setRefreshKey] = useState(0);
   const [isEditing, setIsEditing] = useState(false);
 
   const [modalStates, setModalStates] = useState({
@@ -104,24 +106,7 @@ export default function EmpresasList() {
     },
   });
 
-const fetchEmpresas = async () => {
-    try {
-      setLoading(true);
-      const response = await API.get<ApiResponse<Empresa[]>>(`/catalogos/Empresas`);
-      if (response.data.success) {
-        setEmpresas(response.data.data || []);
-      }
-    } catch (error: unknown) {
-      const err = toApiError(error);
-      toast.error(err.message ?? 'Error al cargar las empresas');
-    }finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchEmpresas();
-  }, []);
+  const recargar = () => setRefreshKey((actual) => actual + 1);
 
   const handleNuevaEmpresa = () => {
     setEmpresaId(0);
@@ -130,31 +115,28 @@ const fetchEmpresas = async () => {
     toggleModal("newEmpresa", true);
   };
 
-  const handleEditEmpresa = (id: number) => {
-    const empresa = empresas.find((e) => e.idEmpresa === id);
-    if (empresa) {
-      setEmpresaId(empresa.idEmpresa);
-      formEmpresa.reset({
-        nombre: empresa.nombre,
-        descripcion: empresa.descripcion || '',
-        clave: empresa.clave || '',
-        razonSocial: empresa.razonSocial || '',
-        rfc: empresa.rfc || '',
-        direccion: empresa.direccion || '',
-        colonia: empresa.colonia || '',
-        ciudad: empresa.ciudad || '',
-        estado: empresa.estado || '',
-        codigoPostal: empresa.codigoPostal || '',
-        telefono: empresa.telefono || '',
-        email: empresa.email || '',
-        paginaWeb: empresa.paginaWeb || '',
-        numeroEmpleados: empresa.numeroEmpleados || 0,
-        activo: empresa.activo,
-        puedeSeleccionarEmpresas: empresa.puedeSeleccionarEmpresas ?? false,
-      });
-      setIsEditing(true);
-      toggleModal("newEmpresa", true);
-    }
+  const handleEditEmpresa = (empresa: Empresa) => {
+    setEmpresaId(empresa.idEmpresa);
+    formEmpresa.reset({
+      nombre: empresa.nombre,
+      descripcion: empresa.descripcion || '',
+      clave: empresa.clave || '',
+      razonSocial: empresa.razonSocial || '',
+      rfc: empresa.rfc || '',
+      direccion: empresa.direccion || '',
+      colonia: empresa.colonia || '',
+      ciudad: empresa.ciudad || '',
+      estado: empresa.estado || '',
+      codigoPostal: empresa.codigoPostal || '',
+      telefono: empresa.telefono || '',
+      email: empresa.email || '',
+      paginaWeb: empresa.paginaWeb || '',
+      numeroEmpleados: empresa.numeroEmpleados || 0,
+      activo: empresa.activo,
+      puedeSeleccionarEmpresas: empresa.puedeSeleccionarEmpresas ?? false,
+    });
+    setIsEditing(true);
+    toggleModal("newEmpresa", true);
   };
 
   const handleSaveEmpresa = async (values: EmpresaFormValues) => {
@@ -169,7 +151,7 @@ const fetchEmpresas = async () => {
       if (response.data.success) {
         toast.success(isEditing ? "Empresa actualizada correctamente." : "Empresa creada correctamente.");
         toggleModal("newEmpresa", false);
-        await fetchEmpresas();
+        recargar();
       } else {
         toast.error(response.data.message ?? "Error al guardar la empresa");
       }
@@ -186,13 +168,13 @@ const fetchEmpresas = async () => {
     }
   };
 
-const handleDelete = async (id: number) => {
+  const handleDelete = async (id: number) => {
     if (!confirm('Estas seguro de eliminar esta empresa?')) return;
     try {
       const response = await API.delete<ApiResponse<void>>(`/catalogos/Empresas/${id}`);
       if (response.data.success) {
         toast.success('Empresa eliminada correctamente');
-        fetchEmpresas();
+        recargar();
       }
     } catch (error) {
       toast.error('Error al eliminar la empresa');
@@ -200,204 +182,54 @@ const handleDelete = async (id: number) => {
     }
   };
 
-  const filteredEmpresas = useMemo(() => {
-    const getSearchColumns = () => {
-      try {
-        const stored = localStorage.getItem('table-configs');
-        if (!stored) return ['nombre']; 
-        const parsed = JSON.parse(stored);
-        const empresasConfig = parsed.find((c: any) => c.tableId === 'empresas');
-        return empresasConfig?.searchColumns || ['nombre'];
-      } catch {
-        return ['nombre'];
-      }
-    };
-
-    const searchColumns = getSearchColumns();
-    const searchNormalized = normalizeText(search);
-
-    if (search === '') {
-      return empresas;
-    }
-
-    return empresas.filter((e) => {
-      const columnToValue: Record<string, string> = {
-        'nombre': e.nombre,
-        'razonSocial': e.razonSocial || '',
-        'ubicacion': [e.ciudad, e.estado].filter(Boolean).join(', '),
-        'contacto': [e.email, e.telefono, e.paginaWeb].filter(Boolean).join(' '),
-        'activo': e.activo ? 'Activo' : 'Inactivo',
-      };
-
-      return searchColumns.some((columnId: string) => {
-        const value = columnToValue[columnId];
-        return value && normalizeText(value).includes(searchNormalized);
-      });
-    });
-  }, [empresas, search, forceUpdate]); 
-
-  const columns: ColumnDef<Empresa>[] = [
-    {
-      accessorKey: 'nombre',
-      header: 'Empresa',
-      cell: ({ row }) => (
-        <div className="flex items-center gap-3">
-          <div className="rounded-lg bg-muted p-2">
-            <Building2 className="h-4 w-4 text-foreground" />
-          </div>
-          <div className="flex flex-col">
-            <span className="text-sm font-medium">{row.original.nombre}</span>
-            <span className="text-xs text-muted-foreground">{row.original.rfc || 'Sin RFC'}</span>
-          </div>
-        </div>
-      ),
-    },
-    {
-      accessorKey: 'razonSocial',
-      header: 'Razon Social',
-      cell: ({ row }) => (
-        <div className="flex flex-col">
-          <span className="text-sm">{row.original.razonSocial || '-'}</span>
-          {row.original.descripcion && (
-            <span className="text-xs text-muted-foreground truncate max-w-[200px]">{row.original.descripcion}</span>
-          )}
-        </div>
-      ),
-    },
-    {
-      id: 'ubicacion',
-      header: 'Ubicacion',
-      cell: ({ row }) => {
-        const partes = [row.original.ciudad, row.original.estado].filter(Boolean).join(', ');
-        return partes ? (
-          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <MapPin className="h-3 w-3 shrink-0" />
-            <span>{partes}</span>
-          </div>
-        ) : <span className="text-xs text-muted-foreground">-</span>;
-      },
-    },
-    {
-      id: 'contacto',
-      header: 'Contacto',
-      cell: ({ row }) => (
-        <div className="flex flex-col gap-1">
-          {row.original.email && (
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Mail className="h-3 w-3 shrink-0" />
-              <span>{row.original.email}</span>
-            </div>
-          )}
-          {row.original.telefono && (
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Phone className="h-3 w-3 shrink-0" />
-              <span>{row.original.telefono}</span>
-            </div>
-          )}
-          {row.original.paginaWeb && (
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Globe className="h-3 w-3 shrink-0" />
-              <a href={row.original.paginaWeb} target="_blank" rel="noreferrer" className="hover:underline truncate max-w-[160px]">
-                {row.original.paginaWeb.replace(/^https?:\/\//, '')}
-              </a>
-            </div>
-          )}
-          {!row.original.email && !row.original.telefono && !row.original.paginaWeb && (
-            <span className="text-xs text-muted-foreground">Sin contacto</span>
-          )}
-        </div>
-      ),
-    },
-    {
-      accessorKey: 'activo',
-      header: 'Estado',
-      cell: ({ row }) => (
-        <Badge variant={row.original.activo ? 'default' : 'secondary'} className="h-5">
-          {row.original.activo ? 'Activo' : 'Inactivo'}
-        </Badge>
-      ),
-    },
-    {
-      id: 'actions',
-      header: '',
-      cell: ({ row }) => (
-        <div className="flex items-center gap-2">
-          <PermissionElement require={['empresas.editar']} >
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-8 gap-1.5"
-            onClick={() => handleEditEmpresa(row.original.idEmpresa)}
-          >
-            <Pencil className="h-3.5 w-3.5" />
-            Editar
-          </Button>
-          </PermissionElement>
-          <PermissionElement require={['empresas.eliminar']} >
-          <Button
-            size="sm"
-            variant="destructive"
-            className="h-8 gap-1.5"
-            onClick={() => handleDelete(row.original.idEmpresa)}
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            Eliminar
-          </Button>
-          </PermissionElement>
-        </div>
-      ),
-    },
-  ];
-
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div className="relative max-w-sm flex-1">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            placeholder="Buscar empresa, Razon Social o RFC..."
-            className="pl-10"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-        <PermissionElement require={['empresas.crear']} >
+      <div className="flex items-center justify-end">
+        <PermissionElement require={['empresas.crear']}>
           <Button onClick={handleNuevaEmpresa}>
             <Plus className="mr-2 h-4 w-4" /> Nueva Empresa
           </Button>
         </PermissionElement>
       </div>
 
-      <div className="relative">
-        {!loading && empresas.length === 0 ? (
-          <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-card py-16 text-center">
-            <Building2 className="mb-4 h-10 w-10 text-muted-foreground/40" />
-            <p className="text-sm font-medium text-foreground">No hay empresas registradas</p>
-            <Button className="mt-4" size="sm" onClick={fetchEmpresas}>
-              <RefreshCcw className="mr-2 h-4 w-4" /> Refrescar
-            </Button>
-          </div>
-        ) : (
-          <>
-            <DataTable
-              columns={columns}
-              data={filteredEmpresas}
-              title="Listado de Empresas"
-              showRowCount
-              showRefreshButton
-              onRefresh={fetchEmpresas}
-              filterConfig={{
-                tableId: 'empresas',
-                searchableColumns: ['nombre', 'razonSocial', 'ubicacion', 'contacto', 'activo'],
-                defaultSearchColumns: ['nombre'],
-              }}
-            />
-            {loading && (
-              <Loader show />
-            )}
-          </>
-        )}
-      </div>
+      <TablaServidor
+        definicion={DEFINICION_TABLA_EMPRESAS}
+        fuente={FUENTE_EMPRESAS}
+        busqueda={{
+          placeholder: 'Buscar por nombre, clave, razón social, RFC, ciudad o correo…',
+          ariaLabel: 'Buscar empresas',
+        }}
+        filtrosBarra={[FILTRO_ESTADO]}
+        cabecerosSuperiores={CABECEROS_SUPERIORES_EMPRESAS}
+        cabecerosMedios={CABECEROS_MEDIOS_EMPRESAS}
+        tiposFiltro={TIPOS_FILTRO_EMPRESAS}
+        refreshKey={refreshKey}
+        renderers={{
+          nombre: (fila) => (
+            <div className="flex items-center gap-2">
+              <div className="rounded-md bg-muted p-1.5">
+                <Building2 className="h-3.5 w-3.5 text-foreground" />
+              </div>
+              <span className="text-sm font-medium">{empresaDeFila(fila).nombre}</span>
+            </div>
+          ),
+          clave: (fila) => <span className="font-mono text-sm">{empresaDeFila(fila).clave || '—'}</span>,
+          rfc: (fila) => <span className="font-mono text-sm">{empresaDeFila(fila).rfc || '—'}</span>,
+          puedeSeleccionarEmpresas: (fila) => (
+            <BadgeSiNo valor={empresaDeFila(fila).puedeSeleccionarEmpresas ?? false} />
+          ),
+          activo: (fila) => <BadgeEstado activo={empresaDeFila(fila).activo} femenino />,
+        }}
+        acciones={{
+          editar: (fila) => handleEditEmpresa(empresaDeFila(fila)),
+          eliminar: (fila) => void handleDelete(empresaDeFila(fila).idEmpresa),
+        }}
+        vacio={{
+          icono: <Building2 className="h-10 w-10" />,
+          titulo: 'No hay empresas registradas',
+          descripcion: 'Agrega una empresa o cambia los filtros.',
+        }}
+      />
 
       <Modal
         id="modal-empresa"

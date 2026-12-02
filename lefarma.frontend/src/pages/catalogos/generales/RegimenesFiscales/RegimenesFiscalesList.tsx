@@ -1,13 +1,13 @@
-﻿import { useState, useEffect, useMemo } from 'react';
-import { DataTable } from '@/components/ui/data-table';
-import type { ColumnDef } from '@/components/ui/data-table';
-import { UserCircle, Plus, Pencil, Trash2, Search, Loader2, RefreshCcw } from 'lucide-react';
+﻿import { useState } from 'react';
+import { UserCircle, Plus, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { Badge } from '@/components/ui/badge';
 import { API } from '@/shared/api/apiClient';
 import { ApiResponse } from '@/types/api.types';
+import { BadgeEstado, TablaServidor } from '@/components/table/TablaServidor';
+import { FILTRO_ESTADO, SIN_FILTRO, filaComo } from '@/components/table/filtrosTablaServidor';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
@@ -32,6 +32,14 @@ import { toast } from 'sonner';
 import { usePageTitle } from '@/hooks/usePageTitle';
 import { toApiError } from '@/utils/errors';
 import { PermissionElement } from '@/components/permissions/PermissionElement';
+import {
+  CABECEROS_MEDIOS_REGIMENES,
+  CABECEROS_SUPERIORES_REGIMENES,
+  DEFINICION_TABLA_REGIMENES,
+  FUENTE_REGIMENES_FISCALES,
+  TIPOS_FILTRO_REGIMENES,
+  TIPOS_PERSONA,
+} from './regimenesFiscalesTabla';
 
 const ENDPOINT = '/catalogos/RegimenesFiscales';
 
@@ -42,27 +50,27 @@ const regimenFiscalSchema = z.object({
   activo: z.boolean(),
 });
 
-interface RegimenFiscal {
+type RegimenFiscalFormValues = z.infer<typeof regimenFiscalSchema>;
+type RegimenFiscalRequest = RegimenFiscalFormValues & { idRegimenFiscal: number };
+
+/** Fila tal como la entrega el motor de consultas. */
+interface FilaRegimen {
   idRegimenFiscal: number;
   clave: string;
   descripcion: string;
   tipoPersona: string;
   activo: boolean;
-  fechaCreacion: string;
 }
 
-type RegimenFiscalFormValues = z.infer<typeof regimenFiscalSchema>;
-type RegimenFiscalRequest = RegimenFiscalFormValues & { idRegimenFiscal: number };
+const regimenDeFila = filaComo<FilaRegimen>;
 
 export default function RegimenesFiscalesList() {
   usePageTitle('Regímenes Fiscales', 'Catálogo SAT CFDI 4.0');
-  const [regimenes, setRegimenes] = useState<RegimenFiscal[]>([]);
-  const [loading, setLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
-  const [search, setSearch] = useState('');
   const [isEditing, setIsEditing] = useState(false);
   const [regimenId, setRegimenId] = useState(0);
   const [modalOpen, setModalOpen] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   const form = useForm<RegimenFiscalFormValues>({
     resolver: zodResolver(regimenFiscalSchema),
@@ -74,24 +82,7 @@ export default function RegimenesFiscalesList() {
     },
   });
 
-  const fetchRegimenes = async () => {
-    try {
-      setLoading(true);
-      const response = await API.get<ApiResponse<RegimenFiscal[]>>(ENDPOINT);
-      if (response.data.success) {
-        setRegimenes(response.data.data || []);
-      }
-    } catch (error: unknown) {
-      const err = toApiError(error);
-      toast.error(err.message ?? 'Error al cargar los regímenes fiscales');
-    }finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchRegimenes();
-  }, []);
+  const recargar = () => setRefreshKey((actual) => actual + 1);
 
   const handleNuevoRegimen = () => {
     setRegimenId(0);
@@ -100,19 +91,16 @@ export default function RegimenesFiscalesList() {
     setModalOpen(true);
   };
 
-  const handleEditRegimen = (id: number) => {
-    const regimen = regimenes.find((r) => r.idRegimenFiscal === id);
-    if (regimen) {
-      setRegimenId(regimen.idRegimenFiscal);
-      form.reset({
-        clave: regimen.clave,
-        descripcion: regimen.descripcion,
-        tipoPersona: regimen.tipoPersona as 'Moral' | 'Física',
-        activo: regimen.activo,
-      });
-      setIsEditing(true);
-      setModalOpen(true);
-    }
+  const handleEditRegimen = (regimen: FilaRegimen) => {
+    setRegimenId(regimen.idRegimenFiscal);
+    form.reset({
+      clave: regimen.clave,
+      descripcion: regimen.descripcion,
+      tipoPersona: regimen.tipoPersona as 'Moral' | 'Física',
+      activo: regimen.activo,
+    });
+    setIsEditing(true);
+    setModalOpen(true);
   };
 
   const handleSaveRegimen = async (values: RegimenFiscalFormValues) => {
@@ -127,7 +115,7 @@ export default function RegimenesFiscalesList() {
       if (response.data.success) {
         toast.success(isEditing ? 'Régimen fiscal actualizado correctamente.' : 'Régimen fiscal creado correctamente.');
         setModalOpen(false);
-        await fetchRegimenes();
+        recargar();
       } else {
         toast.error(response.data.message ?? 'Error al guardar el régimen fiscal');
       }
@@ -150,7 +138,7 @@ export default function RegimenesFiscalesList() {
       const response = await API.delete<ApiResponse<void>>(`${ENDPOINT}/${id}`);
       if (response.data.success) {
         toast.success('Régimen fiscal eliminado correctamente');
-        fetchRegimenes();
+        recargar();
       }
     } catch (error: unknown) {
       const err = toApiError(error);
@@ -158,97 +146,9 @@ export default function RegimenesFiscalesList() {
     }
   };
 
-  const filteredRegimenes = useMemo(() => {
-    return regimenes.filter((r) =>
-      r.clave.toLowerCase().includes(search.toLowerCase()) ||
-      r.descripcion.toLowerCase().includes(search.toLowerCase())
-    );
-  }, [regimenes, search]);
-
-  const columns: ColumnDef<RegimenFiscal>[] = [
-    {
-      accessorKey: 'clave',
-      header: 'Clave SAT',
-      cell: ({ row }) => (
-        <div className="flex items-center gap-3">
-          <div className="rounded-lg bg-muted p-2">
-            <UserCircle className="h-4 w-4 text-foreground" />
-          </div>
-          <div className="flex flex-col">
-            <span className="text-sm font-mono font-medium">{row.original.clave}</span>
-          </div>
-        </div>
-      ),
-    },
-    {
-      accessorKey: 'descripcion',
-      header: 'Descripción',
-      cell: ({ row }) => (
-        <span className="text-sm">{row.original.descripcion}</span>
-      ),
-    },
-    {
-      accessorKey: 'tipoPersona',
-      header: 'Tipo',
-      cell: ({ row }) => (
-        <Badge variant={row.original.tipoPersona === 'Moral' ? 'default' : 'secondary'} className="h-5">
-          {row.original.tipoPersona}
-        </Badge>
-      ),
-    },
-    {
-      accessorKey: 'activo',
-      header: 'Estado',
-      cell: ({ row }) => (
-        <Badge variant={row.original.activo ? 'default' : 'secondary'} className="h-5">
-          {row.original.activo ? 'Activo' : 'Inactivo'}
-        </Badge>
-      ),
-    },
-    {
-      id: 'actions',
-      header: '',
-      cell: ({ row }) => (
-        <div className="flex items-center gap-2">
-          <PermissionElement require={['regimenes-fiscales.editar']}>
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-8 gap-1.5"
-              onClick={() => handleEditRegimen(row.original.idRegimenFiscal)}
-            >
-              <Pencil className="h-3.5 w-3.5" />
-              Editar
-            </Button>
-          </PermissionElement>
-          <PermissionElement require={['regimenes-fiscales.eliminar']}>
-            <Button
-              size="sm"
-              variant="destructive"
-              className="h-8 gap-1.5"
-              onClick={() => handleDeleteRegimen(row.original.idRegimenFiscal)}
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              Eliminar
-            </Button>
-          </PermissionElement>
-        </div>
-      ),
-    },
-  ];
-
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div className="relative max-w-sm flex-1">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            placeholder="Buscar por clave o descripción..."
-            className="pl-10"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
+      <div className="flex items-center justify-end">
         <PermissionElement require={['regimenes-fiscales.crear']}>
           <Button onClick={handleNuevoRegimen}>
             <Plus className="mr-2 h-4 w-4" /> Nuevo Régimen Fiscal
@@ -256,39 +156,58 @@ export default function RegimenesFiscalesList() {
         </PermissionElement>
       </div>
 
-      <div className="relative">
-        {!loading && regimenes.length === 0 ? (
-          <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-card py-16 text-center">
-            <UserCircle className="mb-4 h-10 w-10 text-muted-foreground/40" />
-            <p className="text-sm font-medium text-foreground">No hay regímenes fiscales registrados</p>
-            <p className="text-xs text-muted-foreground mt-1">Catálogo SAT CFDI 4.0</p>
-            <Button className="mt-4" size="sm" onClick={fetchRegimenes}>
-              <RefreshCcw className="mr-2 h-4 w-4" /> Refrescar
-            </Button>
-          </div>
-        ) : (
-          <>
-            <DataTable
-              columns={columns}
-              data={filteredRegimenes}
-              title="Regímenes Fiscales SAT"
-              showRowCount
-              showRefreshButton
-              onRefresh={fetchRegimenes}
-              filterConfig={{
-                tableId: 'regimenes-fiscales',
-                searchableColumns: ['nombre', 'descripcion'],
-                defaultSearchColumns: ['nombre'],
-              }}
-            />
-            {loading && (
-              <div className="absolute inset-0 flex items-center justify-center rounded-lg bg-background/60 backdrop-blur-sm">
-                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+      <TablaServidor
+        definicion={DEFINICION_TABLA_REGIMENES}
+        fuente={FUENTE_REGIMENES_FISCALES}
+        busqueda={{
+          placeholder: 'Buscar por clave o descripción…',
+          ariaLabel: 'Buscar regímenes fiscales',
+        }}
+        filtrosBarra={[
+          {
+            id: 'tipoPersona',
+            label: 'Filtrar por tipo de persona',
+            placeholder: 'Tipo de persona',
+            className: 'w-[180px]',
+            opciones: [{ value: SIN_FILTRO, label: 'Todo tipo de persona' }, ...TIPOS_PERSONA],
+            aFiltros: (valor) => [{ campo: 'tipoPersona', op: 'eq', valor }],
+          },
+          FILTRO_ESTADO,
+        ]}
+        cabecerosSuperiores={CABECEROS_SUPERIORES_REGIMENES}
+        cabecerosMedios={CABECEROS_MEDIOS_REGIMENES}
+        tiposFiltro={TIPOS_FILTRO_REGIMENES}
+        refreshKey={refreshKey}
+        renderers={{
+          clave: (fila) => (
+            <div className="flex items-center gap-2">
+              <div className="rounded-md bg-muted p-1.5">
+                <UserCircle className="h-3.5 w-3.5 text-foreground" />
               </div>
-            )}
-          </>
-        )}
-      </div>
+              <span className="font-mono text-sm font-medium">{regimenDeFila(fila).clave}</span>
+            </div>
+          ),
+          descripcion: (fila) => <span className="text-sm">{regimenDeFila(fila).descripcion}</span>,
+          tipoPersona: (fila) => {
+            const tipo = regimenDeFila(fila).tipoPersona;
+            return (
+              <Badge variant={tipo === 'Moral' ? 'default' : 'secondary'} className="h-5">
+                {tipo === 'Moral' ? 'Persona moral' : 'Persona física'}
+              </Badge>
+            );
+          },
+          activo: (fila) => <BadgeEstado activo={regimenDeFila(fila).activo} />,
+        }}
+        acciones={{
+          editar: (fila) => handleEditRegimen(regimenDeFila(fila)),
+          eliminar: (fila) => void handleDeleteRegimen(regimenDeFila(fila).idRegimenFiscal),
+        }}
+        vacio={{
+          icono: <UserCircle className="h-10 w-10" />,
+          titulo: 'No hay regímenes fiscales registrados',
+          descripcion: 'Catálogo SAT CFDI 4.0',
+        }}
+      />
 
       <Modal
         id="modal-regimen-fiscal"
