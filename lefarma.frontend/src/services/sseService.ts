@@ -4,6 +4,7 @@ import {
   registrarFalloDeRed,
   registrarFalloHttp,
 } from '@/shared/telemetria/capturaErrores';
+import { abrirEventSourceCompartido, type FuenteEventos } from '@/shared/realtime/eventSourceCompartido';
 
 const API_BASE = import.meta.env.VITE_API_URL || '/api';
 const SSE_URL = `${API_BASE}/auth/sse`;
@@ -71,7 +72,7 @@ async function requestSseTicket(token: string): Promise<string> {
 }
 
 class SseService {
-  private eventSource: EventSource | null = null;
+  private eventSource: FuenteEventos | null = null;
   private currentToken: string | null = null;
   private pendingToken: string | null = null;
   private connectionGeneration = 0;
@@ -171,7 +172,7 @@ class SseService {
       }
 
       const url = `${SSE_URL}?ticket=${encodeURIComponent(ticket)}`;
-      const eventSource = new EventSource(url);
+      const eventSource = abrirEventSourceCompartido(url, SSE_URL, token, SSE_EVENT_TYPES);
       this.eventSource = eventSource;
 
       eventSource.onopen = () => {

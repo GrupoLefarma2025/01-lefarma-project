@@ -7,6 +7,7 @@ import {
   registrarFalloHttp,
 } from '@/shared/telemetria/capturaErrores';
 import { navigateTo } from '@/lib/navigation';
+import { abrirEventSourceCompartido, type FuenteEventos } from '@/shared/realtime/eventSourceCompartido';
 import type { SseEvent, UserNotification, NotificationFilter } from '@/types/notification.types';
 
 const SSE_NOTIFICATIONS_URL = (() => {
@@ -95,7 +96,7 @@ export function useNotifications(options: UseNotificationsOptions = {}): UseNoti
     clearError,
   } = useNotificationStore();
 
-  const eventSourceRef = useRef<EventSource | null>(null);
+  const eventSourceRef = useRef<FuenteEventos | null>(null);
   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reconnectAttemptsRef = useRef(0);
   const isMountedRef = useRef(true);
@@ -226,7 +227,11 @@ export function useNotifications(options: UseNotificationsOptions = {}): UseNoti
         ? `${SSE_NOTIFICATIONS_URL}?ticket=${encodeURIComponent(ticket)}`
         : `${SSE_NOTIFICATIONS_URL}?token=${encodeURIComponent(currentToken)}`;
 
-      eventSourceRef.current = new EventSource(url);
+      eventSourceRef.current = abrirEventSourceCompartido(url, SSE_NOTIFICATIONS_URL, currentToken, [
+        'notification',
+        'heartbeat',
+        'test',
+      ]);
 
       eventSourceRef.current.onopen = handleOpen;
       eventSourceRef.current.onerror = handleError;
