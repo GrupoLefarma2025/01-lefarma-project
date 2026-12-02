@@ -139,6 +139,25 @@ describe('DataTable con fuente del servidor', () => {
     expect(encabezado?.querySelector('svg')).toBeNull();
   });
 
+  it('traduce el orden de una columna local a los campos del servidor', async () => {
+    render(
+      <DataTable
+        source={{
+          fuente: 'configuracion.variables',
+          orden: [{ campo: 'destinos', desc: true }],
+          camposOrden: { destinos: ['disponibleBackend', 'disponibleSql'] },
+        }}
+      />
+    );
+
+    await waitFor(() =>
+      expect(consultarMock.mock.calls.at(-1)?.[1].orden).toEqual([
+        { campo: 'disponibleBackend', desc: true },
+        { campo: 'disponibleSql', desc: true },
+      ])
+    );
+  });
+
   it('agrega y quita columnas desde el selector', async () => {
     const user = userEvent.setup();
     const { container } = render(
@@ -166,5 +185,18 @@ describe('DataTable con fuente del servidor', () => {
 
     await waitFor(() => expect(encabezados()).toEqual(['Clave']));
     expect(screen.getByRole('checkbox', { name: 'Clave' })).toBeDisabled();
+  });
+});
+
+describe('DataTable con fuente · tamaño de página', () => {
+  it('pide de nuevo con el tamaño cuando la página lo cambia', async () => {
+    const { rerender } = render(
+      <DataTable source={{ fuente: 'configuracion.variables', tamano: 20 }} />
+    );
+    await waitFor(() => expect(consultarMock.mock.calls.at(-1)?.[1].tamano).toBe(20));
+
+    rerender(<DataTable source={{ fuente: 'configuracion.variables', tamano: 50 }} />);
+
+    await waitFor(() => expect(consultarMock.mock.calls.at(-1)?.[1].tamano).toBe(50));
   });
 });

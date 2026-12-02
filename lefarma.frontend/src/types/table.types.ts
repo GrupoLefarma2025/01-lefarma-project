@@ -64,3 +64,6 @@ export interface UseTableFiltersReturn {
   saveConfig: (overrides?: { searchColumns?: string[]; visibleColumns?: string[] }) => void;
   loadConfig: () => void;
 }
+
+/** Opciones de filas por página del pie del DataTable. */
+export const TAMANOS_PAGINA_DATATABLE = [10, 20, 50, 100];

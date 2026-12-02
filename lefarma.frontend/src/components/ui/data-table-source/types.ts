@@ -97,6 +97,8 @@ export interface DataTableSource<TFila = FilaConsulta> {
   columnas?: string[];
   columnasOcultas?: string[];
   columnasNoOrdenables?: string[];
+  /** Columnas que no existen en el servidor: al ordenar por ellas se envían estos campos. */
+  camposOrden?: Record<string, string[]>;
   columnasExtra?: ColumnDef<FilaConsulta, unknown>[];
   filtros?: FiltroConsulta[];
   buscar?: string;

@@ -61,8 +61,10 @@ function aSorting(orden: OrdenConsulta[] | undefined): SortingState {
   return (orden ?? []).map((item) => ({ id: item.campo, desc: item.desc }));
 }
 
-function aOrden(sorting: SortingState): OrdenConsulta[] {
-  return sorting.map((item) => ({ campo: item.id, desc: item.desc }));
+function aOrden(sorting: SortingState, camposOrden?: Record<string, string[]>): OrdenConsulta[] {
+  return sorting.flatMap((item) =>
+    (camposOrden?.[item.id] ?? [item.id]).map((campo) => ({ campo, desc: item.desc }))
+  );
 }
 
 function mensajeDeError(error: unknown): string {
@@ -102,6 +104,15 @@ export function useServerSource<TFila = FilaConsulta>(
     setCriteriosPrevios(claveCriterios);
     if (pagination.pageIndex !== 0) {
       setPaginationState((previo) => ({ ...previo, pageIndex: 0 }));
+    }
+  }
+
+  // `source.tamano` también es reactivo: si la página lo cambia, se vuelve a la primera página.
+  const [tamanoPropPrevio, setTamanoPropPrevio] = useState(source.tamano);
+  if (tamanoPropPrevio !== source.tamano) {
+    setTamanoPropPrevio(source.tamano);
+    if (source.tamano && source.tamano !== pagination.pageSize) {
+      setPaginationState({ pageIndex: 0, pageSize: source.tamano });
     }
   }
 
@@ -166,7 +177,7 @@ export function useServerSource<TFila = FilaConsulta>(
       columnas: columnasSolicitadas,
       buscar: actual.buscar,
       filtros: actual.filtros,
-      orden: aOrden(sorting),
+      orden: aOrden(sorting, actual.camposOrden),
       pagina: pagination.pageIndex + 1,
       tamano: pagination.pageSize,
     };

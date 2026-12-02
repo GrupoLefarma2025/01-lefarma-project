@@ -332,10 +332,12 @@ describe('DataTable · cabeceras agrupadas', () => {
       return celda?.querySelector('span');
     };
 
-    expect(capsula('Primero')?.className).toContain('bg-indigo-100/90');
-    expect(capsula('Segundo')?.className).toContain('bg-emerald-100/90');
-    expect(capsula('Tercero')?.className).toContain('bg-amber-100/90');
-    expect(capsula('Tercero')?.querySelector('span[aria-hidden="true"]')).not.toBeNull();
+    expect(capsula('Primero')).toHaveAttribute('data-tono', 'indigo');
+    expect(capsula('Segundo')).toHaveAttribute('data-tono', 'esmeralda');
+    expect(capsula('Tercero')).toHaveAttribute('data-tono', 'ambar');
+    // Acento sobrio: raya inferior, sin relleno pastel.
+    expect(capsula('Primero')?.className).toContain('border-b-2');
+    expect(capsula('Primero')?.className).not.toMatch(/\bbg-/);
     expect(headerRows(container)).toHaveLength(2);
   });
 
@@ -453,7 +455,8 @@ describe('DataTable · cabeceras agrupadas', () => {
     expect(sinGrupoA?.className).toContain('align-bottom');
 
     const sinGrupoD = screen.getByText('D').closest('th');
-    expect(sinGrupoD?.className).toContain('border-l');
+    expect(sinGrupoD?.className).toContain('shadow-[inset_1px_0_0_var(--border)]');
+    expect(sinGrupoD?.className).not.toContain('border-l');
     expect(sinGrupoD?.className).toContain('align-bottom');
   });
 
@@ -800,5 +803,27 @@ describe('DataTable · cabeceras agrupadas antes de que llegue el esquema', () =
     );
     expect(screen.queryByText('Fantasma')).toBeNull();
     expect(screen.getByText('Datos').closest('th')).toHaveAttribute('colspan', '2');
+  });
+});
+
+describe('DataTable · altura redimensionable', () => {
+  it('solo muestra la línea de redimensión cuando hay onHeightChange', () => {
+    render(<DataTable columns={COLUMNS} data={DATOS} height={400} />);
+    expect(screen.queryByRole('separator', { name: 'Cambiar la altura de la tabla' })).toBeNull();
+  });
+
+  it('cambia la altura con el teclado y respeta el mínimo', async () => {
+    const user = userEvent.setup();
+    const onHeightChange = vi.fn();
+    render(
+      <DataTable columns={COLUMNS} data={DATOS} height={400} onHeightChange={onHeightChange} />
+    );
+
+    const linea = screen.getByRole('separator', { name: 'Cambiar la altura de la tabla' });
+    linea.focus();
+    await user.keyboard('{ArrowDown}');
+    expect(onHeightChange).toHaveBeenLastCalledWith(420);
+    await user.keyboard('{ArrowUp}');
+    expect(onHeightChange).toHaveBeenLastCalledWith(380);
   });
 });

@@ -24,6 +24,8 @@ import {
   useRef,
   type CSSProperties,
   type JSX,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
 import {
@@ -64,9 +66,11 @@ import { useTableFilters } from '@/hooks/useTableFilters';
 import { FilterConfig } from '@/components/table/FilterConfig';
 import { ActiveFiltersBar } from '@/components/table/ActiveFiltersBar';
 import { ColumnFilterPopover } from '@/components/table/ColumnFilterPopover';
-import type {
-  ColumnFilter,
-  FilterConfig as FilterConfigType,
+import {
+  TAMANOS_PAGINA_DATATABLE,
+  type ColumnFilter,
+  type ColumnFilterConfig,
+  type FilterConfig as FilterConfigType,
 } from '@/types/table.types';
 import { useConfigStore } from '@/store/configStore';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -89,54 +93,40 @@ export interface GrupoCabeceroDataTable {
   className?: string;
 }
 
+/**
+ * Acento de cada grupo de cabecera: una raya inferior en un tono apagado, sin rellenos pastel,
+ * para que la jerarquía se lea sin competir con los datos. El nivel medio usa el mismo tono
+ * más tenue.
+ */
 interface EstiloTonoCabecero {
-  bandaSuperior: string;
-  bandaMedia: string;
-  punto: string;
+  acento: string;
+  acentoSuave: string;
 }
 
 const TONOS_CABECERO: Record<TonoCabeceroDataTable, EstiloTonoCabecero> = {
   indigo: {
-    bandaSuperior:
-      'bg-indigo-100/90 text-indigo-900 ring-1 ring-inset ring-indigo-300/70 dark:bg-indigo-400/15 dark:text-indigo-200 dark:ring-indigo-400/30',
-    bandaMedia:
-      'bg-indigo-50 text-indigo-800 ring-1 ring-inset ring-indigo-200/80 dark:bg-indigo-400/10 dark:text-indigo-300 dark:ring-indigo-400/20',
-    punto: 'bg-indigo-500 dark:bg-indigo-400',
+    acento: 'border-[#56679a] dark:border-[#8e9dcc]',
+    acentoSuave: 'border-[#56679a]/45 dark:border-[#8e9dcc]/45',
   },
   cian: {
-    bandaSuperior:
-      'bg-cyan-100/90 text-cyan-900 ring-1 ring-inset ring-cyan-300/70 dark:bg-cyan-400/15 dark:text-cyan-200 dark:ring-cyan-400/30',
-    bandaMedia:
-      'bg-cyan-50 text-cyan-800 ring-1 ring-inset ring-cyan-200/80 dark:bg-cyan-400/10 dark:text-cyan-300 dark:ring-cyan-400/20',
-    punto: 'bg-cyan-500 dark:bg-cyan-400',
+    acento: 'border-[#4a8584] dark:border-[#80b6b4]',
+    acentoSuave: 'border-[#4a8584]/45 dark:border-[#80b6b4]/45',
   },
   ambar: {
-    bandaSuperior:
-      'bg-amber-100/90 text-amber-900 ring-1 ring-inset ring-amber-300/70 dark:bg-amber-400/15 dark:text-amber-200 dark:ring-amber-400/30',
-    bandaMedia:
-      'bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200/80 dark:bg-amber-400/10 dark:text-amber-300 dark:ring-amber-400/20',
-    punto: 'bg-amber-500 dark:bg-amber-400',
+    acento: 'border-[#a8823a] dark:border-[#d3b06b]',
+    acentoSuave: 'border-[#a8823a]/45 dark:border-[#d3b06b]/45',
   },
   esmeralda: {
-    bandaSuperior:
-      'bg-emerald-100/90 text-emerald-900 ring-1 ring-inset ring-emerald-300/70 dark:bg-emerald-400/15 dark:text-emerald-200 dark:ring-emerald-400/30',
-    bandaMedia:
-      'bg-emerald-50 text-emerald-800 ring-1 ring-inset ring-emerald-200/80 dark:bg-emerald-400/10 dark:text-emerald-300 dark:ring-emerald-400/20',
-    punto: 'bg-emerald-500 dark:bg-emerald-400',
+    acento: 'border-[#5b855f] dark:border-[#8fbb93]',
+    acentoSuave: 'border-[#5b855f]/45 dark:border-[#8fbb93]/45',
   },
   violeta: {
-    bandaSuperior:
-      'bg-violet-100/90 text-violet-900 ring-1 ring-inset ring-violet-300/70 dark:bg-violet-400/15 dark:text-violet-200 dark:ring-violet-400/30',
-    bandaMedia:
-      'bg-violet-50 text-violet-800 ring-1 ring-inset ring-violet-200/80 dark:bg-violet-400/10 dark:text-violet-300 dark:ring-violet-400/20',
-    punto: 'bg-violet-500 dark:bg-violet-400',
+    acento: 'border-[#78668f] dark:border-[#a998c0]',
+    acentoSuave: 'border-[#78668f]/45 dark:border-[#a998c0]/45',
   },
   rosa: {
-    bandaSuperior:
-      'bg-rose-100/90 text-rose-900 ring-1 ring-inset ring-rose-300/70 dark:bg-rose-400/15 dark:text-rose-200 dark:ring-rose-400/30',
-    bandaMedia:
-      'bg-rose-50 text-rose-800 ring-1 ring-inset ring-rose-200/80 dark:bg-rose-400/10 dark:text-rose-300 dark:ring-rose-400/20',
-    punto: 'bg-rose-500 dark:bg-rose-400',
+    acento: 'border-[#a35f66] dark:border-[#cf959b]',
+    acentoSuave: 'border-[#a35f66]/45 dark:border-[#cf959b]/45',
   },
 };
 
@@ -176,6 +166,8 @@ export interface DataTableProps<TData> {
   footer?: ReactNode;
   className?: string;
   height?: number;
+  /** Si se indica, aparece una línea en el borde inferior para arrastrar y cambiar la altura. */
+  onHeightChange?: (height: number) => void;
 
   collapsible?: boolean;
   defaultCollapsed?: boolean;
@@ -218,6 +210,8 @@ export interface DataTableProps<TData> {
 
   filterConfig?: FilterConfigType;
   filterableColumns?: string[];
+  /** Tipo de filtro del encabezado por columna; si falta, se deduce del id. */
+  columnFilterTypes?: Record<string, Pick<ColumnFilterConfig, 'type' | 'options'>>;
   filterTableId?: string;
   onColumnFiltersChange?: (filters: ColumnFilter[]) => void;
   extraFilters?: Array<{ id: string; label: string }>;
@@ -230,6 +224,8 @@ export interface DataTableProps<TData> {
   density?: 'compact' | 'standard' | 'comfortable';
   striped?: boolean;
   pageSizeOverride?: number;
+  /** Se llama cuando la persona elige otro tamaño de página en el pie de la tabla. */
+  onPageSizeChange?: (pageSize: number) => void;
 }
 
 interface GrupoCabeceroResuelto {
@@ -359,6 +355,8 @@ function textoDeCelda(value: unknown): string {
 
 const ordenNatural = new Intl.Collator('es', { numeric: true, sensitivity: 'base' });
 
+const ALTURA_MINIMA_REDIMENSION = 240;
+
 function idDeColumna<TData>(column: ColumnDef<TData, unknown>): string {
   if (column.id) return column.id;
   return 'accessorKey' in column && column.accessorKey != null ? String(column.accessorKey) : '';
@@ -432,6 +430,7 @@ function DataTableBase<TData>({
   footer,
   className,
   height,
+  onHeightChange,
   collapsible = true,
   defaultCollapsed = false,
   globalFilter = false,
@@ -455,6 +454,7 @@ function DataTableBase<TData>({
   isRowSelected,
   filterConfig,
   filterableColumns,
+  columnFilterTypes,
   filterTableId,
   onColumnFiltersChange,
   extraFilters = [],
@@ -469,6 +469,7 @@ function DataTableBase<TData>({
   density,
   striped = false,
   pageSizeOverride,
+  onPageSizeChange,
   manualPagination,
   manualSorting,
   manualFiltering,
@@ -537,6 +538,13 @@ function DataTableBase<TData>({
   }, [columnasFiltrablesKey, columns, data]);
 
   const [sorting, setSorting] = useState<SortingState>(initialSorting ?? []);
+  // Si la página cambia el orden inicial (p. ej. desde «Configurar tabla»), se vuelve a aplicar.
+  const claveOrdenInicial = JSON.stringify(initialSorting ?? []);
+  const [ordenInicialPrevio, setOrdenInicialPrevio] = useState(claveOrdenInicial);
+  if (ordenInicialPrevio !== claveOrdenInicial) {
+    setOrdenInicialPrevio(claveOrdenInicial);
+    setSorting(initialSorting ?? []);
+  }
   const effectiveSorting = sortingStateProp ?? sorting;
   const isControlledSorting = Boolean(sortingStateProp && onSortingChange);
   const handleSortingChange = useCallback(
@@ -564,6 +572,12 @@ function DataTableBase<TData>({
     pageIndex: 0,
     pageSize: tablePageSize,
   });
+  // Igual con las filas por página que manda la página.
+  const [tamanoPaginaPrevio, setTamanoPaginaPrevio] = useState(tablePageSize);
+  if (tamanoPaginaPrevio !== tablePageSize) {
+    setTamanoPaginaPrevio(tablePageSize);
+    setInternalPagination({ pageIndex: 0, pageSize: tablePageSize });
+  }
   const effectivePagination = paginationStateProp ?? internalPagination;
   const isControlledPagination = Boolean(paginationStateProp && onPaginationChange);
 
@@ -592,6 +606,45 @@ function DataTableBase<TData>({
   const [showDensityMenu, setShowDensityMenu] = useState(false);
   const densityMenuRef = useRef<HTMLDivElement>(null);
   const colMenuRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [alturaArrastre, setAlturaArrastre] = useState<number | null>(null);
+  const alturaVisible = alturaArrastre ?? height;
+
+  const alturaActual = () =>
+    Math.round(scrollRef.current?.getBoundingClientRect().height || height || 0);
+
+  const iniciarRedimension = (evento: ReactPointerEvent<HTMLDivElement>) => {
+    if (!onHeightChange || evento.button !== 0) return;
+    evento.preventDefault();
+    const asa = evento.currentTarget;
+    const inicioY = evento.clientY;
+    const inicioAltura = alturaActual();
+    let ultima = inicioAltura;
+    asa.setPointerCapture(evento.pointerId);
+
+    const mover = (e: PointerEvent) => {
+      ultima = Math.max(ALTURA_MINIMA_REDIMENSION, Math.round(inicioAltura + e.clientY - inicioY));
+      setAlturaArrastre(ultima);
+    };
+    const soltar = () => {
+      asa.removeEventListener('pointermove', mover);
+      asa.removeEventListener('pointerup', soltar);
+      asa.removeEventListener('pointercancel', soltar);
+      setAlturaArrastre(null);
+      if (ultima !== inicioAltura) onHeightChange(ultima);
+    };
+    asa.addEventListener('pointermove', mover);
+    asa.addEventListener('pointerup', soltar);
+    asa.addEventListener('pointercancel', soltar);
+  };
+
+  const redimensionarConTeclado = (evento: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (!onHeightChange) return;
+    const paso = evento.key === 'ArrowDown' ? 20 : evento.key === 'ArrowUp' ? -20 : 0;
+    if (paso === 0) return;
+    evento.preventDefault();
+    onHeightChange(Math.max(ALTURA_MINIMA_REDIMENSION, alturaActual() + paso));
+  };
 
   useEffect(() => {
     if (!showDensityMenu && !showColMenu) return;
@@ -1293,10 +1346,16 @@ function DataTableBase<TData>({
               </div>
             </div>
           )}
-          <div className="overflow-auto" style={height ? { height } : undefined}>
+          <div
+            ref={scrollRef}
+            className="overflow-auto"
+            style={alturaVisible ? { height: alturaVisible } : undefined}
+          >
             <div className="relative">
               <Table containerClassName="overflow-visible">
-                <TableHeader className="sticky top-0 z-10 bg-muted">
+                {/* Cada celda lleva fondo opaco y el borde inferior es sombra: con border-collapse
+                    los bordes no acompañan al encabezado fijo y el contenido se transparentaba. */}
+                <TableHeader className="sticky top-0 z-10 bg-muted shadow-[0_1px_0_0_var(--border)] [&_th]:bg-muted [&_tr]:border-0">
                   {analisisCabeceros.activo
                     ? analisisCabeceros.filas.map((fila, indiceFila) => (
                         <TableRow
@@ -1314,27 +1373,21 @@ function DataTableBase<TData>({
                                   colSpan={celda.colSpan}
                                   rowSpan={celda.rowSpan > 1 ? celda.rowSpan : undefined}
                                   className={cn(
-                                    'whitespace-nowrap px-1 py-[3px] text-center align-middle',
-                                    esNivelSuperior ? 'h-9' : 'h-8',
+                                    'whitespace-nowrap px-1.5 pb-0 pt-1.5 text-left align-bottom',
+                                    esNivelSuperior ? 'h-8' : 'h-7',
                                     celda.className
                                   )}
                                 >
                                   <span
+                                    data-tono={celda.tono}
                                     className={cn(
-                                      'flex h-full w-full items-center justify-center gap-1.5 rounded-md px-2',
+                                      'flex w-full items-end px-1.5 pb-1 leading-none',
                                       esNivelSuperior
-                                        ? 'text-[10px] font-semibold uppercase tracking-[0.14em]'
-                                        : 'text-[11px] font-medium tracking-[0.01em]',
-                                      esNivelSuperior ? estilo.bandaSuperior : estilo.bandaMedia
+                                        ? 'border-b-2 text-xs font-semibold text-foreground'
+                                        : 'border-b text-[11px] font-medium text-muted-foreground',
+                                      esNivelSuperior ? estilo.acento : estilo.acentoSuave
                                     )}
                                   >
-                                    <span
-                                      aria-hidden="true"
-                                      className={cn(
-                                        'h-1.5 w-1.5 shrink-0 rounded-full',
-                                        estilo.punto
-                                      )}
-                                    />
                                     {celda.titulo}
                                   </span>
                                 </TableHead>
@@ -1349,8 +1402,9 @@ function DataTableBase<TData>({
                                 className={cn(
                                   'whitespace-nowrap text-xs font-semibold text-foreground',
                                   celda.fila === 0 && celda.rowSpan > 1 && 'pb-3 align-bottom',
-                                  celda.primerSinGrupo &&
-                                    'border-border/70 border-l dark:border-white/20',
+                                  // Separador como sombra interior: un border-l en una tabla con
+                                  // border-collapse no se queda fijo y deja ver el contenido.
+                                  celda.primerSinGrupo && 'shadow-[inset_1px_0_0_var(--border)]',
                                   header.column.getCanSort() && 'cursor-pointer select-none'
                                 )}
                                 onClick={
@@ -1368,7 +1422,11 @@ function DataTableBase<TData>({
                                       <ColumnFilterPopover
                                         columnId={header.id}
                                         columnName={String(header.column.columnDef.header)}
-                                        filterType={getFilterTypeForColumn(header.id)}
+                                        filterType={
+                                          columnFilterTypes?.[header.id]?.type ??
+                                          getFilterTypeForColumn(header.id)
+                                        }
+                                        selectOptions={columnFilterTypes?.[header.id]?.options}
                                         hasActiveFilter={activeFilters.some(
                                           (f) => f.columnId === header.id
                                         )}
@@ -1411,7 +1469,11 @@ function DataTableBase<TData>({
                                       <ColumnFilterPopover
                                         columnId={header.id}
                                         columnName={String(header.column.columnDef.header)}
-                                        filterType={getFilterTypeForColumn(header.id)}
+                                        filterType={
+                                          columnFilterTypes?.[header.id]?.type ??
+                                          getFilterTypeForColumn(header.id)
+                                        }
+                                        selectOptions={columnFilterTypes?.[header.id]?.options}
                                         hasActiveFilter={activeFilters.some(
                                           (f) => f.columnId === header.id
                                         )}
@@ -1514,13 +1576,14 @@ function DataTableBase<TData>({
                     onValueChange={(value) => {
                       const size = Number(value);
                       handlePaginationChange({ pageIndex: 0, pageSize: size });
+                      onPageSizeChange?.(size);
                     }}
                   >
                     <SelectTrigger className="h-7 w-16 text-xs">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {[10, 20, 50, 100].map((size) => (
+                      {TAMANOS_PAGINA_DATATABLE.map((size) => (
                         <SelectItem key={size} value={String(size)} className="text-xs">
                           {size}
                         </SelectItem>
@@ -1605,6 +1668,35 @@ function DataTableBase<TData>({
                 </span>
               )}
               {footer && <div className="text-xs">{footer}</div>}
+            </div>
+          )}
+
+          {onHeightChange && (
+            <div
+              role="separator"
+              aria-orientation="horizontal"
+              aria-label="Cambiar la altura de la tabla"
+              aria-valuenow={alturaVisible}
+              title="Arrastra para cambiar la altura de la tabla"
+              tabIndex={0}
+              onPointerDown={iniciarRedimension}
+              onKeyDown={redimensionarConTeclado}
+              className={cn(
+                'group relative flex h-3 cursor-row-resize touch-none select-none items-center justify-center rounded-b-xl border-t transition-colors focus-visible:outline-none',
+                alturaArrastre !== null
+                  ? 'border-primary bg-primary/10'
+                  : 'border-muted hover:border-primary/60 hover:bg-primary/5 focus-visible:border-primary'
+              )}
+            >
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'h-1 w-12 rounded-full transition-colors',
+                  alturaArrastre !== null
+                    ? 'bg-primary'
+                    : 'bg-muted-foreground/30 group-hover:bg-primary/70 group-focus-visible:bg-primary'
+                )}
+              />
             </div>
           )}
         </>
