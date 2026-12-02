@@ -42,6 +42,31 @@ export interface MapaCalorResumen {
   celdas: number[];
 }
 
+export interface PuntoClic {
+  x: number;
+  y: number;
+  clics: number;
+}
+
+export interface ElementoClic {
+  elemento: string;
+  etiqueta: string | null;
+  tipoElemento: string;
+  clics: number;
+  usuarios: number;
+}
+
+export interface MapaClicsResumen {
+  ruta: string;
+  anchoVentana: number;
+  altoVentana: number;
+  clics: number;
+  clicsTotales: number;
+  usuarios: number;
+  puntos: PuntoClic[];
+  elementos: ElementoClic[];
+}
+
 export interface RutaResumen {
   ruta: string;
   clics: number;

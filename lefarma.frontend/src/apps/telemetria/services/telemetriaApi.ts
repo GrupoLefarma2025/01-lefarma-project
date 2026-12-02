@@ -5,6 +5,7 @@ import type {
   EstadoTelemetria,
   HuellaErrorResumen,
   MapaCalorResumen,
+  MapaClicsResumen,
   OcurrenciaError,
   PaginaErrorServidor,
   ResumenTelemetria,
@@ -123,6 +124,12 @@ export const telemetriaApi = {
       ...(viewportAncho ? { viewportAncho } : {}),
     }),
 
+  mapaClics: (ruta: string, desde: Date, hasta: Date): Promise<MapaClicsResumen> =>
+    pedir('/mapa-calor/clics', {
+      ruta,
+      ...paramsDeFechas(desde, hasta),
+    }),
+
   rutas: (desde: Date, hasta: Date): Promise<RutaResumen[]> =>
     pedir('/rutas', paramsDeFechas(desde, hasta)),
 
@@ -151,6 +158,7 @@ export type {
   EstadoTelemetria,
   HuellaErrorResumen,
   MapaCalorResumen,
+  MapaClicsResumen,
   OcurrenciaError,
   PaginaErrorServidor,
   ResumenTelemetria,
