@@ -17,10 +17,30 @@ export interface FuenteEventos {
 }
 
 const CERRADO = 2;
+const LATIDO_MS = 20_000;
 
 let puerto: MessagePort | null | undefined;
-let siguienteId = 0;
 const proxies = new Map<string, EventSourceCompartido>();
+
+/**
+ * Id único entre pestañas: el worker indexa las suscripciones por él. `crypto.randomUUID` solo
+ * existe con HTTPS; `getRandomValues` funciona también en HTTP.
+ */
+function nuevoId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** Cierra todos los proxies con error: los servicios se reconectan por su cuenta. */
+function cerrarProxiesConError(): void {
+  for (const proxy of [...proxies.values()]) {
+    proxy.recibir({ tipo: 'error', id: '', readyState: CERRADO });
+  }
+}
+
+function latir(): void {
+  puerto?.postMessage({ tipo: 'latido', ids: [...proxies.keys()] });
+}
 
 function obtenerPuerto(): MessagePort | null {
   if (puerto !== undefined) return puerto;
@@ -34,10 +54,25 @@ function obtenerPuerto(): MessagePort | null {
     puerto = worker.port;
     puerto.onmessage = (e: MessageEvent<MensajeSalida>) => proxies.get(e.data.id)?.recibir(e.data);
     puerto.start();
+    // Si el script del worker no carga (p. ej. 404 tras un despliegue), se vuelve a EventSource
+    // directo: los proxies reciben error, los servicios reconectan y ya no se usa el worker.
+    worker.onerror = () => {
+      puerto = null;
+      cerrarProxiesConError();
+    };
     // Al cerrar la pestaña se avisa al worker para que suelte la conexión si ya nadie la usa.
     window.addEventListener('pagehide', (e) => {
       if (e.persisted) return;
       for (const proxy of [...proxies.values()]) proxy.close();
+    });
+    // El latido mantiene vivas las suscripciones; al volver del bfcache o de estar congelada,
+    // el worker contesta con error las que ya soltó y la pestaña se reconecta.
+    setInterval(latir, LATIDO_MS);
+    window.addEventListener('pageshow', (e) => {
+      if (e.persisted) latir();
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') latir();
     });
   } catch {
     puerto = null;
@@ -117,7 +152,7 @@ export function abrirEventSourceCompartido(
   const canal = obtenerPuerto();
   if (!canal) return new EventSource(url);
 
-  const id = `${Date.now().toString(36)}-${(siguienteId++).toString(36)}`;
+  const id = nuevoId();
   const proxy = new EventSourceCompartido(id, canal);
   proxies.set(id, proxy);
   canal.postMessage({
