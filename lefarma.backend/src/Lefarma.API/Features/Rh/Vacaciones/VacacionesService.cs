@@ -487,6 +487,15 @@ namespace Lefarma.API.Features.Rh.Vacaciones
                     .Select(s => new { s.IdSolicitud, s.Folio, s.FechaInicio, s.FechaFin, s.IdEmpresa, s.IdEstado })
                     .ToListAsync();
 
+                var idsSolicitudes = solicitudes.Select(s => s.IdSolicitud).ToList();
+                var fechasDetallePorSolicitud = (await _context.SolicitudesPersonalDetalle
+                        .AsNoTracking()
+                        .Where(d => idsSolicitudes.Contains(d.IdSolicitud))
+                        .Select(d => new { d.IdSolicitud, d.Fecha })
+                        .ToListAsync())
+                    .GroupBy(d => d.IdSolicitud)
+                    .ToDictionary(g => g.Key, g => g.Select(d => d.Fecha).ToList());
+
                 var solicitudesDetalle = new List<SolicitudVacacionesDetalleDto>();
                 var diasEnTramite = 0;
 
@@ -500,8 +509,12 @@ namespace Lefarma.API.Features.Rh.Vacaciones
                         && (codigo == WorkflowEstadoCodigo.CANCELADA || codigo == WorkflowEstadoCodigo.RECHAZADA))
                         continue;
 
-                    var fechas = await SolicitudPersonalService.ObtenerFechasQueConsumenSaldoAsync(
-                        _context, solicitud.IdEmpresa, solicitud.FechaInicio!.Value, solicitud.FechaFin!.Value);
+                    var fechasDetalle = fechasDetallePorSolicitud.GetValueOrDefault(solicitud.IdSolicitud);
+                    var fechas = fechasDetalle is { Count: > 0 }
+                        ? await SolicitudPersonalService.ObtenerFechasQueConsumenSaldoAsync(
+                            _context, solicitud.IdEmpresa, fechasDetalle)
+                        : await SolicitudPersonalService.ObtenerFechasQueConsumenSaldoAsync(
+                            _context, solicitud.IdEmpresa, solicitud.FechaInicio!.Value, solicitud.FechaFin!.Value);
 
                     var fechasPeriodo = fechas
                         .Where(f => f >= saldo.FechaInicioPeriodo && f <= saldo.FechaFinPeriodo)
