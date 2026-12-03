@@ -8,6 +8,7 @@ using Lefarma.API.Domain.Interfaces.Rh;
 using Lefarma.API.Domain.ValueObjects.Config;
 using Lefarma.API.Features.Config.Workflows.DTOs;
 using Lefarma.API.Features.Config.Workflows.Handlers;
+using Lefarma.API.Features.Configuracion;
 using Lefarma.API.Features.Profile;
 using Lefarma.API.Features.Rh.IncidenciasChecado;
 using Lefarma.API.Features.Rh.IncidenciasChecado.DTOs;
@@ -44,6 +45,7 @@ namespace Lefarma.API.Features.Rh.SolicitudesPersonal
         private readonly IIncidenciasChecadoService _incidenciasChecadoService;
         private readonly IProfileService _profileService;
         private readonly HandlerConditionEvaluator _handlerConditionEvaluator;
+        private readonly IConfiguracionRuntimeService _configuracion;
         private readonly int _limiteDescuentosJustificadosMes;
         protected override string EntityName => "SolicitudPersonal";
 
@@ -61,6 +63,7 @@ namespace Lefarma.API.Features.Rh.SolicitudesPersonal
             IIncidenciasChecadoService incidenciasChecadoService,
             IProfileService profileService,
             HandlerConditionEvaluator handlerConditionEvaluator,
+            IConfiguracionRuntimeService configuracion,
             IOptions<SolicitudesPersonalSettings> solicitudesSettings,
             IWideEventAccessor wideEventAccessor)
             : base(wideEventAccessor)
@@ -77,6 +80,7 @@ namespace Lefarma.API.Features.Rh.SolicitudesPersonal
             _incidenciasChecadoService = incidenciasChecadoService;
             _profileService = profileService;
             _handlerConditionEvaluator = handlerConditionEvaluator;
+            _configuracion = configuracion;
             _adminRepository = adminRepository;
             _limiteDescuentosJustificadosMes = Math.Max(1, solicitudesSettings.Value.LimiteDescuentosJustificadosMes);
         }
@@ -499,9 +503,10 @@ namespace Lefarma.API.Features.Rh.SolicitudesPersonal
                     var idUsuarioSaldo = soli.IdUsuarioSolicitante ?? soli.IdUsuarioCreador;
                     var empleado = await _empleadoRepository.ObtenerEmpleadoPorUsuarioAsync(idUsuarioSaldo);
                     var fechaIngreso = empleado?.Fechaingreso ?? soli.FechaInicio.Value;
+                    var mesesLimiteDisfrute = await VacacionesPeriodoHelper.ObtenerMesesLimiteDisfruteAsync(_configuracion);
 
                     var periodos = fechasConsumo
-                        .GroupBy(f => VacacionesPeriodoHelper.CalcularPeriodo(fechaIngreso, f))
+                        .GroupBy(f => VacacionesPeriodoHelper.CalcularPeriodo(fechaIngreso, f, mesesLimiteDisfrute))
                         .Select(g => new { Periodo = g.Key, Dias = g.Count() })
                         .OrderBy(g => g.Periodo.Inicio)
                         .ToList();
