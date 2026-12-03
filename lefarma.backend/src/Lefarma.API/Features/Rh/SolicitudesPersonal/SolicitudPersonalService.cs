@@ -1587,30 +1587,72 @@ if (soli.IdTipoSolicitud != request.IdTipoSolicitud)
                     ahora, PeriodoHelper.Quincena);
 
                 var hoy = DateTime.Today;
-                var saldos = await _context.SaldosVacacionesPeriodos
+                var periodosSaldo = await _context.SaldosVacacionesPeriodos
                     .AsNoTracking()
                     .Where(s => s.IdUsuario == idUsuarioObjetivo && s.Activo
-                        && s.FechaInicioPeriodo <= hoy && s.FechaFinPeriodo >= hoy)
-                    .Select(s => new SaldoVacacionesResponse
+                        && s.FechaLimiteDisfrute >= hoy)
+                    .OrderBy(s => s.FechaInicioPeriodo)
+                    .Select(s => new
                     {
-                        IdSaldo = s.IdSaldo,
-                        IdUsuario = s.IdUsuario,
-                        IdEmpresa = s.IdEmpresa,
-                        FechaInicioPeriodo = s.FechaInicioPeriodo,
-                        FechaFinPeriodo = s.FechaFinPeriodo,
-                        FechaLimiteDisfrute = s.FechaLimiteDisfrute,
-                        NumeroPeriodo = s.NumeroPeriodo,
-                        DiasGenerados = s.DiasGenerados,
-                        DiasVencidos = s.DiasVencidos,
-                        DiasCompensados = s.DiasCompensados,
-                        DiasAjustados = s.DiasAjustados,
-                        DiasAjustadosArrastre = s.DiasAjustadosArrastre,
-                        DiasTomados = s.DiasTomados,
-                        DiasPendientes = s.DiasPendientes,
-                        DiasPendientesTotal = s.DiasPendientes,
-                        Activo = s.Activo
+                        s.IdSaldo,
+                        s.IdUsuario,
+                        s.IdEmpresa,
+                        s.FechaInicioPeriodo,
+                        s.FechaFinPeriodo,
+                        s.FechaLimiteDisfrute,
+                        s.NumeroPeriodo,
+                        s.DiasGenerados,
+                        s.DiasVencidos,
+                        s.DiasCompensados,
+                        s.DiasAjustados,
+                        s.DiasAjustadosArrastre,
+                        s.DiasTomados,
+                        s.DiasPendientes
                     })
                     .ToListAsync();
+
+                var saldos = new List<SaldoVacacionesResponse>();
+
+                if (periodosSaldo.Count > 0)
+                {
+                    var periodoActual = periodosSaldo
+                        .FirstOrDefault(s => s.FechaInicioPeriodo <= hoy && s.FechaFinPeriodo >= hoy)
+                        ?? periodosSaldo.OrderByDescending(s => s.FechaInicioPeriodo).First();
+
+                    var porVencer = periodosSaldo
+                        .Where(s => s.DiasPendientes - s.DiasAjustadosArrastre > 0)
+                        .OrderBy(s => s.FechaLimiteDisfrute)
+                        .FirstOrDefault();
+
+                    saldos.Add(new SaldoVacacionesResponse
+                    {
+                        IdSaldo = periodoActual.IdSaldo,
+                        IdUsuario = periodoActual.IdUsuario,
+                        IdEmpresa = periodoActual.IdEmpresa,
+                        FechaInicioPeriodo = periodoActual.FechaInicioPeriodo,
+                        FechaFinPeriodo = periodoActual.FechaFinPeriodo,
+                        FechaLimiteDisfrute = periodoActual.FechaLimiteDisfrute,
+                        NumeroPeriodo = periodoActual.NumeroPeriodo,
+                        DiasGenerados = periodoActual.DiasGenerados,
+                        DiasVencidos = periodoActual.DiasVencidos,
+                        DiasCompensados = periodoActual.DiasCompensados,
+                        DiasAjustados = periodoActual.DiasAjustados,
+                        DiasAjustadosArrastre = periodoActual.DiasAjustadosArrastre,
+                        DiasTomados = periodoActual.DiasTomados,
+                        DiasPendientes = periodoActual.DiasPendientes,
+                        DiasPendientesTotal = periodosSaldo.Sum(s => s.DiasPendientes),
+                        DiasTomadosTotal = periodosSaldo.Sum(s => s.DiasTomados),
+                        DiasCompensadosTotal = periodosSaldo.Sum(s => s.DiasCompensados),
+                        DiasAjustadosTotal = periodosSaldo.Sum(s => s.DiasAjustados),
+                        DiasAjustadosArrastreTotal = periodosSaldo.Sum(s => s.DiasAjustadosArrastre),
+                        PeriodosIncluidos = periodosSaldo.Count,
+                        DiasPorVencer = porVencer is null
+                            ? 0
+                            : porVencer.DiasPendientes - porVencer.DiasAjustadosArrastre,
+                        FechaLimiteVencimiento = porVencer?.FechaLimiteDisfrute,
+                        Activo = true
+                    });
+                }
 
                 foreach (var saldo in saldos)
                 {
