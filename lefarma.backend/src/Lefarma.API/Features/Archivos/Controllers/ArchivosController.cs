@@ -2,6 +2,7 @@ using ErrorOr;
 using Lefarma.API.Features.Archivos.DTOs;
 using Lefarma.API.Features.Archivos.Services;
 using Lefarma.API.Infrastructure.Data;
+using Lefarma.API.Services.Identity;
 using Lefarma.API.Shared.Authorization;
 using Lefarma.API.Shared.Constants;
 using Lefarma.API.Shared.Extensions;
@@ -20,18 +21,23 @@ public class ArchivosController : ControllerBase
 {
     private readonly IArchivoService _service;
     private readonly ApplicationDbContext _db;
+    private readonly UserPermissionService _permissionService;
 
-    public ArchivosController(IArchivoService service, ApplicationDbContext db)
+    public ArchivosController(
+        IArchivoService service,
+        ApplicationDbContext db,
+        UserPermissionService permissionService)
     {
         _service = service;
         _db = db;
+        _permissionService = permissionService;
     }
 
     private int GetUserId() =>
         int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "0");
 
     [HttpPost("upload")]
-    [HasPermission(Permissions.Documentos.Subir)]
+    [HasAnyPermission(Permissions.Documentos.Subir, Permissions.OrdenesCompra.SubirAdjuntos)]
     [RequestSizeLimit(50_000_000)] 
     [Consumes("multipart/form-data")]
     [SwaggerOperation(Summary = "Subir archivo", Description = "Sube un nuevo archivo al sistema. Tamaño máximo: 50 MB.")]
@@ -42,6 +48,9 @@ public class ArchivosController : ControllerBase
         [FromForm] SubirArchivoRequest request,
         IFormFile file)
     {
+        if (!await PuedeSubirAsync(GetUserId(), request))
+            return Forbid();
+
         if (file == null || file.Length == 0)
             return BadRequest(new ApiResponse<object>
             {
@@ -79,6 +88,20 @@ public class ArchivosController : ControllerBase
             Message = "Archivo subido exitosamente",
             Data = archivo
         }));
+    }
+
+    private async Task<bool> PuedeSubirAsync(int userId, SubirArchivoRequest request)
+    {
+        var permisos = await _permissionService.GetPermissionsAsync(userId);
+
+        if (permisos.Contains(Permissions.Documentos.Subir))
+        {
+            return true;
+        }
+
+        return string.Equals(request.EntidadTipo, "OrdenCompra", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(request.Carpeta, "ordenes-compra", StringComparison.OrdinalIgnoreCase)
+            && permisos.Contains(Permissions.OrdenesCompra.SubirAdjuntos);
     }
 
     [HttpPost("{id:int}/reemplazar")]

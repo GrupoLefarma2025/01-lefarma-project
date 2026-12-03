@@ -22,6 +22,7 @@ interface FileUploaderProps {
   textoErrorCantidad?: string;
   open: boolean;
   inline?: boolean;
+  permisoAlternativo?: string | string[];
   onUploadComplete: (archivos: Archivo[]) => void;
   onError?: (error: string) => void;
   onClose: () => void;
@@ -47,6 +48,7 @@ export function FileUploader({
   textoErrorCantidad = 'Máximo excedido',
   open,
   inline = false,
+  permisoAlternativo,
   onUploadComplete,
   onError,
   onClose
@@ -58,7 +60,9 @@ export function FileUploader({
   const [viewerFile, setViewerFile] = useState<File | null>(null);
   const [imagePreviews, setImagePreviews] = useState<Record<number, string>>({});
   const inputRef = useRef<HTMLInputElement>(null);
-  const puedeSubir = usePermission({ require: 'documentos.subir' });
+  const puedeSubirDocumentos = usePermission({ require: 'documentos.subir' });
+  const puedeSubirAlternativo = usePermission({ requireAny: permisoAlternativo ?? [] });
+  const puedeSubir = puedeSubirDocumentos || puedeSubirAlternativo;
 
   useEffect(() => {
     const IMAGE_EXTS = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg'];

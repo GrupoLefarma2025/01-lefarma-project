@@ -671,7 +671,9 @@ export default function AutorizacionesOC() {
   const puedeVerTodas = usePermission({ require: 'orden_compra.puede_ver_todas_las_ordenes' });
   const puedeVerPorEmpresa = usePermission({ require: 'orden_compra.puede_ver_por_empresa' });
   const puedeVerPorFlujo = usePermission({ require: 'orden_compra.puede_ver_por_flujo' });
-  const puedeSubirArchivos = usePermission({ require: 'documentos.subir' });
+  const puedeSubirArchivos = usePermission({
+    requireAny: ['documentos.subir', 'ordenes.subir_adjuntos'],
+  });
   const puedeEliminarArchivos = usePermission({ require: 'documentos.eliminar' });
   const mostrarFiltroFlujo = puedeVerTodas || puedeVerPorFlujo;
   const mostrarFiltroCreador = puedeVerTodas || puedeVerPorEmpresa || puedeVerPorFlujo;
@@ -3691,6 +3693,7 @@ export default function AutorizacionesOC() {
                                 </div>
                                 <FileUploader
                                   inline open multiple cantidadMaxima={5}
+                                  permisoAlternativo="ordenes.subir_adjuntos"
                                   entidadTipo="OrdenCompra" entidadId={selectedOrden.idOrden}
                                   carpeta="ordenes-compra"
                                   metadata={{
@@ -4143,6 +4146,7 @@ export default function AutorizacionesOC() {
                   open={true}
                   multiple
                   cantidadMaxima={5 - adjuntosLibres.length}
+                  permisoAlternativo="ordenes.subir_adjuntos"
                   entidadTipo="OrdenCompra"
                   entidadId={selectedOrden.idOrden}
                   carpeta="ordenes-compra"
