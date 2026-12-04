@@ -1197,7 +1197,7 @@ export default function SolicitudesPersonal() {
                   <div>
                     <p className="text-xs font-medium">Solo creadas por mí</p>
                     <p className="text-[10px] text-muted-foreground">
-                      Oculta las creadas a tu nombre por otra persona.
+                      Muestra solo las solicitudes que registraste tú.
                     </p>
                   </div>
                   <Switch
