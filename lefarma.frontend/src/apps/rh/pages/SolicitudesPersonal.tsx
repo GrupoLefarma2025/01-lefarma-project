@@ -4,6 +4,7 @@ import type { PaginationState } from '@tanstack/react-table';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
 import { EmptyState } from '@/components/ui/EmptyState';
 import {
   Select,
@@ -45,12 +46,15 @@ import { usePageTitle } from '@/hooks/usePageTitle';
 import { useSolicitudesAutorizaciones } from '@/hooks/useSolicitudes';
 import { fetchWorkflowEstados } from '@/hooks/useWorkflowEstados';
 import type { WorkflowEstado } from '@/types/workflow.types';
-import type {
-  SolicitudPersonalResponse,
-  SolicitudPersonalFilterParams,
-  SolicitudPersonalBandejaResponse,
-  SolicitudesPersonalConteosResponse,
+import {
+  CATEGORIAS_SOLICITUD,
+  type SolicitudPersonalResponse,
+  type SolicitudPersonalFilterParams,
+  type SolicitudPersonalBandejaResponse,
+  type SolicitudesPersonalConteosResponse,
+  type TipoSolicitudResponse,
 } from '@/types/solicitudPersonal.types';
+import { tipoSolicitudApi } from '../services/rh.api';
 import { toast } from 'sonner';
 import {
   calcularRangoPeriodo,
@@ -95,6 +99,9 @@ interface BaseFilters {
 
 interface Filters extends BaseFilters {
   estado: string;
+  categoria: string;
+  idTipoSolicitud: string;
+  soloCreadasPorMi: boolean;
 }
 
 interface ResumenTramite {
@@ -115,6 +122,9 @@ const initialFilters: Filters = {
   fechaInicio: '',
   fechaFin: '',
   estado: ALL_VALUE,
+  categoria: ALL_VALUE,
+  idTipoSolicitud: ALL_VALUE,
+  soloCreadasPorMi: false,
 };
 
 const paginacionInicial: PaginationState = {
@@ -131,6 +141,7 @@ export default function SolicitudesPersonal() {
     'Solicitudes de personal para autorización y seguimiento'
   );
   const { hasFirma, firmaEnComprobacion, fetchProfileSignature } = useAuthStore();
+  const miId = useAuthStore((state) => state.user?.id);
 
   const {
     selectedSolicitud,
@@ -205,6 +216,7 @@ export default function SolicitudesPersonal() {
     rechazadas: 0,
   });
   const [workflowEstados, setWorkflowEstados] = useState<WorkflowEstado[]>([]);
+  const [tipos, setTipos] = useState<TipoSolicitudResponse[]>([]);
   const [limitesRefreshKey, setLimitesRefreshKey] = useState(0);
   const [confirmCloseCrear, setConfirmCloseCrear] = useState(false);
   const crearDirtyRef = useRef(false);
@@ -300,6 +312,16 @@ export default function SolicitudesPersonal() {
     [estadosParaTab, tab]
   );
 
+  const categoriasOptions = useMemo(
+    () => Object.entries(CATEGORIAS_SOLICITUD).filter(([key]) => /^[1-9]\d*$/.test(key)),
+    []
+  );
+
+  const tiposFiltrados = useMemo(() => {
+    if (filtrosActuales.categoria === ALL_VALUE) return tipos;
+    return tipos.filter((tipo) => tipo.categoria === filtrosActuales.categoria);
+  }, [tipos, filtrosActuales.categoria]);
+
   const getEstadoInfoById = useCallback(
     (idEstado: number | null | undefined) => {
       if (idEstado == null) return { nombre: 'Desconocido', color: '#94a3b8' };
@@ -350,10 +372,19 @@ export default function SolicitudesPersonal() {
       if (filters.estado !== ALL_VALUE) {
         params.idEstado = Number(filters.estado);
       }
+      if (filters.categoria !== ALL_VALUE) {
+        params.categoria = filters.categoria;
+      }
+      if (filters.idTipoSolicitud !== ALL_VALUE) {
+        params.idTipoSolicitud = Number(filters.idTipoSolicitud);
+      }
+      if (filters.soloCreadasPorMi && miId) {
+        params.idUsuarioCreador = miId;
+      }
 
       return params;
     },
-    [buildBaseParams]
+    [buildBaseParams, miId]
   );
 
   const fetchTabData = useCallback(
@@ -506,6 +537,21 @@ export default function SolicitudesPersonal() {
     };
   }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    tipoSolicitudApi
+      .getActivos()
+      .then((res) => {
+        if (!cancelled) setTipos(res.data.success ? (res.data.data ?? []) : []);
+      })
+      .catch(() => {
+        if (!cancelled) setTipos([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const refrescarActual = useCallback(() => {
     void fetchTabData(tab, filtrosActuales, busquedaActual, paginacionActual);
     void fetchConteos();
@@ -556,8 +602,36 @@ export default function SolicitudesPersonal() {
     );
   };
 
-  const handleTabChange = (nextTab: TabSolicitudes) => {
-    if (nextTab === tab) return;
+  const handleCategoriaChange = (valor: string) => {
+    const tiposValidos =
+      valor === ALL_VALUE
+        ? tipos.map((tipo) => tipo.idTipoSolicitud)
+        : tipos
+            .filter((tipo) => tipo.categoria === valor)
+            .map((tipo) => tipo.idTipoSolicitud);
+
+    setFiltrosPorTab((prev) => ({
+      ...prev,
+      [tab]: {
+        ...prev[tab],
+        categoria: valor,
+        idTipoSolicitud:
+          valor === ALL_VALUE
+            ? ALL_VALUE
+            : prev[tab].idTipoSolicitud !== ALL_VALUE &&
+                !tiposValidos.includes(Number(prev[tab].idTipoSolicitud))
+              ? ALL_VALUE
+              : prev[tab].idTipoSolicitud,
+      },
+    }));
+    setPaginacionPorTab((prev) =>
+      prev[tab].pageIndex === 0
+        ? prev
+        : { ...prev, [tab]: { ...prev[tab], pageIndex: 0 } }
+    );
+  };
+
+  const handleTabChange = (nextTab: TabSolicitudes) => {    if (nextTab === tab) return;
     const estadoActual = filtrosPorTab[nextTab].estado;
     if (estadoActual !== ALL_VALUE) {
       const validos = estadosParaTab(nextTab).map((estado) => String(estado.idEstado));
@@ -611,6 +685,15 @@ export default function SolicitudesPersonal() {
       case 'estado':
         actualizarFiltro('estado', ALL_VALUE);
         break;
+      case 'categoria':
+        handleCategoriaChange(ALL_VALUE);
+        break;
+      case 'idTipoSolicitud':
+        actualizarFiltro('idTipoSolicitud', ALL_VALUE);
+        break;
+      case 'soloCreadasPorMi':
+        actualizarFiltro('soloCreadasPorMi', false);
+        break;
       case 'search':
         limpiarBusqueda();
         break;
@@ -652,6 +735,29 @@ export default function SolicitudesPersonal() {
       });
     }
 
+    if (filtrosActuales.categoria !== ALL_VALUE) {
+      chips.push({
+        id: 'categoria',
+        label: `Categoría: ${
+          CATEGORIAS_SOLICITUD[filtrosActuales.categoria] ?? filtrosActuales.categoria
+        }`,
+      });
+    }
+
+    if (filtrosActuales.idTipoSolicitud !== ALL_VALUE) {
+      const tipo = tipos.find(
+        (item) => item.idTipoSolicitud === Number(filtrosActuales.idTipoSolicitud)
+      );
+      chips.push({
+        id: 'idTipoSolicitud',
+        label: `Tipo: ${tipo?.nombre ?? `#${filtrosActuales.idTipoSolicitud}`}`,
+      });
+    }
+
+    if (filtrosActuales.soloCreadasPorMi) {
+      chips.push({ id: 'soloCreadasPorMi', label: 'Solo creadas por mí' });
+    }
+
     if (busquedaActual) {
       chips.push({ id: 'search', label: `Búsqueda: "${busquedaActual}"` });
     }
@@ -662,9 +768,13 @@ export default function SolicitudesPersonal() {
     filtrosActuales.fechaInicio,
     filtrosActuales.fechaFin,
     filtrosActuales.estado,
+    filtrosActuales.categoria,
+    filtrosActuales.idTipoSolicitud,
+    filtrosActuales.soloCreadasPorMi,
     busquedaActual,
     periodoLabel,
     getEstadoInfoById,
+    tipos,
   ]);
 
   const filtrosActivos = useMemo(
@@ -877,6 +987,15 @@ export default function SolicitudesPersonal() {
         }
         right={
           <>
+            <Button
+              size="sm"
+              className="h-9 gap-1.5 rounded-lg px-3"
+              onClick={handleOpenCrear}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Crear solicitud
+            </Button>
+
             <div className="relative w-full sm:w-64">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <Input
@@ -915,10 +1034,11 @@ export default function SolicitudesPersonal() {
               activeCount={filtrosActivos}
               onClear={limpiarFiltros}
               title="Filtros de solicitudes"
-              description="Acota tus solicitudes por período y estado."
-              desktopWidthClassName="w-[360px]"
+              description="Acota tus solicitudes por período, categoría, tipo, estado y creador."
+              align="end"
+              desktopWidthClassName="w-[420px]"
             >
-              <div className="space-y-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <label
                     htmlFor="filtro-periodo"
@@ -942,9 +1062,95 @@ export default function SolicitudesPersonal() {
                     </SelectContent>
                   </Select>
                 </div>
+                <div className="space-y-1">
+                  <label
+                    htmlFor="filtro-estado"
+                    className="text-xs font-medium text-muted-foreground"
+                  >
+                    Estado
+                  </label>
+                  <Select
+                    value={filtrosActuales.estado}
+                    onValueChange={(value) => actualizarFiltro('estado', value)}
+                    disabled={workflowEstados.length === 0}
+                  >
+                    <SelectTrigger
+                      id="filtro-estado"
+                      className="h-9 rounded-lg border-slate-200 bg-slate-50/60 text-xs dark:border-slate-800 dark:bg-slate-900/40"
+                    >
+                      <SelectValue placeholder="Todos los estados" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={ALL_VALUE}>Todos los estados</SelectItem>
+                      {estadosDisponibles.map((estado) => (
+                        <SelectItem key={estado.idEstado} value={String(estado.idEstado)}>
+                          {estado.nombre ?? `Estado ${estado.idEstado}`}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="filtro-categoria"
+                    className="text-xs font-medium text-muted-foreground"
+                  >
+                    Categoría
+                  </label>
+                  <Select
+                    value={filtrosActuales.categoria}
+                    onValueChange={handleCategoriaChange}
+                  >
+                    <SelectTrigger
+                      id="filtro-categoria"
+                      className="h-9 rounded-lg border-slate-200 bg-slate-50/60 text-xs dark:border-slate-800 dark:bg-slate-900/40"
+                    >
+                      <SelectValue placeholder="Todas" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={ALL_VALUE}>Todas</SelectItem>
+                      {categoriasOptions.map(([value, label]) => (
+                        <SelectItem key={value} value={value}>
+                          {label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="filtro-tipo"
+                    className="text-xs font-medium text-muted-foreground"
+                  >
+                    Tipo de solicitud
+                  </label>
+                  <Select
+                    value={filtrosActuales.idTipoSolicitud}
+                    onValueChange={(value) => actualizarFiltro('idTipoSolicitud', value)}
+                  >
+                    <SelectTrigger
+                      id="filtro-tipo"
+                      className="h-9 rounded-lg border-slate-200 bg-slate-50/60 text-xs dark:border-slate-800 dark:bg-slate-900/40"
+                    >
+                      <SelectValue placeholder="Todos" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={ALL_VALUE}>Todos</SelectItem>
+                      {tiposFiltrados.map((tipo) => (
+                        <SelectItem key={tipo.idTipoSolicitud} value={String(tipo.idTipoSolicitud)}>
+                          {tipo.nombre}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                
 
                 {filtrosActuales.periodo === 'personalizado' && (
-                  <div className="grid grid-cols-2 gap-3">
+                  <>
                     <div className="space-y-1">
                       <label
                         htmlFor="filtro-fecha-inicio"
@@ -979,54 +1185,30 @@ export default function SolicitudesPersonal() {
                         }
                       />
                     </div>
+                    {periodoInvalido && (
+                      <p className="text-[11px] text-amber-600 sm:col-span-2">
+                        Selecciona la fecha de inicio y la fecha de fin para consultar.
+                      </p>
+                    )}
+                  </>
+                )}
+
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-200/70 bg-slate-50/60 px-3 py-2.5 dark:border-slate-800 dark:bg-slate-900/40 sm:col-span-2">
+                  <div>
+                    <p className="text-xs font-medium">Solo creadas por mí</p>
+                    <p className="text-[10px] text-muted-foreground">
+                      Oculta las creadas a tu nombre por otra persona.
+                    </p>
                   </div>
-                )}
-
-                {periodoInvalido && (
-                  <p className="text-[11px] text-amber-600">
-                    Selecciona la fecha de inicio y la fecha de fin para consultar.
-                  </p>
-                )}
-
-                <div className="space-y-1">
-                  <label
-                    htmlFor="filtro-estado"
-                    className="text-xs font-medium text-muted-foreground"
-                  >
-                    Estado
-                  </label>
-                  <Select
-                    value={filtrosActuales.estado}
-                    onValueChange={(value) => actualizarFiltro('estado', value)}
-                    disabled={workflowEstados.length === 0}
-                  >
-                    <SelectTrigger
-                      id="filtro-estado"
-                      className="h-9 rounded-lg border-slate-200 bg-slate-50/60 text-xs dark:border-slate-800 dark:bg-slate-900/40"
-                    >
-                      <SelectValue placeholder="Todos los estados" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={ALL_VALUE}>Todos los estados</SelectItem>
-                      {estadosDisponibles.map((estado) => (
-                        <SelectItem key={estado.idEstado} value={String(estado.idEstado)}>
-                          {estado.nombre ?? `Estado ${estado.idEstado}`}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <Switch
+                    checked={filtrosActuales.soloCreadasPorMi}
+                    onCheckedChange={(checked) =>
+                      actualizarFiltro('soloCreadasPorMi', checked)
+                    }
+                  />
                 </div>
               </div>
             </ResponsiveFilters>
-
-            <Button
-              size="sm"
-              className="h-9 gap-1.5 rounded-lg px-3"
-              onClick={handleOpenCrear}
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Crear solicitud
-            </Button>
           </>
         }
         onRefresh={refrescarActual}
