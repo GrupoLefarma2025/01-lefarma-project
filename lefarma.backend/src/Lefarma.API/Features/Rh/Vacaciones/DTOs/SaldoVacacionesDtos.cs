@@ -42,6 +42,13 @@ namespace Lefarma.API.Features.Rh.Vacaciones.DTOs
         public decimal DiasTomados { get; set; }
         public decimal DiasPendientes { get; set; }
         public decimal DiasPendientesTotal { get; set; }
+        public decimal DiasTomadosTotal { get; set; }
+        public decimal DiasCompensadosTotal { get; set; }
+        public decimal DiasAjustadosTotal { get; set; }
+        public decimal DiasAjustadosArrastreTotal { get; set; }
+        public int PeriodosIncluidos { get; set; }
+        public decimal DiasPorVencer { get; set; }
+        public DateTime? FechaLimiteVencimiento { get; set; }
         public bool Activo { get; set; }
     }
 

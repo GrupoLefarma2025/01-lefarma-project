@@ -6,6 +6,7 @@ using ErrorOr;
 using Lefarma.API.Domain.Entities.Catalogos;
 using Lefarma.API.Domain.Entities.Rh;
 using Lefarma.API.Domain.Interfaces.Admin;
+using Lefarma.API.Features.Configuracion;
 using Lefarma.API.Features.Rh.SolicitudesPersonal;
 using Lefarma.API.Features.Rh.Vacaciones.DTOs;
 using Lefarma.API.Infrastructure.Data;
@@ -23,12 +24,14 @@ namespace Lefarma.API.Features.Rh.Vacaciones
         private readonly ApplicationDbContext _context;
         private readonly AsistenciasDbContext _asistenciasContext;
         private readonly AsokamDbContext _asokamContext;
+        private readonly IConfiguracionRuntimeService _configuracion;
 
         public VacacionesService(
             IAdminRepository adminRepository,
             ApplicationDbContext context, 
             AsistenciasDbContext asistenciasContext, 
             AsokamDbContext asokamContext, 
+            IConfiguracionRuntimeService configuracion,
             IWideEventAccessor wideEventAccessor)
             : base(wideEventAccessor)
         {
@@ -36,6 +39,7 @@ namespace Lefarma.API.Features.Rh.Vacaciones
             _context = context;
             _asistenciasContext = asistenciasContext;
             _asokamContext = asokamContext;
+            _configuracion = configuracion;
         }
 
         protected override string EntityName => "DiasHabiles";
@@ -483,6 +487,15 @@ namespace Lefarma.API.Features.Rh.Vacaciones
                     .Select(s => new { s.IdSolicitud, s.Folio, s.FechaInicio, s.FechaFin, s.IdEmpresa, s.IdEstado })
                     .ToListAsync();
 
+                var idsSolicitudes = solicitudes.Select(s => s.IdSolicitud).ToList();
+                var fechasDetallePorSolicitud = (await _context.SolicitudesPersonalDetalle
+                        .AsNoTracking()
+                        .Where(d => idsSolicitudes.Contains(d.IdSolicitud))
+                        .Select(d => new { d.IdSolicitud, d.Fecha })
+                        .ToListAsync())
+                    .GroupBy(d => d.IdSolicitud)
+                    .ToDictionary(g => g.Key, g => g.Select(d => d.Fecha).ToList());
+
                 var solicitudesDetalle = new List<SolicitudVacacionesDetalleDto>();
                 var diasEnTramite = 0;
 
@@ -496,8 +509,12 @@ namespace Lefarma.API.Features.Rh.Vacaciones
                         && (codigo == WorkflowEstadoCodigo.CANCELADA || codigo == WorkflowEstadoCodigo.RECHAZADA))
                         continue;
 
-                    var fechas = await SolicitudPersonalService.ObtenerFechasQueConsumenSaldoAsync(
-                        _context, solicitud.IdEmpresa, solicitud.FechaInicio!.Value, solicitud.FechaFin!.Value);
+                    var fechasDetalle = fechasDetallePorSolicitud.GetValueOrDefault(solicitud.IdSolicitud);
+                    var fechas = fechasDetalle is { Count: > 0 }
+                        ? await SolicitudPersonalService.ObtenerFechasQueConsumenSaldoAsync(
+                            _context, solicitud.IdEmpresa, fechasDetalle)
+                        : await SolicitudPersonalService.ObtenerFechasQueConsumenSaldoAsync(
+                            _context, solicitud.IdEmpresa, solicitud.FechaInicio!.Value, solicitud.FechaFin!.Value);
 
                     var fechasPeriodo = fechas
                         .Where(f => f >= saldo.FechaInicioPeriodo && f <= saldo.FechaFinPeriodo)
@@ -728,7 +745,8 @@ namespace Lefarma.API.Features.Rh.Vacaciones
                     return CommonErrors.NotFound("EmpleadoAsistencias", correo);
 
                 var fechaReferencia = request.FechaInicioPeriodo ?? DateTime.Today;
-                var (inicio, fin, limite, numero) = VacacionesPeriodoHelper.CalcularPeriodo(empleado.Fechaingreso.Value, fechaReferencia);
+                var mesesLimiteDisfrute = await VacacionesPeriodoHelper.ObtenerMesesLimiteDisfruteAsync(_configuracion);
+                var (inicio, fin, limite, numero) = VacacionesPeriodoHelper.CalcularPeriodo(empleado.Fechaingreso.Value, fechaReferencia, mesesLimiteDisfrute);
 
                 var existing = await _context.SaldosVacacionesPeriodos
                     .FirstOrDefaultAsync(s => s.IdUsuario == request.IdUsuario && s.FechaInicioPeriodo == inicio && s.Activo);

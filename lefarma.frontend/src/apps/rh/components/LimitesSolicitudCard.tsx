@@ -82,6 +82,14 @@ function formatearRangoFechas(inicio: string, fin: string): string {
   return `${fmt(inicio)} – ${fmt(fin)}`;
 }
 
+function formatearFechaVencimiento(iso?: string | null): string {
+  if (!iso) return '';
+  const fecha = new Date(iso);
+  return Number.isNaN(fecha.getTime())
+    ? iso
+    : fecha.toLocaleDateString('es-MX', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
 function LimiteRow({ limite }: { limite: LimitePorTipoResponse }) {
   const estado = calcularEstado(limite.usado, limite.limite);
   const Icon = estado.icon;
@@ -171,13 +179,25 @@ function LimiteRow({ limite }: { limite: LimitePorTipoResponse }) {
 }
 
 function SaldoVacacionesStrip({ saldo }: { saldo: SaldoVacacionesResponse }) {
+  const pendientes = saldo.diasPendientesTotal ?? saldo.diasPendientes;
+  const tomados = saldo.diasTomadosTotal ?? saldo.diasTomados;
+  const compensados = saldo.diasCompensadosTotal ?? saldo.diasCompensados;
+  const ajustados =
+    (saldo.diasAjustadosTotal ?? saldo.diasAjustados) +
+    (saldo.diasAjustadosArrastreTotal ?? saldo.diasAjustadosArrastre);
+  const totalDias = pendientes + tomados;
   const porcentaje =
-    saldo.diasGenerados > 0
-      ? Math.min(100, Math.round((saldo.diasTomados / saldo.diasGenerados) * 100))
-      : 0;
-  const negativo = saldo.diasPendientes < 0;
-  const agotado = saldo.diasPendientes === 0;
+    totalDias > 0
+      ? Math.min(100, Math.round((tomados / totalDias) * 100))
+      : tomados > 0
+        ? 100
+        : 0;
+  const negativo = pendientes < 0;
+  const agotado = pendientes === 0;
   const alerta = negativo || agotado;
+  const periodos = saldo.periodosIncluidos ?? 0;
+  const diasPorVencer = saldo.diasPorVencer ?? 0;
+  const fechaVencimiento = formatearFechaVencimiento(saldo.fechaLimiteVencimiento);
 
   return (
     <div className="rounded-xl border border-blue-200/60 bg-gradient-to-r from-blue-50/80 to-cyan-50/30 px-4 py-4 dark:border-blue-900/40 dark:from-blue-950/30 dark:to-cyan-950/10">
@@ -191,7 +211,7 @@ function SaldoVacacionesStrip({ saldo }: { saldo: SaldoVacacionesResponse }) {
               Vacaciones
             </p>
             <p className="text-xs text-muted-foreground" title={saldo.periodo}>
-              Período {saldo.numeroPeriodo}
+              Total disponible{periodos > 1 ? ` · ${periodos} períodos` : ''}
             </p>
           </div>
         </div>
@@ -199,16 +219,17 @@ function SaldoVacacionesStrip({ saldo }: { saldo: SaldoVacacionesResponse }) {
         <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
           <span className="whitespace-nowrap">
             lleva{' '}
-            <span className="font-semibold tabular-nums text-foreground">{saldo.diasTomados}</span>{' '}
+            <span className="font-semibold tabular-nums text-foreground">{tomados}</span>{' '}
+            de{' '}
+            <span className="font-semibold tabular-nums text-foreground">
+              {Math.max(totalDias, 0)}
+            </span>{' '}
             tomados
           </span>
+          <span aria-hidden className="h-3.5 w-px bg-slate-300 dark:bg-slate-700" />
           <span className="whitespace-nowrap">
             <span className="font-semibold tabular-nums text-foreground">
-              {saldo.diasCompensados}
-            </span>{' '}
-            compensados ·{' '}
-            <span className="font-semibold tabular-nums text-foreground">
-              {saldo.diasAjustados + saldo.diasAjustadosArrastre}
+              {compensados + ajustados}
             </span>{' '}
             ajustados
           </span>
@@ -223,10 +244,10 @@ function SaldoVacacionesStrip({ saldo }: { saldo: SaldoVacacionesResponse }) {
               alerta ? 'text-red-600 dark:text-red-400' : 'text-foreground'
             )}
           >
-            {saldo.diasPendientes}
+            {pendientes}
           </span>
           <span className="text-sm text-muted-foreground">
-            de {saldo.diasGenerados} días disponibles
+            {alerta ? 'pendientes' : 'disponibles'}
           </span>
           {negativo && (
             <span className="rounded-full border border-red-200 bg-red-100 px-1.5 py-px text-xs font-medium uppercase tracking-wide text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
@@ -244,7 +265,7 @@ function SaldoVacacionesStrip({ saldo }: { saldo: SaldoVacacionesResponse }) {
           aria-valuenow={porcentaje}
           aria-valuemin={0}
           aria-valuemax={100}
-          aria-label={`Vacaciones: ${saldo.diasTomados} de ${saldo.diasGenerados} días tomados`}
+          aria-label={`Vacaciones: ${tomados} de ${Math.max(totalDias, 0)} días tomados`}
           className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-blue-100 dark:bg-blue-950/60"
         >
           <div
@@ -255,6 +276,14 @@ function SaldoVacacionesStrip({ saldo }: { saldo: SaldoVacacionesResponse }) {
             style={{ width: negativo ? '100%' : `${porcentaje}%` }}
           />
         </div>
+        {diasPorVencer > 0 && fechaVencimiento && (
+          <div className="mt-1.5 flex justify-end">
+            <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-1.5 py-px text-[10px] font-medium text-amber-700 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
+              <Clock className="h-3 w-3" />
+              {diasPorVencer} días vencen el {fechaVencimiento}
+            </span>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -359,8 +388,11 @@ export function LimitesSolicitudCard({
   );
 
   const hayAlerta = resumen.bloqueados > 0 || resumen.casiAgotados > 0;
-  const vacacionesNegativas = saldoPrincipal != null && saldoPrincipal.diasPendientes < 0;
-  const vacacionesAgotadas = saldoPrincipal != null && saldoPrincipal.diasPendientes === 0;
+  const diasVacaciones = saldoPrincipal
+    ? (saldoPrincipal.diasPendientesTotal ?? saldoPrincipal.diasPendientes)
+    : 0;
+  const vacacionesNegativas = saldoPrincipal != null && diasVacaciones < 0;
+  const vacacionesAgotadas = saldoPrincipal != null && diasVacaciones === 0;
 
   return (
     <Card className="border-0 shadow-sm">
@@ -396,10 +428,10 @@ export function LimitesSolicitudCard({
                 >
                   <Palmtree className="h-3 w-3" />
                   {vacacionesNegativas
-                    ? `Saldo: ${saldoPrincipal.diasPendientes} días`
+                    ? `Saldo: ${diasVacaciones} días`
                     : vacacionesAgotadas
                       ? 'Vacaciones: sin días disponibles'
-                      : `Vacaciones: ${saldoPrincipal.diasPendientes} días disponibles`}
+                      : `Vacaciones: ${diasVacaciones} días disponibles`}
                 </span>
               )}
               {limites.map((l) => {
