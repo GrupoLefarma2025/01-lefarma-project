@@ -402,7 +402,7 @@ namespace Lefarma.API.Features.Rh.SolicitudesPersonal
                         .Distinct()
                         .ToListAsync();
 
-                    var jefeCache = new Dictionary<(int, int, int), JefeEfectivoResult>();
+                    var clavesJefe = new List<(int IdWorkflow, int IdUsuario, int Nivel)>();
 
                     foreach (var s in solicitantesEnPasosJefe)
                     {
@@ -411,16 +411,20 @@ namespace Lefarma.API.Features.Rh.SolicitudesPersonal
                         if (!nivelPorPaso.TryGetValue(s.IdPasoActual.Value, out var nivel))
                             continue;
 
-                        var key = (s.IdWorkflow, s.IdUsuarioJefe, nivel);
-                        if (!jefeCache.TryGetValue(key, out var jefe))
-                        {
-                            jefe = await _jefeInmediatoResolver.ResolverJefeEfectivoAsync(
-                                s.IdWorkflow, s.IdUsuarioJefe, nivel);
-                            jefeCache[key] = jefe;
-                        }
+                        clavesJefe.Add((s.IdWorkflow, s.IdUsuarioJefe, nivel));
+                    }
 
-                        if (jefe.IdUsuario.HasValue && jefe.IdUsuario.Value == idUsuario)
-                            usuariosDelJefe.Add(s.IdUsuarioJefe);
+                    var clavesDistintas = clavesJefe.Distinct().ToList();
+                    var jefesPorClave = await _jefeInmediatoResolver
+                        .ResolverJefesEfectivosAsync(clavesDistintas);
+
+                    foreach (var clave in clavesDistintas)                    {
+                        if (jefesPorClave.TryGetValue(clave, out var jefe)
+                            && jefe.IdUsuario.HasValue
+                            && jefe.IdUsuario.Value == idUsuario)
+                        {
+                            usuariosDelJefe.Add(clave.IdUsuario);
+                        }
                     }
                 }
 
