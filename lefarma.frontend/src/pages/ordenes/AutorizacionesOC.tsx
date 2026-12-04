@@ -69,6 +69,7 @@ import {
   Trash2,
   History,
   ShieldCheck,
+  Layers,
 } from 'lucide-react';
 import type { Archivo, ArchivoListItem } from '@/types/archivo.types';
 import type { FormaPago, ProveedorCuentaBancaria, TipoGasto } from '@/types/catalogo.types';
@@ -1862,10 +1863,12 @@ export default function AutorizacionesOC() {
   const resumen = useMemo(() => {
     const r = resumenes[tab];
     const icono = 'h-3.5 w-3.5 text-slate-400';
+    const totalTodos = conteo.pendientes + conteo.terminadas;
 
     const items = tab === 'pendientes'
       ? [
           { label: 'pendientes', value: r.total, icon: <Clock className={icono} /> },
+          { label: 'todos', value: totalTodos, icon: <Layers className={icono} /> },
           { label: 'monto pendiente', value: formatCurrency(r.montoTotal), icon: <CircleDollarSign className={icono} /> },
           { label: 'pago vencido', value: r.vencidas, icon: <AlertTriangle className={icono} /> },
           { label: 'pago en 7 días', value: r.porVencerSieteDias, icon: <CalendarClock className={icono} /> },
@@ -1873,6 +1876,7 @@ export default function AutorizacionesOC() {
       : tab === 'terminadas'
         ? [
           { label: 'terminadas', value: r.total, icon: <History className={icono} /> },
+          { label: 'todos', value: totalTodos, icon: <Layers className={icono} /> },
           { label: 'monto total', value: formatCurrency(r.montoTotal), icon: <CircleDollarSign className={icono} /> },
           { label: 'cerradas', value: r.cerradas, icon: <CheckCircle2 className={icono} /> },
           {
@@ -1901,7 +1905,7 @@ export default function AutorizacionesOC() {
     });
 
     return items;
-  }, [resumenes, tab, alcanceAplicado]);
+  }, [resumenes, tab, alcanceAplicado, conteo]);
 
   const filtrosActivos = useMemo(() => {
     let n = 0;
