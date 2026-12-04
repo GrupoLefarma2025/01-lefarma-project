@@ -593,6 +593,7 @@ export default function AutorizacionesOC() {
   });
   const [tab, setTab] = useState<TabBandeja>('pendientes');
   const tabAnteriorRef = useRef<TabBandeja>('pendientes');
+  const [todosConsultado, setTodosConsultado] = useState(false);
   const [conteo, setConteo] = useState<OrdenCompraConteo>({ pendientes: 0, terminadas: 0 });
   const [paginacion, setPaginacion] = useState<Record<TabBandeja, PaginationState>>({
     pendientes: { pageIndex: 0, pageSize: 10 },
@@ -696,7 +697,7 @@ export default function AutorizacionesOC() {
   const ordenes = ordenesPorTab[tab];
   const loadingOrdenes = loadingBandeja[tab];
   const filtros = filtrosPorTab[tab];
-  const tabTodosVisible = tab === 'todos' || filtros.search.trim().length > 0;
+  const conteoTodos = todosConsultado ? totales.todos : conteo.pendientes + conteo.terminadas;
 
   const entrarATodos = (texto: string, origen: TabBandeja) => {
     tabAnteriorRef.current = origen;
@@ -709,21 +710,31 @@ export default function AutorizacionesOC() {
     setPaginacion((prev) =>
       prev.todos.pageIndex === 0 ? prev : { ...prev, todos: { ...prev.todos, pageIndex: 0 } }
     );
+    setLoadingBandeja((prev) => (prev.todos ? prev : { ...prev, todos: true }));
     setTab('todos');
   };
 
-  const salirDeTodos = () => {
+  const limpiarVistaTodos = () => {
     setFiltrosPorTab((prev) => ({ ...prev, todos: FILTROS_INICIALES }));
     setBusquedaDebounced((prev) => ({ ...prev, todos: '' }));
+    setPaginacion((prev) => ({ ...prev, todos: { ...prev.todos, pageIndex: 0 } }));
+    setTotales((prev) => ({ ...prev, todos: 0 }));
+    setResumenes((prev) => ({ ...prev, todos: RESUMEN_VACIO }));
+    setTodosConsultado(false);
+  };
+
+  const salirDeTodos = () => {
+    limpiarVistaTodos();
     setTab(tabAnteriorRef.current);
   };
 
   const cambiarTab = (destino: TabBandeja) => {
-    if (destino === 'todos') return;
-    if (tab === 'todos') {
-      setFiltrosPorTab((prev) => ({ ...prev, todos: FILTROS_INICIALES }));
-      setBusquedaDebounced((prev) => ({ ...prev, todos: '' }));
+    if (destino === tab) return;
+    if (destino === 'todos') {
+      entrarATodos(filtros.search, tab);
+      return;
     }
+    if (tab === 'todos') limpiarVistaTodos();
     setTab(destino);
   };
 
@@ -746,12 +757,15 @@ export default function AutorizacionesOC() {
     }
   };
   const limpiarFiltros = () => {
+    if (tab === 'todos') {
+      salirDeTodos();
+      return;
+    }
     setFiltrosPorTab((prev) => ({ ...prev, [tab]: FILTROS_INICIALES }));
     setBusquedaDebounced((prev) => (prev[tab] === '' ? prev : { ...prev, [tab]: '' }));
     setPaginacion((prev) =>
       prev[tab].pageIndex === 0 ? prev : { ...prev, [tab]: { ...prev[tab], pageIndex: 0 } }
     );
-    if (tab === 'todos') setTab(tabAnteriorRef.current);
   };
 
   const estadosDisponibles = useMemo(() => {
@@ -819,6 +833,7 @@ export default function AutorizacionesOC() {
       setOrdenesPorTab((prev) => ({ ...prev, [destino]: filas }));
       setTotales((prev) => ({ ...prev, [destino]: data?.totalCount ?? 0 }));
       setResumenes((prev) => ({ ...prev, [destino]: data?.resumen ?? RESUMEN_VACIO }));
+      if (destino === 'todos') setTodosConsultado(true);
     } catch (error: unknown) {
       const err = toApiError(error);
       toast.error(err.message ?? 'Error al cargar bandeja de órdenes');
@@ -1976,13 +1991,15 @@ export default function AutorizacionesOC() {
       return 'Historial de órdenes que ya concluyeron su ciclo.';
     }
 
-    return 'Resultados de la búsqueda en órdenes pendientes y terminadas.';
-  }, [loadingOrdenes, tab]);
+    return busquedaDebounced.todos
+      ? 'Resultados de la búsqueda en órdenes pendientes y terminadas.'
+      : 'Pendientes y terminadas en una sola lista.';
+  }, [loadingOrdenes, tab, busquedaDebounced.todos]);
 
   const tituloBandeja = useMemo(() => {
     if (tab === 'pendientes') return 'Órdenes pendientes';
     if (tab === 'terminadas') return 'Órdenes terminadas';
-    return 'Resultados en todas las órdenes';
+    return 'Todas las órdenes';
   }, [tab]);
 
   const columns: ColumnDef<OrdenCompraResponse>[] = useMemo(() => [
@@ -2121,11 +2138,7 @@ export default function AutorizacionesOC() {
         left={
           <>
             <Tabs value={tab} onValueChange={(v) => cambiarTab(v as TabBandeja)}>
-              <TabsList
-                className={`grid h-10 w-auto gap-1 rounded-lg bg-muted/60 p-1 ${
-                  tabTodosVisible ? 'grid-cols-3' : 'grid-cols-2'
-                }`}
-              >
+              <TabsList className="grid h-10 w-auto grid-cols-3 gap-1 rounded-lg bg-muted/60 p-1">
                 <TabsTrigger
                   value="pendientes"
                   className="group gap-1.5 rounded-lg border-0 px-3 text-sm font-semibold text-muted-foreground transition-colors data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-sm"
@@ -2144,17 +2157,15 @@ export default function AutorizacionesOC() {
                     {conteo.terminadas}
                   </span>
                 </TabsTrigger>
-                {tabTodosVisible && (
-                  <TabsTrigger
-                    value="todos"
-                    className="group gap-1.5 rounded-lg border-0 px-3 text-sm font-semibold text-muted-foreground transition-colors data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-sm"
-                  >
-                    Todos
-                    <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-bold text-foreground group-data-[state=active]:bg-primary-foreground group-data-[state=active]:text-primary">
-                      {totales.todos}
-                    </span>
-                  </TabsTrigger>
-                )}
+                <TabsTrigger
+                  value="todos"
+                  className="group gap-1.5 rounded-lg border-0 px-3 text-sm font-semibold text-muted-foreground transition-colors data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-sm"
+                >
+                  Todos
+                  <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-bold text-foreground group-data-[state=active]:bg-primary-foreground group-data-[state=active]:text-primary">
+                    {conteoTodos}
+                  </span>
+                </TabsTrigger>
               </TabsList>
             </Tabs>
           </>
