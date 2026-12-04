@@ -298,15 +298,17 @@ export function SolicitudesTable({
           return (
             <div className="flex items-center gap-1">
               <Button
-                size="sm"
+                size="icon"
                 variant="outline"
+                className="h-9 w-9"
+                title="Ver detalle"
+                aria-label="Ver detalle"
                 onClick={(event) => {
                   event.stopPropagation();
                   onDetalle(s);
                 }}
               >
-                <Eye className="mr-1.5 h-4 w-4" />
-                Ver
+                <Eye className="h-4 w-4" />
               </Button>
               {showFirma && (
                 <Button

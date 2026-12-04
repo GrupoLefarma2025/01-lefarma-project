@@ -99,6 +99,32 @@ namespace Lefarma.API.Features.Rh.SolicitudesPersonal.DTOs
         public string? Departamento { get; set; }
         public string? Puesto { get; set; }
     }
+
+    public class SolicitudPersonalBandejaResumen
+    {
+        public int Total { get; set; }
+        public int PendientesFirma { get; set; }
+        public int SinAvanzar7 { get; set; }
+        public int Cerradas { get; set; }
+        public int Canceladas { get; set; }
+        public int Rechazadas { get; set; }
+    }
+
+    public class SolicitudPersonalBandejaResponse
+    {
+        public List<SolicitudPersonalResponse> Items { get; set; } = new();
+        public int TotalCount { get; set; }
+        public int Page { get; set; }
+        public int PageSize { get; set; }
+        public SolicitudPersonalBandejaResumen Resumen { get; set; } = new();
+    }
+
+    public class SolicitudesPersonalConteosResponse
+    {
+        public int Pendientes { get; set; }
+        public int Terminadas { get; set; }
+    }
+
     public class CreateSolicitudPersonalRequest
     {
         public int IdSolicitud { get; set; }

@@ -472,6 +472,28 @@ export interface SolicitudPersonalFilterParams {
   puesto?: string;
 }
 
+export interface SolicitudPersonalBandejaResumen {
+  total: number;
+  pendientesFirma: number;
+  sinAvanzar7: number;
+  cerradas: number;
+  canceladas: number;
+  rechazadas: number;
+}
+
+export interface SolicitudPersonalBandejaResponse {
+  items: SolicitudPersonalResponse[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  resumen: SolicitudPersonalBandejaResumen;
+}
+
+export interface SolicitudesPersonalConteosResponse {
+  pendientes: number;
+  terminadas: number;
+}
+
 export interface EmpleadoDestinatariosResponse {
   nomina: number;
   nombre: string;

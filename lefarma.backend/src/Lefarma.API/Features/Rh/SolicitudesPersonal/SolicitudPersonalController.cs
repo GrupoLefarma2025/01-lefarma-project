@@ -72,6 +72,40 @@ public class SolicitudPersonalController : ControllerBase
         { Success = true, Message = "Conteo obtenido exitosamente.", Data = data.TotalCount }));
     }
 
+    [HttpGet("bandeja")]
+    [SwaggerOperation(Summary = "Bandeja paginada de solicitudes de personal con resumen")]
+    public async Task<IActionResult> GetBandeja([FromQuery] SolicitudPersonalRequest? query)
+    {
+        query ??= new SolicitudPersonalRequest();
+
+        var puedeVerTodas = TienePermiso("solicitud_personal.puede_ver_todas");
+        var rolesUsuario = User.Claims
+            .Where(c => c.Type == ClaimTypes.Role)
+            .Select(c => int.TryParse(c.Value, out var r) ? r : 0)
+            .Where(r => r > 0)
+            .ToList();
+
+        var result = await _service.GetBandejaAsync(query, GetUserId(), rolesUsuario, puedeVerTodas);
+        return result.ToActionResult(this, data => Ok(new ApiResponse<SolicitudPersonalBandejaResponse>
+        { Success = true, Message = "Bandeja de solicitudes obtenida exitosamente.", Data = data }));
+    }
+
+    [HttpGet("conteos")]
+    [SwaggerOperation(Summary = "Conteos globales de la bandeja de solicitudes de personal")]
+    public async Task<IActionResult> GetConteos()
+    {
+        var puedeVerTodas = TienePermiso("solicitud_personal.puede_ver_todas");
+        var rolesUsuario = User.Claims
+            .Where(c => c.Type == ClaimTypes.Role)
+            .Select(c => int.TryParse(c.Value, out var r) ? r : 0)
+            .Where(r => r > 0)
+            .ToList();
+
+        var result = await _service.GetConteosAsync(GetUserId(), rolesUsuario, puedeVerTodas);
+        return result.ToActionResult(this, data => Ok(new ApiResponse<SolicitudesPersonalConteosResponse>
+        { Success = true, Message = "Conteos obtenidos exitosamente.", Data = data }));
+    }
+
     [HttpGet("autorizaciones-incidencias")]
     [SwaggerOperation(Summary = "Incidencias que el usuario ha autorizado en un mes (contadas por el día de la incidencia).")]
     public async Task<IActionResult> GetAutorizacionesIncidencias([FromQuery] int? anio, [FromQuery] int? mes)

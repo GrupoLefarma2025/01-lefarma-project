@@ -42,7 +42,11 @@ import type { WorkflowEstado } from '@/types/workflow.types';
 import type { Empresa, Sucursal } from '@/types/catalogo.types';
 import { toast } from 'sonner';
 import { toApiError } from '@/utils/errors';
-import { calcularRangoPeriodo, PERIODOS } from '@/utils/date';
+import {
+  calcularRangoPeriodo,
+  PERIODOS,
+  PERIODO_ULTIMOS_TRES_MESES,
+} from '@/utils/date';
 import {
   FileText,
   Paperclip,
@@ -58,7 +62,12 @@ const ALL_VALUE = 'all';
 const ESTADOS_TERMINALES = ['CERRADA', 'CANCELADA', 'RECHAZADA'];
 const PERIODOS_GESTION = [
   { value: ALL_VALUE, label: 'Todos los períodos' },
-  ...PERIODOS,
+  ...PERIODOS.filter(
+    (periodo) =>
+      periodo.value !== 'mes-anterior' && periodo.value !== 'personalizado'
+  ),
+  { value: PERIODO_ULTIMOS_TRES_MESES, label: 'Últimos 3 meses' },
+  { value: 'personalizado', label: 'Personalizado' },
 ];
 
 type FiltroSelect = number | typeof ALL_VALUE;
@@ -274,7 +283,11 @@ export default function GestionSolicitudes() {
     if (filters.idUsuarioSolicitante !== ALL_VALUE) {
       params.idUsuarioSolicitante = filters.idUsuarioSolicitante;
     }
-    if (filters.periodo && filters.periodo !== ALL_VALUE) params.periodo = filters.periodo;
+    const periodoApi =
+      filters.periodo === PERIODO_ULTIMOS_TRES_MESES
+        ? 'personalizado'
+        : filters.periodo;
+    if (periodoApi && periodoApi !== ALL_VALUE) params.periodo = periodoApi;
     if (filters.fechaInicio) params.fechaInicio = filters.fechaInicio;
     if (filters.fechaFin) params.fechaFin = filters.fechaFin;
     if (searchAplicada) params.busqueda = searchAplicada;

@@ -1,14 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import type { PaginationState } from '@tanstack/react-table';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
-import { Plus, FileText, Paperclip, RotateCcw, Search, Loader2 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
-import { usePageTitle } from '@/hooks/usePageTitle';
-import { usePermission } from '@/hooks/usePermission';
-import { useSolicitudesAutorizaciones, isEstadoTerminal } from '@/hooks/useSolicitudes';
-import { fetchWorkflowEstados } from '@/hooks/useWorkflowEstados';
-import { Modal } from '@/components/ui/modal';
+import { EmptyState } from '@/components/ui/EmptyState';
 import {
   Select,
   SelectContent,
@@ -26,8 +22,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { Modal } from '@/components/ui/modal';
 import { InlineLoader } from '@/components/ui/inline-loader';
 import { SignatureAlert } from '@/components/common/SignatureAlert';
+import { ResponsiveFilters } from '@/components/common/ResponsiveFilters';
+import { CatalogoToolbar } from '@/apps/educacion-medica/components/CatalogoToolbar';
+import { ResumenCompacto } from '@/apps/educacion-medica/components/ResumenCompacto';
 import { useAuthStore } from '@/shared/auth/authStore';
 import { SolicitudesTable } from '../components/SolicitudesTable';
 import { SolicitudAccionesModal } from '../components/SolicitudAccionesModal';
@@ -41,19 +41,89 @@ import { waitForPrintImages } from '@/utils/waitForPrintImages';
 import { CrearSolicitud } from '../components/CrearSolicitud';
 import { API } from '@/shared/api/apiClient';
 import { ApiResponse } from '@/types/api.types';
+import { usePageTitle } from '@/hooks/usePageTitle';
+import { useSolicitudesAutorizaciones } from '@/hooks/useSolicitudes';
+import { fetchWorkflowEstados } from '@/hooks/useWorkflowEstados';
 import type { WorkflowEstado } from '@/types/workflow.types';
-import type { SolicitudPersonalResponse, SolicitudPersonalFilterParams, PagedResult } from '@/types/solicitudPersonal.types';
+import type {
+  SolicitudPersonalResponse,
+  SolicitudPersonalFilterParams,
+  SolicitudPersonalBandejaResponse,
+  SolicitudesPersonalConteosResponse,
+} from '@/types/solicitudPersonal.types';
 import { toast } from 'sonner';
-import { calcularRangoPeriodo, PERIODOS } from '@/utils/date';
+import {
+  calcularRangoPeriodo,
+  PERIODOS,
+  PERIODO_ULTIMOS_TRES_MESES,
+} from '@/utils/date';
+import {
+  Plus,
+  FileText,
+  Paperclip,
+  Search,
+  X,
+  Loader2,
+  Clock,
+  CheckCircle2,
+  FileSignature,
+  CalendarClock,
+  XCircle,
+} from 'lucide-react';
 
-interface Filters {
+type TabSolicitudes = 'pendientes' | 'mias';
+
+const ALL_VALUE = 'all';
+const PAGE_SIZE = 10;
+const ESTADOS_TERMINALES = ['CERRADA', 'CANCELADA', 'RECHAZADA'];
+const ESTADOS_TERMINALES_CODIGOS = ESTADOS_TERMINALES.join(',');
+const PERIODOS_SOLICITUDES = [
+  { value: ALL_VALUE, label: 'Todos los períodos' },
+  ...PERIODOS.filter(
+    (periodo) =>
+      periodo.value !== 'mes-anterior' && periodo.value !== 'personalizado'
+  ),
+  { value: PERIODO_ULTIMOS_TRES_MESES, label: 'Últimos 3 meses' },
+  { value: 'personalizado', label: 'Personalizado' },
+];
+
+interface BaseFilters {
   periodo: string;
   fechaInicio: string;
   fechaFin: string;
+}
+
+interface Filters extends BaseFilters {
   estado: string;
 }
 
-const ESTADOS_TERMINALES_CODIGOS = 'CERRADA,CANCELADA,RECHAZADA';
+interface ResumenTramite {
+  total: number;
+  pendientesFirma: number;
+  sinAvanzar7: number;
+}
+
+interface ResumenTerminadas {
+  total: number;
+  cerradas: number;
+  canceladas: number;
+  rechazadas: number;
+}
+
+const initialFilters: Filters = {
+  periodo: ALL_VALUE,
+  fechaInicio: '',
+  fechaFin: '',
+  estado: ALL_VALUE,
+};
+
+const paginacionInicial: PaginationState = {
+  pageIndex: 0,
+  pageSize: PAGE_SIZE,
+};
+
+const esEstadoTerminal = (estado: WorkflowEstado) =>
+  Boolean(estado.codigo && ESTADOS_TERMINALES.includes(estado.codigo.toUpperCase()));
 
 export default function SolicitudesPersonal() {
   usePageTitle(
@@ -81,117 +151,80 @@ export default function SolicitudesPersonal() {
     isSubmittingFirma,
   } = useSolicitudesAutorizaciones();
 
-  const rangoInicial = useMemo(() => calcularRangoPeriodo('esta-quincena'), []);
-
-  const initialFilters: Filters = {
-    periodo: 'esta-quincena',
-    fechaInicio: rangoInicial.fechaInicio,
-    fechaFin: rangoInicial.fechaFin,
-    estado: 'all',
-  };
-
-  const [tab, setTab] = useState<'pendientes' | 'mias'>('pendientes');
-  const [draftFiltersByTab, setDraftFiltersByTab] = useState<
-    Record<'pendientes' | 'mias', Filters>
-  >({
+  const [tab, setTab] = useState<TabSolicitudes>('pendientes');
+  const [filtrosPorTab, setFiltrosPorTab] = useState<Record<TabSolicitudes, Filters>>({
     pendientes: initialFilters,
     mias: initialFilters,
   });
-  const [appliedFiltersByTab, setAppliedFiltersByTab] = useState<
-    Record<'pendientes' | 'mias', Filters>
+  const [busquedaInputPorTab, setBusquedaInputPorTab] = useState<
+    Record<TabSolicitudes, string>
   >({
-    pendientes: initialFilters,
-    mias: initialFilters,
+    pendientes: '',
+    mias: '',
+  });
+  const [busquedaAplicadaPorTab, setBusquedaAplicadaPorTab] = useState<
+    Record<TabSolicitudes, string>
+  >({
+    pendientes: '',
+    mias: '',
+  });
+  const [paginacionPorTab, setPaginacionPorTab] = useState<
+    Record<TabSolicitudes, PaginationState>
+  >({
+    pendientes: { ...paginacionInicial },
+    mias: { ...paginacionInicial },
+  });
+  const [dataPorTab, setDataPorTab] = useState<
+    Record<TabSolicitudes, SolicitudPersonalResponse[]>
+  >({
+    pendientes: [],
+    mias: [],
+  });
+  const [totalPorTab, setTotalPorTab] = useState<Record<TabSolicitudes, number>>({
+    pendientes: 0,
+    mias: 0,
+  });
+  const [loadingPorTab, setLoadingPorTab] = useState<Record<TabSolicitudes, boolean>>({
+    pendientes: true,
+    mias: true,
+  });
+  const [conteos, setConteos] = useState<Record<TabSolicitudes, number>>({
+    pendientes: 0,
+    mias: 0,
+  });
+  const [loadingConteos, setLoadingConteos] = useState(true);
+  const [resumenTramite, setResumenTramite] = useState<ResumenTramite>({
+    total: 0,
+    pendientesFirma: 0,
+    sinAvanzar7: 0,
+  });
+  const [resumenTerminadas, setResumenTerminadas] = useState<ResumenTerminadas>({
+    total: 0,
+    cerradas: 0,
+    canceladas: 0,
+    rechazadas: 0,
   });
   const [workflowEstados, setWorkflowEstados] = useState<WorkflowEstado[]>([]);
-  const [dataPendientes, setDataPendientes] = useState<SolicitudPersonalResponse[]>([]);
-  const [dataMias, setDataMias] = useState<SolicitudPersonalResponse[]>([]);
-  const [loadingPendientes, setLoadingPendientes] = useState(true);
-  const [loadingMias, setLoadingMias] = useState(true);
-  const [totalTerminadas, setTotalTerminadas] = useState(0);
   const [limitesRefreshKey, setLimitesRefreshKey] = useState(0);
   const [confirmCloseCrear, setConfirmCloseCrear] = useState(false);
   const crearDirtyRef = useRef(false);
 
-  const draftFilters = draftFiltersByTab[tab];
-  const appliedFilters = appliedFiltersByTab[tab];
+  const requestIdsRef = useRef<Record<TabSolicitudes, number>>({
+    pendientes: 0,
+    mias: 0,
+  });
+  const conteoRequestIdRef = useRef(0);
 
-  const buildApiFilters = useCallback((filters: Filters): SolicitudPersonalFilterParams => {
-    const params: SolicitudPersonalFilterParams = {
-      periodo: filters.periodo,
-      fechaInicio: filters.fechaInicio,
-      fechaFin: filters.fechaFin,
-    };
-
-    if (filters.estado !== 'all') {
-      params.idEstado = Number(filters.estado);
-    }
-
-    return params;
-  }, []);
-
-  const fetchTabData = useCallback(async (
-    targetTab: 'pendientes' | 'mias',
-    filters: Filters
-  ) => {
-    const setLoading = targetTab === 'pendientes' ? setLoadingPendientes : setLoadingMias;
-    const setData = targetTab === 'pendientes' ? setDataPendientes : setDataMias;
-
-    setLoading(true);
-    try {
-      const res = await API.get<ApiResponse<PagedResult<SolicitudPersonalResponse>>>(
-        '/solicitudes-personal',
-        {
-          params: {
-            verTodas: false,
-            pageSize: 100,
-            soloPendientes: targetTab === 'pendientes',
-            ...buildApiFilters(filters),
-          },
-        }
-      );
-      if (res.data?.success) {
-        setData(res.data.data?.items ?? []);
-      }
-    } catch {
-      toast.error('Error al cargar solicitudes');
-    } finally {
-      setLoading(false);
-    }
-  }, [buildApiFilters]);
-
-  const fetchTerminadasCount = useCallback(async (filters: Filters) => {
-    try {
-      const res = await API.get<ApiResponse<number>>('/solicitudes-personal/conteo', {
-        params: {
-          verTodas: false,
-          estados: ESTADOS_TERMINALES_CODIGOS,
-          ...buildApiFilters(filters),
-        },
-      });
-      if (res.data?.success) {
-        setTotalTerminadas(res.data.data ?? 0);
-      }
-    } catch {
-    }
-  }, [buildApiFilters]);
-
-  useEffect(() => {
-    fetchTabData(tab, appliedFilters);
-    fetchProfileSignature();
-  }, [tab, appliedFilters, fetchTabData, fetchProfileSignature]);
-
-  useEffect(() => {
-    fetchTerminadasCount(appliedFiltersByTab.mias);
-  }, [appliedFiltersByTab.mias, fetchTerminadasCount]);
-
-  useEffect(() => {
-    fetchWorkflowEstados('SOLICITUD_PERSONAL')
-      .then((data) => setWorkflowEstados(data))
-      .catch(() => {
-        setWorkflowEstados([]);
-      });
-  }, []);
+  const filtrosActuales = filtrosPorTab[tab];
+  const busquedaInputActual = busquedaInputPorTab[tab];
+  const busquedaActual = busquedaAplicadaPorTab[tab];
+  const paginacionActual = paginacionPorTab[tab];
+  const solicitudes = dataPorTab[tab];
+  const totalCount = totalPorTab[tab];
+  const loading = loadingPorTab[tab];
+  const periodoInvalido =
+    filtrosActuales.periodo === 'personalizado' &&
+    (!filtrosActuales.fechaInicio || !filtrosActuales.fechaFin);
 
   const [modalStates, setModalStates] = useState({
     detalle: false,
@@ -203,7 +236,6 @@ export default function SolicitudesPersonal() {
   const [solicitudEnEdicion, setSolicitudEnEdicion] = useState<number | null>(null);
   const [imprimirSolicitud, setImprimirSolicitud] = useState(false);
   const [preparandoImpresion, setPreparandoImpresion] = useState(false);
-  const loadingCurrentTab = tab === 'pendientes' ? loadingPendientes : loadingMias;
 
   const toggleModal = (modalName: keyof typeof modalStates, state?: boolean) => {
     setModalStates((prev) => ({
@@ -251,10 +283,479 @@ export default function SolicitudesPersonal() {
     };
   }, [imprimirSolicitud, selectedSolicitud, loadingDetalle, loadingHistorial]);
 
+  const estadosParaTab = useCallback(
+    (targetTab: TabSolicitudes) => {
+      const activos = workflowEstados.filter((estado) => estado.activo);
+      const filtrados =
+        targetTab === 'mias'
+          ? activos.filter(esEstadoTerminal)
+          : activos.filter((estado) => !esEstadoTerminal(estado));
+      return filtrados.sort((a, b) => a.idEstado - b.idEstado);
+    },
+    [workflowEstados]
+  );
+
+  const estadosDisponibles = useMemo(
+    () => estadosParaTab(tab),
+    [estadosParaTab, tab]
+  );
+
+  const getEstadoInfoById = useCallback(
+    (idEstado: number | null | undefined) => {
+      if (idEstado == null) return { nombre: 'Desconocido', color: '#94a3b8' };
+      const estado = workflowEstados.find((item) => item.idEstado === idEstado);
+      return { nombre: estado?.nombre ?? 'Sin estado', color: estado?.colorHex ?? '#94a3b8' };
+    },
+    [workflowEstados]
+  );
+
+  const buildBaseParams = useCallback(
+    (filters: BaseFilters, busqueda: string): SolicitudPersonalFilterParams => {
+      const params: SolicitudPersonalFilterParams = { verTodas: false };
+      const periodoApi =
+        filters.periodo === PERIODO_ULTIMOS_TRES_MESES
+          ? 'personalizado'
+          : filters.periodo;
+      if (periodoApi !== ALL_VALUE) {
+        params.periodo = periodoApi;
+        if (periodoApi === 'personalizado') {
+          if (filters.fechaInicio) params.fechaInicio = filters.fechaInicio;
+          if (filters.fechaFin) params.fechaFin = filters.fechaFin;
+        }
+      }
+      if (busqueda) params.busqueda = busqueda;
+      return params;
+    },
+    []
+  );
+
+  const buildTableParams = useCallback(
+    (
+      targetTab: TabSolicitudes,
+      filters: Filters,
+      busqueda: string
+    ): SolicitudPersonalFilterParams => {
+      const params: SolicitudPersonalFilterParams = {
+        ...buildBaseParams(filters, busqueda),
+        orderBy: 'FechaCreacion',
+        orderDirection: 'desc',
+      };
+
+      if (targetTab === 'pendientes') {
+        params.soloPendientes = true;
+      } else {
+        params.estados = ESTADOS_TERMINALES_CODIGOS;
+      }
+
+      if (filters.estado !== ALL_VALUE) {
+        params.idEstado = Number(filters.estado);
+      }
+
+      return params;
+    },
+    [buildBaseParams]
+  );
+
+  const fetchTabData = useCallback(
+    async (
+      targetTab: TabSolicitudes,
+      filters: Filters,
+      busqueda: string,
+      paginacion: PaginationState
+    ) => {
+      const invalido =
+        filters.periodo === 'personalizado' &&
+        (!filters.fechaInicio || !filters.fechaFin);
+      if (invalido) {
+        requestIdsRef.current[targetTab] += 1;
+        setLoadingPorTab((prev) => ({ ...prev, [targetTab]: false }));
+        return;
+      }
+
+      const requestId = ++requestIdsRef.current[targetTab];
+      setLoadingPorTab((prev) => ({ ...prev, [targetTab]: true }));
+
+      try {
+        const params: SolicitudPersonalFilterParams = {
+          ...buildTableParams(targetTab, filters, busqueda),
+          page: paginacion.pageIndex + 1,
+          pageSize: paginacion.pageSize,
+        };
+        const res = await API.get<ApiResponse<SolicitudPersonalBandejaResponse>>(
+          '/solicitudes-personal/bandeja',
+          { params }
+        );
+
+        if (requestId !== requestIdsRef.current[targetTab]) return;
+
+        if (res.data?.success) {
+          const paged = res.data.data;
+          const items = paged?.items ?? [];
+          const total = paged?.totalCount ?? 0;
+          const resumen = paged?.resumen;
+          const ultimaPagina = Math.max(0, Math.ceil(total / paginacion.pageSize) - 1);
+
+          setTotalPorTab((prev) => ({ ...prev, [targetTab]: total }));
+
+          if (targetTab === 'pendientes') {
+            setResumenTramite({
+              total: resumen?.total ?? 0,
+              pendientesFirma: resumen?.pendientesFirma ?? 0,
+              sinAvanzar7: resumen?.sinAvanzar7 ?? 0,
+            });
+          } else {
+            setResumenTerminadas({
+              total: resumen?.total ?? 0,
+              cerradas: resumen?.cerradas ?? 0,
+              canceladas: resumen?.canceladas ?? 0,
+              rechazadas: resumen?.rechazadas ?? 0,
+            });
+          }
+
+          if (items.length === 0 && total > 0 && paginacion.pageIndex > ultimaPagina) {
+            setPaginacionPorTab((prev) => ({
+              ...prev,
+              [targetTab]: { ...prev[targetTab], pageIndex: ultimaPagina },
+            }));
+            return;
+          }
+
+          setDataPorTab((prev) => ({ ...prev, [targetTab]: items }));
+        } else {
+          toast.error(res.data?.message ?? 'Error al cargar solicitudes');
+        }
+      } catch {
+        if (requestId === requestIdsRef.current[targetTab]) {
+          toast.error('Error al cargar solicitudes');
+        }
+      } finally {
+        if (requestId === requestIdsRef.current[targetTab]) {
+          setLoadingPorTab((prev) => ({ ...prev, [targetTab]: false }));
+        }
+      }
+    },
+    [buildTableParams]
+  );
+
+  const fetchConteos = useCallback(async () => {
+    const requestId = ++conteoRequestIdRef.current;
+    setLoadingConteos(true);
+    try {
+      const res = await API.get<ApiResponse<SolicitudesPersonalConteosResponse>>(
+        '/solicitudes-personal/conteos'
+      );
+
+      if (requestId !== conteoRequestIdRef.current) return;
+
+      if (res.data?.success) {
+        setConteos({
+          pendientes: res.data.data?.pendientes ?? 0,
+          mias: res.data.data?.terminadas ?? 0,
+        });
+      }
+    } catch {
+      if (requestId === conteoRequestIdRef.current) {
+        toast.error('Error al cargar los conteos de solicitudes');
+      }
+    } finally {
+      if (requestId === conteoRequestIdRef.current) setLoadingConteos(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void fetchTabData(tab, filtrosActuales, busquedaActual, paginacionActual);
+  }, [tab, filtrosActuales, busquedaActual, paginacionActual, fetchTabData]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void fetchConteos();
+  }, [fetchConteos]);
+
+  useEffect(() => {
+    const term = busquedaInputActual.trim();
+    if (term === busquedaActual) return;
+
+    const timer = window.setTimeout(() => {
+      setBusquedaAplicadaPorTab((prev) => ({ ...prev, [tab]: term }));
+      setPaginacionPorTab((prev) =>
+        prev[tab].pageIndex === 0
+          ? prev
+          : { ...prev, [tab]: { ...prev[tab], pageIndex: 0 } }
+      );
+    }, 350);
+
+    return () => window.clearTimeout(timer);
+  }, [busquedaInputActual, busquedaActual, tab]);
+
+  useEffect(() => {
+    void fetchProfileSignature();
+  }, [fetchProfileSignature]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchWorkflowEstados('SOLICITUD_PERSONAL')
+      .then((data) => {
+        if (!cancelled) setWorkflowEstados(data);
+      })
+      .catch(() => {
+        if (!cancelled) setWorkflowEstados([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const refrescarActual = useCallback(() => {
+    void fetchTabData(tab, filtrosActuales, busquedaActual, paginacionActual);
+    void fetchConteos();
+  }, [
+    tab,
+    filtrosActuales,
+    busquedaActual,
+    paginacionActual,
+    fetchTabData,
+    fetchConteos,
+  ]);
+
+  const refrescarDespuesDeAccion = useCallback(() => {
+    refrescarActual();
+    setLimitesRefreshKey((key) => key + 1);
+  }, [refrescarActual]);
+
+  const actualizarFiltro = <K extends keyof Filters>(clave: K, valor: Filters[K]) => {
+    setFiltrosPorTab((prev) => ({
+      ...prev,
+      [tab]: { ...prev[tab], [clave]: valor },
+    }));
+    setPaginacionPorTab((prev) =>
+      prev[tab].pageIndex === 0
+        ? prev
+        : { ...prev, [tab]: { ...prev[tab], pageIndex: 0 } }
+    );
+  };
+
+  const handlePeriodoChange = (valor: string) => {
+    const rango =
+      valor === ALL_VALUE || valor === 'personalizado'
+        ? { fechaInicio: '', fechaFin: '' }
+        : calcularRangoPeriodo(valor);
+    setFiltrosPorTab((prev) => ({
+      ...prev,
+      [tab]: {
+        ...prev[tab],
+        periodo: valor,
+        fechaInicio: rango.fechaInicio,
+        fechaFin: rango.fechaFin,
+      },
+    }));
+    setPaginacionPorTab((prev) =>
+      prev[tab].pageIndex === 0
+        ? prev
+        : { ...prev, [tab]: { ...prev[tab], pageIndex: 0 } }
+    );
+  };
+
+  const handleTabChange = (nextTab: TabSolicitudes) => {
+    if (nextTab === tab) return;
+    const estadoActual = filtrosPorTab[nextTab].estado;
+    if (estadoActual !== ALL_VALUE) {
+      const validos = estadosParaTab(nextTab).map((estado) => String(estado.idEstado));
+      if (!validos.includes(estadoActual)) {
+        setFiltrosPorTab((prev) => ({
+          ...prev,
+          [nextTab]: { ...prev[nextTab], estado: ALL_VALUE },
+        }));
+      }
+    }
+    setTab(nextTab);
+  };
+
+  const aplicarBusquedaInmediata = () => {
+    const term = busquedaInputActual.trim();
+    if (term === busquedaActual) return;
+    setBusquedaAplicadaPorTab((prev) => ({ ...prev, [tab]: term }));
+    setPaginacionPorTab((prev) =>
+      prev[tab].pageIndex === 0
+        ? prev
+        : { ...prev, [tab]: { ...prev[tab], pageIndex: 0 } }
+    );
+  };
+
+  const limpiarBusqueda = () => {
+    setBusquedaInputPorTab((prev) => (prev[tab] === '' ? prev : { ...prev, [tab]: '' }));
+    setBusquedaAplicadaPorTab((prev) => (prev[tab] === '' ? prev : { ...prev, [tab]: '' }));
+    setPaginacionPorTab((prev) =>
+      prev[tab].pageIndex === 0
+        ? prev
+        : { ...prev, [tab]: { ...prev[tab], pageIndex: 0 } }
+    );
+  };
+
+  const limpiarFiltros = () => {
+    setFiltrosPorTab((prev) => ({ ...prev, [tab]: initialFilters }));
+    setBusquedaInputPorTab((prev) => (prev[tab] === '' ? prev : { ...prev, [tab]: '' }));
+    setBusquedaAplicadaPorTab((prev) => (prev[tab] === '' ? prev : { ...prev, [tab]: '' }));
+    setPaginacionPorTab((prev) =>
+      prev[tab].pageIndex === 0
+        ? prev
+        : { ...prev, [tab]: { ...prev[tab], pageIndex: 0 } }
+    );
+  };
+
+  const quitarFiltro = (id: string) => {
+    switch (id) {
+      case 'periodo':
+        handlePeriodoChange(ALL_VALUE);
+        break;
+      case 'estado':
+        actualizarFiltro('estado', ALL_VALUE);
+        break;
+      case 'search':
+        limpiarBusqueda();
+        break;
+    }
+  };
+
+  const periodoLabel = useMemo(() => {
+    if (filtrosActuales.periodo === 'personalizado') {
+      return filtrosActuales.fechaInicio && filtrosActuales.fechaFin
+        ? `${filtrosActuales.fechaInicio} → ${filtrosActuales.fechaFin}`
+        : 'Personalizado';
+    }
+    return (
+      PERIODOS_SOLICITUDES.find(
+        (periodo) => periodo.value === filtrosActuales.periodo
+      )?.label ?? filtrosActuales.periodo
+    );
+  }, [
+    filtrosActuales.periodo,
+    filtrosActuales.fechaInicio,
+    filtrosActuales.fechaFin,
+  ]);
+
+  const extraFilters = useMemo(() => {
+    const chips: Array<{ id: string; label: string }> = [];
+    const periodoCambio =
+      filtrosActuales.periodo !== ALL_VALUE ||
+      filtrosActuales.fechaInicio !== '' ||
+      filtrosActuales.fechaFin !== '';
+
+    if (periodoCambio) {
+      chips.push({ id: 'periodo', label: `Período: ${periodoLabel}` });
+    }
+
+    if (filtrosActuales.estado !== ALL_VALUE) {
+      chips.push({
+        id: 'estado',
+        label: `Estado: ${getEstadoInfoById(Number(filtrosActuales.estado)).nombre}`,
+      });
+    }
+
+    if (busquedaActual) {
+      chips.push({ id: 'search', label: `Búsqueda: "${busquedaActual}"` });
+    }
+
+    return chips;
+  }, [
+    filtrosActuales.periodo,
+    filtrosActuales.fechaInicio,
+    filtrosActuales.fechaFin,
+    filtrosActuales.estado,
+    busquedaActual,
+    periodoLabel,
+    getEstadoInfoById,
+  ]);
+
+  const filtrosActivos = useMemo(
+    () => extraFilters.filter((filtro) => filtro.id !== 'search').length,
+    [extraFilters]
+  );
+
+  const resumenItems = useMemo(() => {
+    const icono = 'h-3.5 w-3.5 text-slate-400';
+    if (tab === 'pendientes') {
+      return [
+        {
+          label: 'en trámite',
+          value: resumenTramite.total.toLocaleString('es-MX'),
+          icon: <Clock className={icono} />,
+        },
+        {
+          label: 'pendientes de mi firma',
+          value: resumenTramite.pendientesFirma.toLocaleString('es-MX'),
+          icon: <FileSignature className={icono} />,
+        },
+        {
+          label: 'más de 7 días',
+          value: resumenTramite.sinAvanzar7.toLocaleString('es-MX'),
+          icon: <CalendarClock className={icono} />,
+        },
+      ];
+    }
+
+    return [
+      {
+        label: 'terminadas',
+        value: resumenTerminadas.total.toLocaleString('es-MX'),
+        icon: <CheckCircle2 className={icono} />,
+      },
+      {
+        label: 'cerradas',
+        value: resumenTerminadas.cerradas.toLocaleString('es-MX'),
+        icon: <CheckCircle2 className={icono} />,
+      },
+      {
+        label: 'canceladas',
+        value: resumenTerminadas.canceladas.toLocaleString('es-MX'),
+        icon: <XCircle className={icono} />,
+      },
+      {
+        label: 'rechazadas',
+        value: resumenTerminadas.rechazadas.toLocaleString('es-MX'),
+        icon: <XCircle className={icono} />,
+      },
+    ];
+  }, [tab, resumenTramite, resumenTerminadas]);
+
+  const emptyState = (
+    <EmptyState
+      icon={<Search className="h-8 w-8" />}
+      title="Sin solicitudes"
+      description={
+        extraFilters.length > 0
+          ? 'Ajusta o limpia los filtros para ver más resultados.'
+          : 'No hay solicitudes para mostrar.'
+      }
+      action={
+        extraFilters.length > 0 ? (
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 rounded-lg"
+            onClick={limpiarFiltros}
+          >
+            Limpiar filtros
+          </Button>
+        ) : (
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 rounded-lg"
+            onClick={refrescarActual}
+          >
+            Actualizar
+          </Button>
+        )
+      }
+    />
+  );
+
   const handleOpenCrear = () => {
     if (hasFirma === false) {
       toast.warning('No has cargado tu firma digital', {
-        description: 'Ve a Configuración {'>'} Perfil para subir tu firma y poder crear solicitudes.',
+        description:
+          'Ve a Configuración > Perfil para subir tu firma y poder crear solicitudes.',
         duration: 6000,
       });
       return;
@@ -267,7 +768,8 @@ export default function SolicitudesPersonal() {
   const handleOpenEditar = (s: SolicitudPersonalResponse) => {
     if (hasFirma === false) {
       toast.warning('No has cargado tu firma digital', {
-        description: 'Ve a Configuración {'>'} Perfil para subir tu firma y poder editar solicitudes.',
+        description:
+          'Ve a Configuración > Perfil para subir tu firma y poder editar solicitudes.',
         duration: 6000,
       });
       return;
@@ -276,53 +778,6 @@ export default function SolicitudesPersonal() {
     crearDirtyRef.current = false;
     toggleModal('crear', true);
   };
-
-  const updateDraft = <K extends keyof Filters>(key: K, value: Filters[K]) => {
-    setDraftFiltersByTab((prev) => {
-      const next = { ...prev[tab], [key]: value };
-      if (key === 'periodo' && value !== 'personalizado') {
-        const rango = calcularRangoPeriodo(value as string);
-        next.fechaInicio = rango.fechaInicio;
-        next.fechaFin = rango.fechaFin;
-      }
-      return { ...prev, [tab]: next };
-    });
-  };
-
-  const handleBuscar = () => {
-    if (draftFilters.periodo === 'personalizado') {
-      if (!draftFilters.fechaInicio || !draftFilters.fechaFin) {
-        toast.error('Selecciona la fecha de inicio y la fecha de fin.');
-        return;
-      }
-    }
-    setAppliedFiltersByTab((prev) => ({ ...prev, [tab]: draftFilters }));
-  };
-
-  const handleLimpiar = () => {
-    setDraftFiltersByTab((prev) => ({ ...prev, [tab]: initialFilters }));
-    setAppliedFiltersByTab((prev) => ({ ...prev, [tab]: initialFilters }));
-  };
-
-  const estados = useMemo(() => {
-    const values = workflowEstados.filter((e) => e.activo).sort((a, b) => a.idEstado - b.idEstado);
-    return ['all', ...values.map((e) => String(e.idEstado))];
-  }, [workflowEstados]);
-
-  const getEstadoInfoById = (idEstado: number | null | undefined) => {
-    if (idEstado == null) return { nombre: 'Desconocido', color: '#94a3b8' };
-    const e = workflowEstados.find((est) => est.idEstado === idEstado);
-    return { nombre: e?.nombre ?? 'Sin estado', color: e?.colorHex ?? '#94a3b8' };
-  };
-
-  const solicitudesPendientes = useMemo(
-    () => dataPendientes.filter((s) => !isEstadoTerminal(s.estadoNombre)),
-    [dataPendientes]
-  );
-  const solicitudesMias = useMemo(
-    () => dataMias.filter((s) => isEstadoTerminal(s.estadoNombre)),
-    [dataMias]
-  );
 
   const handleOpenDetalle = (s: SolicitudPersonalResponse) => {
     selectSolicitud(s.idSolicitud);
@@ -333,7 +788,8 @@ export default function SolicitudesPersonal() {
   const handleOpenFirma = async (s: SolicitudPersonalResponse) => {
     if (hasFirma === false) {
       toast.warning('No has cargado tu firma digital', {
-        description: 'Ve a Configuración {'>'} Perfil para subir tu firma y poder firmar solicitudes.',
+        description:
+          'Ve a Configuración > Perfil para subir tu firma y poder firmar solicitudes.',
         duration: 6000,
       });
       return;
@@ -376,7 +832,7 @@ export default function SolicitudesPersonal() {
   };
 
   return (
-    <div className="w-full space-y-6">
+    <div className="mx-auto w-full max-w-[1500px] space-y-4 pb-8">
       {preparandoImpresion && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40">
           <div className="flex items-center gap-3 rounded-lg bg-background px-5 py-4 shadow-lg">
@@ -385,6 +841,7 @@ export default function SolicitudesPersonal() {
           </div>
         </div>
       )}
+
       {hasFirma === false && <SignatureAlert />}
 
       <LimitesSolicitudCard
@@ -393,155 +850,231 @@ export default function SolicitudesPersonal() {
         defaultCollapsed
       />
 
-      <Tabs
-        value={tab}
-        onValueChange={(v) => setTab(v as 'pendientes' | 'mias')}
-        className="w-full"
-      >
-        <TabsList
-          className="grid h-12 w-full max-w-2xl grid-cols-2 border bg-background p-1"
-        >
-          <TabsTrigger
-            value="pendientes"
-            className="border border-transparent text-sm font-semibold data-[state=active]:border-primary data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
-          >
-            En trámite
-            <span className="group-data-[state=active]:bg-primary-foreground/20 ml-2 inline-flex items-center justify-center rounded-full bg-muted px-2 py-0.5 text-xs font-bold text-foreground group-data-[state=active]:text-primary-foreground">
-              {solicitudesPendientes.length}
-            </span>
-          </TabsTrigger>
-          <TabsTrigger
-            value="mias"
-            className="border border-transparent text-sm font-semibold data-[state=active]:border-primary data-[state=active]:bg-primary data-[state=active]:text-primary-foreground"
-          >
-            Terminadas
-            <span className="group-data-[state=active]:bg-primary-foreground/20 ml-2 inline-flex items-center justify-center rounded-full bg-muted px-2 py-0.5 text-xs font-bold text-foreground group-data-[state=active]:text-primary-foreground">
-              {totalTerminadas}
-            </span>
-          </TabsTrigger>
-        </TabsList>
-
-        <div className="mt-3 space-y-3 rounded-lg border border-border bg-card p-4 shadow-sm">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="space-y-1">
-              <label htmlFor="filtro-periodo" className="text-xs font-medium text-muted-foreground">Período</label>
-              <Select
-                value={draftFilters.periodo}
-                onValueChange={(v) => updateDraft('periodo', v)}
+      <CatalogoToolbar
+        left={
+          <Tabs value={tab} onValueChange={(value) => handleTabChange(value as TabSolicitudes)}>
+            <TabsList className="grid h-10 w-auto grid-cols-2 gap-1 rounded-lg bg-muted/60 p-1">
+              <TabsTrigger
+                value="pendientes"
+                className="group gap-1.5 rounded-lg border-0 px-3 text-sm font-semibold text-muted-foreground transition-colors data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-sm"
               >
-                <SelectTrigger id="filtro-periodo" className="h-10">
-                  <SelectValue placeholder="Selecciona un período" />
-                </SelectTrigger>
-                <SelectContent>
-                  {PERIODOS.map((p) => (
-                    <SelectItem key={p.value} value={p.value}>
-                      {p.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            {draftFilters.periodo === 'personalizado' && (
-              <>
-                <div className="space-y-1">
-                  <label htmlFor="filtro-fecha-inicio" className="text-xs font-medium text-muted-foreground">Fecha inicio</label>
-                  <Input
-                    id="filtro-fecha-inicio"
-                    type="date"
-                    value={draftFilters.fechaInicio}
-                    onChange={(e) => updateDraft('fechaInicio', e.target.value)}
-                    className="h-10"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor="filtro-fecha-fin" className="text-xs font-medium text-muted-foreground">Fecha fin</label>
-                  <Input
-                    id="filtro-fecha-fin"
-                    type="date"
-                    value={draftFilters.fechaFin}
-                    onChange={(e) => updateDraft('fechaFin', e.target.value)}
-                    className="h-10"
-                  />
-                </div>
-              </>
-            )}
-
-            {tab === 'mias' && (
-              <div className="space-y-1">
-                <label htmlFor="filtro-estado" className="text-xs font-medium text-muted-foreground">Estado</label>
-                <Select
-                  value={draftFilters.estado}
-                  onValueChange={(v) => updateDraft('estado', v)}
+                En trámite
+                <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-bold text-foreground group-data-[state=active]:bg-primary-foreground group-data-[state=active]:text-primary">
+                  {loadingConteos ? '…' : conteos.pendientes.toLocaleString('es-MX')}
+                </span>
+              </TabsTrigger>
+              <TabsTrigger
+                value="mias"
+                className="group gap-1.5 rounded-lg border-0 px-3 text-sm font-semibold text-muted-foreground transition-colors data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-sm"
+              >
+                Terminadas
+                <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-bold text-foreground group-data-[state=active]:bg-primary-foreground group-data-[state=active]:text-primary">
+                  {loadingConteos ? '…' : conteos.mias.toLocaleString('es-MX')}
+                </span>
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
+        }
+        right={
+          <>
+            <div className="relative w-full sm:w-64">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <Input
+                className="h-9 rounded-lg border-slate-200 bg-slate-50/60 pl-8 pr-8 text-xs dark:border-slate-800 dark:bg-slate-900/40"
+                placeholder="Buscar folio..."
+                title="Consulta directa en la base de datos por folio."
+                aria-label="Buscar solicitudes por folio"
+                value={busquedaInputActual}
+                onChange={(event) =>
+                  setBusquedaInputPorTab((prev) => ({
+                    ...prev,
+                    [tab]: event.target.value,
+                  }))
+                }
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    aplicarBusquedaInmediata();
+                  }
+                }}
+              />
+              {busquedaInputActual && (
+                <button
+                  type="button"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 transition-colors hover:text-slate-600 dark:hover:text-slate-200"
+                  onClick={limpiarBusqueda}
+                  aria-label="Limpiar búsqueda"
+                  title="Limpiar búsqueda"
                 >
-                  <SelectTrigger id="filtro-estado" className="h-10">
-                    <SelectValue placeholder="Todos los estados" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {estados.map((e) => (
-                      <SelectItem key={e} value={e}>
-                        {e === 'all' ? 'Todos los estados' : getEstadoInfoById(Number(e)).nombre}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
-          </div>
-
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-            <div className="flex items-center gap-2">
-              <Button variant="outline" size="sm" onClick={handleLimpiar} disabled={loadingCurrentTab}>
-                <RotateCcw className="mr-1.5 h-4 w-4" />
-                Limpiar filtros
-              </Button>
-              <Button size="sm" onClick={handleBuscar} disabled={loadingCurrentTab}>
-                {loadingCurrentTab ? (
-                  'Buscando...'
-                ) : (
-                  <>
-                    <Search className="mr-1.5 h-4 w-4" />
-                    Buscar
-                  </>
-                )}
-              </Button>
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
-            <Button onClick={handleOpenCrear} className="gap-1.5">
-              <Plus className="h-4 w-4" />
+
+            <ResponsiveFilters
+              activeCount={filtrosActivos}
+              onClear={limpiarFiltros}
+              title="Filtros de solicitudes"
+              description="Acota tus solicitudes por período y estado."
+              desktopWidthClassName="w-[360px]"
+            >
+              <div className="space-y-3">
+                <div className="space-y-1">
+                  <label
+                    htmlFor="filtro-periodo"
+                    className="text-xs font-medium text-muted-foreground"
+                  >
+                    Período
+                  </label>
+                  <Select value={filtrosActuales.periodo} onValueChange={handlePeriodoChange}>
+                    <SelectTrigger
+                      id="filtro-periodo"
+                      className="h-9 rounded-lg border-slate-200 bg-slate-50/60 text-xs dark:border-slate-800 dark:bg-slate-900/40"
+                    >
+                      <SelectValue placeholder="Selecciona un período" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {PERIODOS_SOLICITUDES.map((periodo) => (
+                        <SelectItem key={periodo.value} value={periodo.value}>
+                          {periodo.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                {filtrosActuales.periodo === 'personalizado' && (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="filtro-fecha-inicio"
+                        className="text-xs font-medium text-muted-foreground"
+                      >
+                        Fecha inicio
+                      </label>
+                      <Input
+                        id="filtro-fecha-inicio"
+                        type="date"
+                        className="h-9 rounded-lg border-slate-200 bg-slate-50/60 text-xs dark:border-slate-800 dark:bg-slate-900/40"
+                        value={filtrosActuales.fechaInicio}
+                        onChange={(event) =>
+                          actualizarFiltro('fechaInicio', event.target.value)
+                        }
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="filtro-fecha-fin"
+                        className="text-xs font-medium text-muted-foreground"
+                      >
+                        Fecha fin
+                      </label>
+                      <Input
+                        id="filtro-fecha-fin"
+                        type="date"
+                        className="h-9 rounded-lg border-slate-200 bg-slate-50/60 text-xs dark:border-slate-800 dark:bg-slate-900/40"
+                        value={filtrosActuales.fechaFin}
+                        onChange={(event) =>
+                          actualizarFiltro('fechaFin', event.target.value)
+                        }
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {periodoInvalido && (
+                  <p className="text-[11px] text-amber-600">
+                    Selecciona la fecha de inicio y la fecha de fin para consultar.
+                  </p>
+                )}
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="filtro-estado"
+                    className="text-xs font-medium text-muted-foreground"
+                  >
+                    Estado
+                  </label>
+                  <Select
+                    value={filtrosActuales.estado}
+                    onValueChange={(value) => actualizarFiltro('estado', value)}
+                    disabled={workflowEstados.length === 0}
+                  >
+                    <SelectTrigger
+                      id="filtro-estado"
+                      className="h-9 rounded-lg border-slate-200 bg-slate-50/60 text-xs dark:border-slate-800 dark:bg-slate-900/40"
+                    >
+                      <SelectValue placeholder="Todos los estados" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={ALL_VALUE}>Todos los estados</SelectItem>
+                      {estadosDisponibles.map((estado) => (
+                        <SelectItem key={estado.idEstado} value={String(estado.idEstado)}>
+                          {estado.nombre ?? `Estado ${estado.idEstado}`}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+            </ResponsiveFilters>
+
+            <Button
+              size="sm"
+              className="h-9 gap-1.5 rounded-lg px-3"
+              onClick={handleOpenCrear}
+            >
+              <Plus className="h-3.5 w-3.5" />
               Crear solicitud
             </Button>
-          </div>
-        </div>
+          </>
+        }
+        onRefresh={refrescarActual}
+        refreshing={loading}
+        refreshLabel="Actualizar solicitudes"
+        refreshVariant="primary"
+      />
 
-        <TabsContent value="pendientes" className="mt-3 w-full">
-          <SolicitudesTable
-            data={solicitudesPendientes}
-            loader={loadingCurrentTab}
-            title="Solicitudes pendientes"
-            subtitle="Solicitudes que aún no se cierran, cancelan o rechazan"
-            getEstadoInfo={getEstadoInfo}
-            {...accionesBoton}
-            showImprimir={false}
-            onRefresh={() => fetchTabData('pendientes', appliedFiltersByTab.pendientes)}
-            globalFilter={true}
-          />
-        </TabsContent>
+      <ResumenCompacto
+        items={resumenItems}
+        loading={loading}
+        title="Resumen"
+        dividers
+      />
 
-        <TabsContent value="mias" className="mt-3 w-full">
-          <SolicitudesTable
-            data={solicitudesMias}
-            loader={loadingCurrentTab}
-            title="Mis solicitudes terminadas"
-            subtitle="Cerradas, canceladas o rechazadas"
-            getEstadoInfo={getEstadoInfo}
-            {...accionesBoton}
-            onRefresh={() => fetchTabData('mias', appliedFiltersByTab.mias)}
-            showFirma={false}
-            showEditar={false}
-            globalFilter={true}
-          />
-        </TabsContent>
-      </Tabs>
+      <SolicitudesTable
+        data={solicitudes}
+        loading={loading}
+        title={tab === 'pendientes' ? 'Solicitudes en trámite' : 'Solicitudes terminadas'}
+        subtitle={
+          tab === 'pendientes'
+            ? 'Solicitudes que aún no se cierran, cancelan o rechazan'
+            : 'Cerradas, canceladas o rechazadas'
+        }
+        getEstadoInfo={getEstadoInfo}
+        {...accionesBoton}
+        showFirma={tab === 'pendientes'}
+        showEditar={tab === 'pendientes'}
+        showImprimir={tab === 'mias'}
+        globalFilter={false}
+        manualPagination
+        totalCount={totalCount}
+        pageSize={paginacionActual.pageSize}
+        paginationState={paginacionActual}
+        onPaginationChange={(state) =>
+          setPaginacionPorTab((prev) => ({ ...prev, [tab]: state }))
+        }
+        extraFilters={extraFilters}
+        onRemoveExtraFilter={quitarFiltro}
+        onClearExtraFilters={limpiarFiltros}
+        enableColumnFilters={false}
+        showDensityToggle
+        showColumnToggle
+        striped
+        onRowClick={handleOpenDetalle}
+        emptyState={emptyState}
+        height={480}
+      />
 
       <Modal
         id="modal-solicitud-detalle"
@@ -584,23 +1117,17 @@ export default function SolicitudesPersonal() {
         pasosWorkflow={pasosWorkflow}
         getEstadoInfo={getEstadoInfo}
         onFirmar={async (req) => {
-          const ok = await firmar(req, false, buildApiFilters(appliedFilters));
-          if (ok) {
-            void Promise.all([
-              fetchTabData('pendientes', appliedFiltersByTab.pendientes),
-              fetchTabData('mias', appliedFiltersByTab.mias),
-            ]).then(() => setLimitesRefreshKey((k) => k + 1));
-          }
+          const ok = await firmar(
+            req,
+            false,
+            buildTableParams(tab, filtrosActuales, busquedaActual)
+          );
+          if (ok) refrescarDespuesDeAccion();
           return ok;
         }}
         onEnviarDirector={async (req, pdfBlob, archivoSoporte) => {
           const ok = await enviarDirector(req, pdfBlob, archivoSoporte);
-          if (ok) {
-            void Promise.all([
-              fetchTabData('pendientes', appliedFiltersByTab.pendientes),
-              fetchTabData('mias', appliedFiltersByTab.mias),
-            ]).then(() => setLimitesRefreshKey((k) => k + 1));
-          }
+          if (ok) refrescarDespuesDeAccion();
           return ok;
         }}
         isSubmittingFirma={isSubmittingFirma}
@@ -636,7 +1163,6 @@ export default function SolicitudesPersonal() {
         {selectedSolicitud && <SolicitudArchivosTab idSolicitud={selectedSolicitud.idSolicitud} />}
       </Modal>
 
-      {}
       <WorkflowHistorialModal
         open={modalStates.historial}
         onClose={() => closeModal('historial')}
@@ -685,9 +1211,7 @@ export default function SolicitudesPersonal() {
           }}
           onClose={() => closeModal('crear')}
           onSaved={() => {
-            fetchTabData('pendientes', appliedFiltersByTab.pendientes);
-            fetchTabData('mias', appliedFiltersByTab.mias);
-            setLimitesRefreshKey((k) => k + 1);
+            refrescarDespuesDeAccion();
           }}
         />
       </Modal>
@@ -715,7 +1239,6 @@ export default function SolicitudesPersonal() {
         </AlertDialogContent>
       </AlertDialog>
 
-      {}
       {selectedSolicitud &&
         createPortal(
           <SolicitudPersonalPDF
