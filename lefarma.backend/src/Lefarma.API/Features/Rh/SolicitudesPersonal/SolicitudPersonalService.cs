@@ -306,7 +306,25 @@ namespace Lefarma.API.Features.Rh.SolicitudesPersonal
             if (!string.IsNullOrWhiteSpace(request.Busqueda))
             {
                 var term = request.Busqueda.Trim();
-                q = q.Where(x => x.Folio != null && x.Folio.Contains(term));
+                if (term.Length >= 2)
+                {
+                    var idsUsuarios = await _asokamContext.Usuarios
+                        .AsNoTracking()
+                        .Where(u =>
+                            (u.NombreCompleto != null && u.NombreCompleto.Contains(term)) ||
+                            (u.SamAccountName != null && u.SamAccountName.Contains(term)))
+                        .Select(u => u.IdUsuario)
+                        .ToListAsync();
+
+                    q = q.Where(x =>
+                        (x.Folio != null && x.Folio.Contains(term)) ||
+                        idsUsuarios.Contains(x.IdUsuarioSolicitante ?? x.IdUsuarioCreador) ||
+                        idsUsuarios.Contains(x.IdUsuarioCreador));
+                }
+                else
+                {
+                    q = q.Where(x => x.Folio != null && x.Folio.Contains(term));
+                }
             }
 
             DateTime? periodoDesde = null;

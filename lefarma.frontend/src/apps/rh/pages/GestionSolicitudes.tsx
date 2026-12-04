@@ -738,9 +738,9 @@ export default function GestionSolicitudes() {
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <Input
                 className="h-9 rounded-lg border-slate-200 bg-slate-50/60 pl-8 pr-8 text-xs dark:border-slate-800 dark:bg-slate-900/40"
-                placeholder="Buscar folio..."
-                title="Consulta directa en la base de datos por folio."
-                aria-label="Buscar solicitudes por folio"
+                placeholder="Buscar folio o solicitante..."
+                title="Consulta directa en la base de datos por folio o solicitante."
+                aria-label="Buscar solicitudes por folio o solicitante"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
                 onKeyDown={(event) => {
