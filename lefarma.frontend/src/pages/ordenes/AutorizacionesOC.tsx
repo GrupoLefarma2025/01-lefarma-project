@@ -496,7 +496,7 @@ const EXT_BADGE: Record<string, string> = {
   gif:  'bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300',
 };
 
-type TabBandeja = 'pendientes' | 'terminadas';
+type TabBandeja = 'pendientes' | 'terminadas' | 'todos';
 
 interface OrdenCompraConteo {
   pendientes: number;
@@ -581,24 +581,39 @@ export default function AutorizacionesOC() {
   const sinFirma = hasFirma === false && hasFirmaLegacy === false;
 
   const [loadingDetail, setLoadingDetail] = useState(false);
-  const [loadingPendientes, setLoadingPendientes] = useState(true);
-  const [loadingTerminadas, setLoadingTerminadas] = useState(true);
-  const [ordenesPendientes, setOrdenesPendientes] = useState<OrdenCompraResponse[]>([]);
-  const [ordenesTerminadas, setOrdenesTerminadas] = useState<OrdenCompraResponse[]>([]);
+  const [loadingBandeja, setLoadingBandeja] = useState<Record<TabBandeja, boolean>>({
+    pendientes: true,
+    terminadas: true,
+    todos: false,
+  });
+  const [ordenesPorTab, setOrdenesPorTab] = useState<Record<TabBandeja, OrdenCompraResponse[]>>({
+    pendientes: [],
+    terminadas: [],
+    todos: [],
+  });
   const [tab, setTab] = useState<TabBandeja>('pendientes');
+  const tabAnteriorRef = useRef<TabBandeja>('pendientes');
+  const [todosConsultado, setTodosConsultado] = useState(false);
   const [conteo, setConteo] = useState<OrdenCompraConteo>({ pendientes: 0, terminadas: 0 });
   const [paginacion, setPaginacion] = useState<Record<TabBandeja, PaginationState>>({
     pendientes: { pageIndex: 0, pageSize: 10 },
     terminadas: { pageIndex: 0, pageSize: 10 },
+    todos: { pageIndex: 0, pageSize: 10 },
   });
-  const [totales, setTotales] = useState<Record<TabBandeja, number>>({ pendientes: 0, terminadas: 0 });
+  const [totales, setTotales] = useState<Record<TabBandeja, number>>({
+    pendientes: 0,
+    terminadas: 0,
+    todos: 0,
+  });
   const [resumenes, setResumenes] = useState<Record<TabBandeja, OrdenCompraBandejaResumen>>({
     pendientes: RESUMEN_VACIO,
     terminadas: RESUMEN_VACIO,
+    todos: RESUMEN_VACIO,
   });
   const [busquedaDebounced, setBusquedaDebounced] = useState<Record<TabBandeja, string>>({
     pendientes: '',
     terminadas: '',
+    todos: '',
   });
   const [creadores, setCreadores] = useState<OrdenCompraCreador[]>([]);
   const [flujosFiltro, setFlujosFiltro] = useState<OrdenCompraFlujo[]>([]);
@@ -607,6 +622,7 @@ export default function AutorizacionesOC() {
   const [filtrosPorTab, setFiltrosPorTab] = useState<Record<TabBandeja, FiltrosBandeja>>({
     pendientes: FILTROS_INICIALES,
     terminadas: FILTROS_INICIALES,
+    todos: FILTROS_INICIALES,
   });
   const [selectedId, setSelectedId] = useState<number | null>(idOrdenParam);
   const [selectedOrden, setSelectedOrden] = useState<OrdenCompraResponse | null>(null);
@@ -671,15 +687,68 @@ export default function AutorizacionesOC() {
   const puedeVerTodas = usePermission({ require: 'orden_compra.puede_ver_todas_las_ordenes' });
   const puedeVerPorEmpresa = usePermission({ require: 'orden_compra.puede_ver_por_empresa' });
   const puedeVerPorFlujo = usePermission({ require: 'orden_compra.puede_ver_por_flujo' });
-  const puedeSubirArchivos = usePermission({ require: 'documentos.subir' });
+  const puedeSubirArchivos = usePermission({
+    requireAny: ['documentos.subir', 'ordenes.subir_adjuntos'],
+  });
   const puedeEliminarArchivos = usePermission({ require: 'documentos.eliminar' });
   const mostrarFiltroFlujo = puedeVerTodas || puedeVerPorFlujo;
   const mostrarFiltroCreador = puedeVerTodas || puedeVerPorEmpresa || puedeVerPorFlujo;
 
-  const ordenes = tab === 'pendientes' ? ordenesPendientes : ordenesTerminadas;
-  const loadingOrdenes = tab === 'pendientes' ? loadingPendientes : loadingTerminadas;
+  const ordenes = ordenesPorTab[tab];
+  const loadingOrdenes = loadingBandeja[tab];
   const filtros = filtrosPorTab[tab];
+  const conteoTodos = todosConsultado ? totales.todos : conteo.pendientes + conteo.terminadas;
+
+  const entrarATodos = (texto: string, origen: TabBandeja) => {
+    tabAnteriorRef.current = origen;
+    setFiltrosPorTab((prev) => ({
+      ...prev,
+      [origen]: { ...prev[origen], search: '' },
+      todos: { ...prev[origen], search: texto },
+    }));
+    setBusquedaDebounced((prev) => ({ ...prev, [origen]: '', todos: texto }));
+    setPaginacion((prev) =>
+      prev.todos.pageIndex === 0 ? prev : { ...prev, todos: { ...prev.todos, pageIndex: 0 } }
+    );
+    setLoadingBandeja((prev) => (prev.todos ? prev : { ...prev, todos: true }));
+    setTab('todos');
+  };
+
+  const limpiarVistaTodos = () => {
+    setFiltrosPorTab((prev) => ({ ...prev, todos: FILTROS_INICIALES }));
+    setBusquedaDebounced((prev) => ({ ...prev, todos: '' }));
+    setPaginacion((prev) => ({ ...prev, todos: { ...prev.todos, pageIndex: 0 } }));
+    setTotales((prev) => ({ ...prev, todos: 0 }));
+    setResumenes((prev) => ({ ...prev, todos: RESUMEN_VACIO }));
+    setTodosConsultado(false);
+  };
+
+  const salirDeTodos = () => {
+    limpiarVistaTodos();
+    setTab(tabAnteriorRef.current);
+  };
+
+  const cambiarTab = (destino: TabBandeja) => {
+    if (destino === tab) return;
+    if (destino === 'todos') {
+      entrarATodos(filtros.search, tab);
+      return;
+    }
+    if (tab === 'todos') limpiarVistaTodos();
+    setTab(destino);
+  };
+
   const actualizarFiltro = <K extends keyof FiltrosBandeja>(clave: K, valor: FiltrosBandeja[K]) => {
+    if (clave === 'search' && typeof valor === 'string') {
+      if (tab !== 'todos' && valor.trim()) {
+        entrarATodos(valor, tab);
+        return;
+      }
+      if (tab === 'todos' && !valor.trim()) {
+        salirDeTodos();
+        return;
+      }
+    }
     setFiltrosPorTab((prev) => ({ ...prev, [tab]: { ...prev[tab], [clave]: valor } }));
     if (clave !== 'search') {
       setPaginacion((prev) =>
@@ -688,6 +757,10 @@ export default function AutorizacionesOC() {
     }
   };
   const limpiarFiltros = () => {
+    if (tab === 'todos') {
+      salirDeTodos();
+      return;
+    }
     setFiltrosPorTab((prev) => ({ ...prev, [tab]: FILTROS_INICIALES }));
     setBusquedaDebounced((prev) => (prev[tab] === '' ? prev : { ...prev, [tab]: '' }));
     setPaginacion((prev) =>
@@ -699,7 +772,12 @@ export default function AutorizacionesOC() {
     const activos = workflowEstados.filter((e) => e.activo);
     const esTerminado = (e: WorkflowEstado) =>
       Boolean(e.codigo && CODIGOS_TERMINADOS.includes(e.codigo.toUpperCase()));
-    const visibles = tab === 'pendientes' ? activos.filter((e) => !esTerminado(e)) : activos.filter(esTerminado);
+    const visibles =
+      tab === 'todos'
+        ? activos
+        : tab === 'pendientes'
+          ? activos.filter((e) => !esTerminado(e))
+          : activos.filter(esTerminado);
     return visibles.sort((a, b) => a.idEstado - b.idEstado);
   }, [workflowEstados, tab]);
 
@@ -723,7 +801,10 @@ export default function AutorizacionesOC() {
     filtrosDestino: FiltrosBandeja,
     termino: string
   ) => {
-    const setLoading = destino === 'pendientes' ? setLoadingPendientes : setLoadingTerminadas;
+    const setLoading = (activo: boolean) =>
+      setLoadingBandeja((prev) =>
+        prev[destino] === activo ? prev : { ...prev, [destino]: activo }
+      );
     setLoading(true);
     try {
       const params = new URLSearchParams({
@@ -749,13 +830,10 @@ export default function AutorizacionesOC() {
       );
       const data = res.data.data;
       const filas = data?.items ?? [];
-      if (destino === 'pendientes') {
-        setOrdenesPendientes(filas);
-      } else {
-        setOrdenesTerminadas(filas);
-      }
+      setOrdenesPorTab((prev) => ({ ...prev, [destino]: filas }));
       setTotales((prev) => ({ ...prev, [destino]: data?.totalCount ?? 0 }));
       setResumenes((prev) => ({ ...prev, [destino]: data?.resumen ?? RESUMEN_VACIO }));
+      if (destino === 'todos') setTodosConsultado(true);
     } catch (error: unknown) {
       const err = toApiError(error);
       toast.error(err.message ?? 'Error al cargar bandeja de órdenes');
@@ -1792,7 +1870,8 @@ export default function AutorizacionesOC() {
           { label: 'pago vencido', value: r.vencidas, icon: <AlertTriangle className={icono} /> },
           { label: 'pago en 7 días', value: r.porVencerSieteDias, icon: <CalendarClock className={icono} /> },
         ]
-      : [
+      : tab === 'terminadas'
+        ? [
           { label: 'terminadas', value: r.total, icon: <History className={icono} /> },
           { label: 'monto total', value: formatCurrency(r.montoTotal), icon: <CircleDollarSign className={icono} /> },
           { label: 'cerradas', value: r.cerradas, icon: <CheckCircle2 className={icono} /> },
@@ -1802,6 +1881,17 @@ export default function AutorizacionesOC() {
             icon: <XCircle className={icono} />,
           },
           { label: 'pagadas', value: r.pagadas, icon: <Banknote className={icono} /> },
+        ]
+        : [
+          { label: 'resultados', value: r.total, icon: <Search className={icono} /> },
+          { label: 'monto total', value: formatCurrency(r.montoTotal), icon: <CircleDollarSign className={icono} /> },
+          {
+            label: 'pendientes',
+            value: r.total - r.pagadas - r.cerradas - r.rechazadas - r.canceladas,
+            icon: <Clock className={icono} />,
+          },
+          { label: 'pagadas', value: r.pagadas, icon: <Banknote className={icono} /> },
+          { label: 'cerradas', value: r.cerradas, icon: <CheckCircle2 className={icono} /> },
         ];
 
     items.push({
@@ -1880,6 +1970,10 @@ export default function AutorizacionesOC() {
       case 'montoMax': actualizarFiltro('montoMax', ''); break;
       case 'soloVencidas': actualizarFiltro('soloVencidas', false); break;
       case 'search':
+        if (tab === 'todos') {
+          salirDeTodos();
+          break;
+        }
         setFiltrosPorTab((prev) => ({ ...prev, [tab]: { ...prev[tab], search: '' } }));
         setBusquedaDebounced((prev) => ({ ...prev, [tab]: '' }));
         break;
@@ -1893,8 +1987,20 @@ export default function AutorizacionesOC() {
       return 'Órdenes que requieren atención en autorización, pago o comprobación.';
     }
 
-    return 'Historial de órdenes que ya concluyeron su ciclo.';
-  }, [loadingOrdenes, tab]);
+    if (tab === 'terminadas') {
+      return 'Historial de órdenes que ya concluyeron su ciclo.';
+    }
+
+    return busquedaDebounced.todos
+      ? 'Resultados de la búsqueda en órdenes pendientes y terminadas.'
+      : 'Pendientes y terminadas en una sola lista.';
+  }, [loadingOrdenes, tab, busquedaDebounced.todos]);
+
+  const tituloBandeja = useMemo(() => {
+    if (tab === 'pendientes') return 'Órdenes pendientes';
+    if (tab === 'terminadas') return 'Órdenes terminadas';
+    return 'Todas las órdenes';
+  }, [tab]);
 
   const columns: ColumnDef<OrdenCompraResponse>[] = useMemo(() => [
     {
@@ -2031,8 +2137,8 @@ export default function AutorizacionesOC() {
       <CatalogoToolbar
         left={
           <>
-            <Tabs value={tab} onValueChange={(v) => setTab(v as TabBandeja)}>
-              <TabsList className="grid h-10 w-auto grid-cols-2 gap-1 rounded-lg bg-muted/60 p-1">
+            <Tabs value={tab} onValueChange={(v) => cambiarTab(v as TabBandeja)}>
+              <TabsList className="grid h-10 w-auto grid-cols-3 gap-1 rounded-lg bg-muted/60 p-1">
                 <TabsTrigger
                   value="pendientes"
                   className="group gap-1.5 rounded-lg border-0 px-3 text-sm font-semibold text-muted-foreground transition-colors data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-sm"
@@ -2051,6 +2157,15 @@ export default function AutorizacionesOC() {
                     {conteo.terminadas}
                   </span>
                 </TabsTrigger>
+                <TabsTrigger
+                  value="todos"
+                  className="group gap-1.5 rounded-lg border-0 px-3 text-sm font-semibold text-muted-foreground transition-colors data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-sm"
+                >
+                  Todos
+                  <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-bold text-foreground group-data-[state=active]:bg-primary-foreground group-data-[state=active]:text-primary">
+                    {conteoTodos}
+                  </span>
+                </TabsTrigger>
               </TabsList>
             </Tabs>
           </>
@@ -2062,7 +2177,7 @@ export default function AutorizacionesOC() {
               <Input
                 className="h-9 rounded-lg border-slate-200 bg-slate-50/60 pl-8 text-xs dark:border-slate-800 dark:bg-slate-900/40"
                 placeholder="Buscar por folio, proveedor o notas"
-                title="Busca por folio, razón social del proveedor, notas generales o nota de forma de pago."
+                title="Busca en órdenes pendientes y terminadas por folio, razón social del proveedor, notas generales o nota de forma de pago."
                 aria-label="Buscar órdenes"
                 value={filtros.search}
                 onChange={(e) => actualizarFiltro('search', e.target.value)}
@@ -2251,63 +2366,30 @@ export default function AutorizacionesOC() {
 
       <ResumenCompacto items={resumen} loading={loadingOrdenes} title="Resumen" dividers />
 
-      {tab === 'pendientes' && (
-        <DataTable
-          columns={columns}
-          data={ordenes}
-          title="Órdenes pendientes"
-          subtitle={subtitleBandeja}
-          showRowCount
-          showDensityToggle
-          showColumnToggle
-          striped
-          pagination
-          manualPagination
-          totalCount={totales.pendientes}
-          paginationState={paginacion.pendientes}
-          onPaginationChange={(state) =>
-            setPaginacion((prev) => ({ ...prev, pendientes: state }))
-          }
-          pageSize={paginacion.pendientes.pageSize}
-          loading={loadingOrdenes}
-          globalFilter={false}
-          extraFilters={extraFilters}
-          onRemoveExtraFilter={quitarFiltro}
-          onClearExtraFilters={limpiarFiltros}
-          onRowClick={(row) => { setSelectedId((row as OrdenCompraResponse).idOrden); setIsDetailDrawerOpen(true); }}
-          isRowSelected={(row) => (row as OrdenCompraResponse).idOrden === selectedId}
-          height={460}
-        />
-      )}
-
-      {tab === 'terminadas' && (
-        <DataTable
-          columns={columns}
-          data={ordenes}
-          title="Órdenes terminadas"
-          subtitle={subtitleBandeja}
-          showRowCount
-          showDensityToggle
-          showColumnToggle
-          striped
-          pagination
-          manualPagination
-          totalCount={totales.terminadas}
-          paginationState={paginacion.terminadas}
-          onPaginationChange={(state) =>
-            setPaginacion((prev) => ({ ...prev, terminadas: state }))
-          }
-          pageSize={paginacion.terminadas.pageSize}
-          loading={loadingOrdenes}
-          globalFilter={false}
-          extraFilters={extraFilters}
-          onRemoveExtraFilter={quitarFiltro}
-          onClearExtraFilters={limpiarFiltros}
-          onRowClick={(row) => { setSelectedId((row as OrdenCompraResponse).idOrden); setIsDetailDrawerOpen(true); }}
-          isRowSelected={(row) => (row as OrdenCompraResponse).idOrden === selectedId}
-          height={460}
-        />
-      )}
+      <DataTable
+        columns={columns}
+        data={ordenes}
+        title={tituloBandeja}
+        subtitle={subtitleBandeja}
+        showRowCount
+        showDensityToggle
+        showColumnToggle
+        striped
+        pagination
+        manualPagination
+        totalCount={totales[tab]}
+        paginationState={paginacion[tab]}
+        onPaginationChange={(state) => setPaginacion((prev) => ({ ...prev, [tab]: state }))}
+        pageSize={paginacion[tab].pageSize}
+        loading={loadingOrdenes}
+        globalFilter={false}
+        extraFilters={extraFilters}
+        onRemoveExtraFilter={quitarFiltro}
+        onClearExtraFilters={limpiarFiltros}
+        onRowClick={(row) => { setSelectedId((row as OrdenCompraResponse).idOrden); setIsDetailDrawerOpen(true); }}
+        isRowSelected={(row) => (row as OrdenCompraResponse).idOrden === selectedId}
+        height={460}
+      />
 
       <Modal
         id="modal-detalle-oc"
@@ -3691,6 +3773,7 @@ export default function AutorizacionesOC() {
                                 </div>
                                 <FileUploader
                                   inline open multiple cantidadMaxima={5}
+                                  permisoAlternativo="ordenes.subir_adjuntos"
                                   entidadTipo="OrdenCompra" entidadId={selectedOrden.idOrden}
                                   carpeta="ordenes-compra"
                                   metadata={{
@@ -4143,6 +4226,7 @@ export default function AutorizacionesOC() {
                   open={true}
                   multiple
                   cantidadMaxima={5 - adjuntosLibres.length}
+                  permisoAlternativo="ordenes.subir_adjuntos"
                   entidadTipo="OrdenCompra"
                   entidadId={selectedOrden.idOrden}
                   carpeta="ordenes-compra"

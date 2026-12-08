@@ -248,7 +248,11 @@ export function ConfiguracionVariablesPage() {
   }, []);
 
   const cargarOpcionesNamespace = useCallback(async (signal: AbortSignal) => {
-    const valores = await listarNamespaces(signal);
+    // Si la lista falla, «Todos» sigue disponible para que el filtro no quede bloqueado.
+    const valores = await listarNamespaces(signal).catch((error: unknown) => {
+      if (signal.aborted) throw error;
+      return [] as string[];
+    });
     return [
       { value: 'todos', label: 'Todos los namespaces' },
       ...valores.map((valor) => ({ value: valor, label: valor })),

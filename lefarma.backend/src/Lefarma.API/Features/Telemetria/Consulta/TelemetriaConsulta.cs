@@ -19,6 +19,8 @@ public interface ITelemetriaConsulta
 
     Task<MapaCalorResumen?> ObtenerMapaCalorAsync(string ruta, DateTime desde, DateTime hasta, int? viewportAncho, CancellationToken cancellationToken);
 
+    Task<MapaClicsResumen?> ObtenerMapaClicsAsync(string ruta, DateTime desde, DateTime hasta, CancellationToken cancellationToken);
+
     Task<IReadOnlyList<RutaResumen>> ObtenerRutasAsync(DateTime desde, DateTime hasta, int maximo, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<HuellaErrorResumen>> ObtenerHuellasNuevasAsync(DateTime desde, int minimo, int maximo, CancellationToken cancellationToken);
@@ -31,6 +33,8 @@ public sealed class TelemetriaConsulta(
     private const int MaximoErrores = 50;
     private const int MaximoBotones = 100;
     private const int MaximoMapasPorConsulta = 2_000;
+    private const int MaximoPuntosClics = 20_000;
+    private const int MaximoElementosClics = 12;
 
     public async Task<ResumenTelemetria> ObtenerResumenAsync(DateTime desde, DateTime hasta, long descartados, int maximos, CancellationToken cancellationToken)
     {
@@ -209,6 +213,113 @@ public sealed class TelemetriaConsulta(
             log.LogWarning(ex, "No se pudo calcular el mapa de calor de {Ruta}.", ruta);
             return null;
         }
+    }
+
+    public async Task<MapaClicsResumen?> ObtenerMapaClicsAsync(string ruta, DateTime desde, DateTime hasta, CancellationToken cancellationToken)
+    {
+        var rutaLimpia = ruta.Trim();
+
+        const string sqlMarco = """
+            SELECT TOP 1 viewport_ancho / 64 AS Bucket,
+                   viewport_alto / 64 AS BucketAlto,
+                   CAST(MAX(viewport_ancho) AS int) AS Ancho,
+                   CAST(MAX(viewport_alto) AS int) AS Alto,
+                   COUNT(*) AS Clics
+            FROM telemetria.evento_clic
+            WHERE ruta = @ruta
+              AND recibido_en >= @desde AND recibido_en < @hasta
+              AND x IS NOT NULL AND y IS NOT NULL
+              AND viewport_ancho > 0 AND viewport_alto > 0
+            GROUP BY viewport_ancho / 64, viewport_alto / 64
+            ORDER BY COUNT(*) DESC;
+            """;
+
+        var marcos = await ConsultarAsync<MarcoClics>(
+            sqlMarco,
+            new { ruta = rutaLimpia, desde, hasta },
+            cancellationToken);
+
+        var marco = marcos.FirstOrDefault();
+        if (marco is null)
+            return null;
+
+        var filtro = new
+        {
+            ruta = rutaLimpia,
+            desde,
+            hasta,
+            bucket = marco.Bucket,
+            bucketAlto = marco.BucketAlto,
+            ancho = marco.Ancho,
+            alto = marco.Alto
+        };
+
+        const string sqlPuntos = """
+            SELECT TOP (@maximo)
+                   CAST(ROUND(CAST(x AS float) * @ancho / NULLIF(viewport_ancho, 0), 0) AS int) / 8 * 8 AS X,
+                   (CASE WHEN y >= @alto THEN @alto - 1 ELSE y END) / 8 * 8 AS Y,
+                   COUNT(*) AS Clics
+            FROM telemetria.evento_clic
+            WHERE ruta = @ruta
+              AND recibido_en >= @desde AND recibido_en < @hasta
+              AND x IS NOT NULL AND y IS NOT NULL
+              AND viewport_ancho / 64 BETWEEN @bucket - 1 AND @bucket + 1
+              AND viewport_alto / 64 BETWEEN @bucketAlto - 1 AND @bucketAlto + 1
+            GROUP BY CAST(ROUND(CAST(x AS float) * @ancho / NULLIF(viewport_ancho, 0), 0) AS int) / 8 * 8,
+                     (CASE WHEN y >= @alto THEN @alto - 1 ELSE y END) / 8 * 8
+            ORDER BY COUNT(*) DESC, X, Y;
+            """;
+
+        var puntos = await ConsultarAsync<PuntoClic>(
+            sqlPuntos,
+            new { filtro.ruta, filtro.desde, filtro.hasta, filtro.bucket, filtro.bucketAlto, filtro.ancho, filtro.alto, maximo = MaximoPuntosClics },
+            cancellationToken);
+
+        const string sqlElementos = """
+            SELECT TOP (@maximo)
+                   ISNULL(elemento, '') AS Elemento,
+                   MAX(NULLIF(etiqueta, '')) AS Etiqueta,
+                   ISNULL(MAX(tipo_elemento), '') AS TipoElemento,
+                   COUNT(*) AS Clics,
+                   COUNT(DISTINCT usuario_hash) AS Usuarios
+            FROM telemetria.evento_clic
+            WHERE ruta = @ruta
+              AND recibido_en >= @desde AND recibido_en < @hasta
+              AND x IS NOT NULL AND y IS NOT NULL
+              AND viewport_ancho / 64 BETWEEN @bucket - 1 AND @bucket + 1
+              AND viewport_alto / 64 BETWEEN @bucketAlto - 1 AND @bucketAlto + 1
+            GROUP BY elemento, etiqueta
+            ORDER BY COUNT(*) DESC;
+            """;
+
+        var elementos = await ConsultarAsync<ElementoClic>(
+            sqlElementos,
+            new { filtro.ruta, filtro.desde, filtro.hasta, filtro.bucket, filtro.bucketAlto, maximo = MaximoElementosClics },
+            cancellationToken);
+
+        const string sqlTotales = """
+            SELECT COUNT(*) AS Clics,
+                   COUNT(DISTINCT usuario_hash) AS Usuarios
+            FROM telemetria.evento_clic
+            WHERE ruta = @ruta
+              AND recibido_en >= @desde AND recibido_en < @hasta
+              AND x IS NOT NULL AND y IS NOT NULL;
+            """;
+
+        var totales = (await ConsultarAsync<TotalesClics>(
+            sqlTotales,
+            new { ruta = rutaLimpia, desde, hasta },
+            cancellationToken)).FirstOrDefault() ?? new TotalesClics(0, 0);
+
+        return new MapaClicsResumen(
+            rutaLimpia,
+            marco.Ancho,
+            marco.Alto,
+            puntos.Sum(p => p.Clics),
+            totales.Clics,
+            totales.Usuarios,
+            puntos,
+            elementos);
     }
 
     public async Task<IReadOnlyList<RutaResumen>> ObtenerRutasAsync(DateTime desde, DateTime hasta, int maximo, CancellationToken cancellationToken)

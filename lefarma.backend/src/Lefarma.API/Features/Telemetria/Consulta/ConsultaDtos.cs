@@ -49,6 +49,32 @@ public sealed record MapaCalorResumen(
     int Visitas,
     IReadOnlyList<int> Celdas);
 
+public sealed record MapaClicsResumen(
+    string Ruta,
+    int AnchoVentana,
+    int AltoVentana,
+    int Clics,
+    int ClicsTotales,
+    int Usuarios,
+    IReadOnlyList<PuntoClic> Puntos,
+    IReadOnlyList<ElementoClic> Elementos);
+
+internal sealed record MarcoClics(int Bucket, int BucketAlto, int Ancho, int Alto, int Clics);
+
+internal sealed record TotalesClics(int Clics, int Usuarios);
+
+public sealed record PuntoClic(
+    int X,
+    int Y,
+    int Clics);
+
+public sealed record ElementoClic(
+    string Elemento,
+    string? Etiqueta,
+    string TipoElemento,
+    int Clics,
+    int Usuarios);
+
 public sealed record RutaResumen(
     string Ruta,
     int Clics,

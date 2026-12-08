@@ -21,10 +21,10 @@ public sealed class UnidadesMedidaFuente : FuenteConsulta<UnidadMedida>
         _context = context;
 
         Columna("idUnidadMedida", "ID", TiposColumnaConsulta.Numero, x => x.IdUnidadMedida, ordenable: true, filtrable: true);
-        Columna("idMedida", "ID de medida", TiposColumnaConsulta.Numero, x => x.IdMedida, filtrable: true);
-        Columna("medida", "Medida", TiposColumnaConsulta.Texto, x => x.Medida != null ? x.Medida.Nombre : null, ordenable: true, filtrable: true, buscable: true);
         Columna("nombre", "Nombre", TiposColumnaConsulta.Texto, x => x.Nombre, ordenable: true, filtrable: true, buscable: true);
         Columna("abreviatura", "Abreviatura", TiposColumnaConsulta.Codigo, x => x.Abreviatura, ordenable: true, filtrable: true, buscable: true);
+        Columna("idMedida", "ID de medida", TiposColumnaConsulta.Numero, x => x.IdMedida, filtrable: true);
+        Columna("medida", "Medida", TiposColumnaConsulta.Texto, x => x.Medida != null ? x.Medida.Nombre : null, ordenable: true, filtrable: true, buscable: true);
         Columna("descripcion", "Descripción", TiposColumnaConsulta.Texto, x => x.Descripcion, ordenable: true, filtrable: true, buscable: true);
         Columna("activo", "Estado", TiposColumnaConsulta.Booleano, x => x.Activo, ordenable: true, filtrable: true);
         Columna("fechaCreacion", "Fecha de alta", TiposColumnaConsulta.FechaHora, x => x.FechaCreacion, ordenable: true, filtrable: true);

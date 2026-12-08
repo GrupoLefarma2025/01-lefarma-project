@@ -88,11 +88,23 @@ export const diasHabilesApi = {
     }),
 };
 
+const misIncidenciasEnCurso = new Map<
+  string,
+  ReturnType<typeof API.get<ApiResponse<MisIncidenciasChecadoResponse>>>
+>();
+
 export const misIncidenciasChecadoApi = {
-  get: (request: { anio: number; mes: number } | { fechaDesde: string; fechaHasta: string }) =>
-    API.get<ApiResponse<MisIncidenciasChecadoResponse>>('/rh/mis-incidencias-checado', {
-      params: request,
-    }),
+  get: (request: { anio: number; mes: number } | { fechaDesde: string; fechaHasta: string }) => {
+    const clave = JSON.stringify(request);
+    const enCurso = misIncidenciasEnCurso.get(clave);
+    if (enCurso) return enCurso;
+    const peticion = API.get<ApiResponse<MisIncidenciasChecadoResponse>>(
+      '/rh/mis-incidencias-checado',
+      { params: request }
+    ).finally(() => misIncidenciasEnCurso.delete(clave));
+    misIncidenciasEnCurso.set(clave, peticion);
+    return peticion;
+  },
 };
 
 export const incidenciasChecadoApi = {

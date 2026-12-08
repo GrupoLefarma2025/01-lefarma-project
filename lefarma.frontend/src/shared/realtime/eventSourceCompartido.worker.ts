@@ -7,7 +7,9 @@
 
 type MensajeEntrada =
   | { tipo: 'abrir'; id: string; clave: string; url: string; eventos: string[] }
-  | { tipo: 'cerrar'; id: string };
+  | { tipo: 'cerrar'; id: string }
+  /** La pestaña sigue viva; `ids` son las suscripciones que cree tener abiertas. */
+  | { tipo: 'latido'; ids: string[] };
 
 export type MensajeSalida =
   | { tipo: 'open'; id: string }
@@ -25,8 +27,16 @@ interface Conexion {
   suscriptores: Map<string, MessagePort>;
 }
 
+/**
+ * Una pestaña que se cae o se congela no avisa: si su puerto no da latido en este tiempo, sus
+ * suscripciones se sueltan. Holgado porque el navegador espacia los timers de pestañas ocultas
+ * hasta una vez por minuto.
+ */
+const SIN_LATIDO_MS = 3 * 60_000;
+
 const conexiones = new Map<string, Conexion>();
 const claveDeSuscriptor = new Map<string, string>();
+const ultimoLatido = new Map<MessagePort, number>();
 
 function enviar(conexion: Conexion, mensaje: SinId<MensajeSalida>): void {
   for (const [id, puerto] of conexion.suscriptores) {
@@ -117,13 +127,40 @@ function cerrar(id: string): void {
   }
 }
 
+/** Las suscripciones que la pestaña cree vivas pero el worker ya soltó se dan por cerradas. */
+function latido(puerto: MessagePort, ids: string[]): void {
+  ultimoLatido.set(puerto, Date.now());
+  for (const id of ids) {
+    if (!claveDeSuscriptor.has(id)) {
+      puerto.postMessage({ tipo: 'error', id, readyState: EventSource.CLOSED } satisfies MensajeSalida);
+    }
+  }
+}
+
+function soltarPuertosSinLatido(): void {
+  const limite = Date.now() - SIN_LATIDO_MS;
+  for (const conexion of [...conexiones.values()]) {
+    for (const [id, puerto] of [...conexion.suscriptores]) {
+      if ((ultimoLatido.get(puerto) ?? 0) < limite) cerrar(id);
+    }
+  }
+  for (const [puerto, visto] of [...ultimoLatido]) {
+    if (visto < limite) ultimoLatido.delete(puerto);
+  }
+}
+
+setInterval(soltarPuertosSinLatido, 60_000);
+
 const alcance = self as unknown as { onconnect: ((evento: MessageEvent) => void) | null };
 
 alcance.onconnect = (evento: MessageEvent) => {
   const puerto = evento.ports[0];
+  ultimoLatido.set(puerto, Date.now());
   puerto.onmessage = (e: MessageEvent<MensajeEntrada>) => {
+    ultimoLatido.set(puerto, Date.now());
     if (e.data.tipo === 'abrir') abrir(puerto, e.data);
     else if (e.data.tipo === 'cerrar') cerrar(e.data.id);
+    else if (e.data.tipo === 'latido') latido(puerto, e.data.ids);
   };
   puerto.start();
 };

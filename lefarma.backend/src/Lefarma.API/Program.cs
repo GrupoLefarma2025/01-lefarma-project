@@ -507,7 +507,8 @@ builder.Services.AddCors(options =>
     {
         policy.AllowAnyOrigin()
                   .AllowAnyHeader()
-                  .AllowAnyMethod();
+                  .AllowAnyMethod()
+                  .SetPreflightMaxAge(TimeSpan.FromHours(2));
     });
 });
 

@@ -19,6 +19,7 @@ public static class Permissions
         public const string VerTodas = "orden_compra.puede_ver_todas_las_ordenes";
         public const string VerPorEmpresa = "orden_compra.puede_ver_por_empresa";
         public const string VerPorFlujo = "orden_compra.puede_ver_por_flujo";
+        public const string SubirAdjuntos = "ordenes.subir_adjuntos";
     }
 
     public static class Documentos

@@ -223,6 +223,12 @@ export function useNotifications(options: UseNotificationsOptions = {}): UseNoti
 
     try {
       const ticket = await fetchSseTicket(currentToken);
+      // Mientras se pedía el ticket la sesión pudo cerrarse o cambiar de usuario: no se abre un
+      // stream que nadie cerraría (con el worker compartido mantendría viva la conexión).
+      const sesion = useAuthStore.getState();
+      if (!isMountedRef.current || !sesion.isAuthenticated || sesion.token !== currentToken) {
+        return;
+      }
       const url = ticket
         ? `${SSE_NOTIFICATIONS_URL}?ticket=${encodeURIComponent(ticket)}`
         : `${SSE_NOTIFICATIONS_URL}?token=${encodeURIComponent(currentToken)}`;
