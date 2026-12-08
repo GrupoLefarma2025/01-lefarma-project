@@ -1,0 +1,191 @@
+﻿Grupo,Empleado,Nómina,Empresa,Estatus empleado,En vwEmpleados,En archivo oficial,Oficial corte 01-nov,Periodo,Sistema antes,Ajustados antes,Arrastre antes (días),Tomados en período,Tomados desde corte,Días futuros descontados,Solicitudes pendientes (días),Esperado corte,Diferencia antes,Delta ajustados,Ajustados después,Arrastre después,Pendientes después,Arrastre desactivado (días),Historial,Quedó bien,Qué revisar,Observaciones
+AJUSTADO,Adan Chavarria Flores,1631235,Grupo Lefarma,Activo,Sí,Sí,3,3,6,0,0,10,10,10,0,-7,13,-13,-13,0,-7,0,Sí,Sí,,"Nómina duplicada: usuario 48 inactivo; se ajustó el usuario 39; Incluye 10 días de diciembre con fecha futura, ya descontados al cerrar; Saldo negativo según archivo"
+AJUSTADO,Adriana Gutierrez Espinosa,1627181,Artricenter,Activo,Sí,Sí,-3,3,-3,-10,0,9,9,8,0,-12,9,-9,-19,0,-12,0,Sí,Sí,,"JC contaba 8 días tomados; el sistema 9 (se usó el conteo del sistema); Incluye 8 días de diciembre con fecha futura, ya descontados al cerrar; Saldo negativo según archivo"
+AJUSTADO,Alberto Israel Aguilar Soto,1420484,Grupo Lefarma,Activo,Sí,Sí,-5,1,-5,-9,0,8,8,8,0,-13,8,-8,-17,0,-13,0,Sí,Sí,,"Incluye 8 días de diciembre con fecha futura, ya descontados al cerrar; Saldo negativo según archivo"
+AJUSTADO,Alejandra Moreno Miranda,1311142,Artricenter,Activo,Sí,Sí,-1,4,6,-12,0,0,0,0,0,-1,7,-7,-19,0,-1,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Alejandro Gomez Esquivel,1525232,Grupo Lefarma,Activo,Sí,Sí,11,4,19,0,1,0,0,0,0,11,8,-7,-7,0,11,1,Sí,Sí,,
+AJUSTADO,Alexander Fernandez Portelles,1111074,Artricenter,Activo,Sí,Sí,32,10,40,0,18,0,0,0,0,32,8,10,10,0,32,18,Sí,Sí,,
+AJUSTADO,Alexander Pozos Asencio,1421167,Asokam,Activo,Sí,Sí,1,9,-21,-31,0,12,12,11,11,-11,-10,10,-21,0,-11,0,Sí,Sí,,"Incluye 11 días de diciembre con fecha futura, ya descontados al cerrar; Tiene 11 días en solicitudes no cerradas; se descontarán al cerrar; Saldo negativo según archivo"
+AJUSTADO,Alfonso Israel Hernandez Cruz,1012057,Artricenter,Activo,Sí,Sí,11,4,18,0,0,0,0,0,0,11,7,-7,-7,0,11,0,Sí,Sí,,
+AJUSTADO,Alfredo Alejandro Agiss Velazquez,1421164,Asokam,Activo,Sí,Sí,12,5,-9,-19,0,10,10,8,0,2,-11,11,-8,0,2,0,Sí,Sí,,"Incluye 8 días de diciembre con fecha futura, ya descontados al cerrar"
+AJUSTADO,Alfredo Corona Cruz,1524227,Lefarma,Activo,Sí,Sí,12,7,-10,-32,0,0,0,0,0,12,-22,22,-10,0,12,0,Sí,Sí,,
+AJUSTADO,Ali Clay Jurado Castro,1526537,Lefarma,Activo,Sí,Sí,-8,0,0,0,0,0,0,0,0,-8,8,-8,-8,0,-8,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Alma Yelli Yañez Moreno,1421162,Artricenter,Activo,Sí,Sí,10,6,10,-2,0,10,10,10,2,0,10,-10,-12,0,0,0,Sí,Sí,Confirmar identidad (emparejado por nombre),"No venía con nómina en la conciliación; emparejado por nombre en Lefarma; Incluye 10 días de diciembre con fecha futura, ya descontados al cerrar; Tiene 2 días en solicitudes no cerradas; se descontarán al cerrar"
+AJUSTADO,Alondra Lizbeth Escalante Rodriguez,1210512,Artricenter,Activo,Sí,Sí,-4,1,3,-9,0,0,0,0,0,-4,7,-7,-16,0,-4,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Ana Joselyne Garcia Garcia,1011526,Artricenter,Activo,Sí,Sí,-10,0,-3,-3,0,0,0,0,0,-10,7,-7,-10,0,-10,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Ana Laura Fonticoba Foyo,1211391,Artricenter,Activo,Sí,Sí,-10,1,-3,-15,0,0,0,0,0,-10,7,-7,-22,0,-10,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Ana Yareddy Tello Lopez,1013405,Artricenter,Activo,Sí,Sí,-13,1,-5,-17,0,0,0,0,0,-13,8,-8,-25,0,-13,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Andres Eduardo Perez Sanchez,1012413,Grupo Lefarma,Activo,Sí,Sí,-8,1,-2,-14,0,0,0,0,0,-8,6,-6,-20,0,-8,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Angel Abisai Aguilar Castellanos,1013525,Artricenter,Activo,Sí,Sí,-10,0,-3,-3,0,0,0,0,0,-10,7,-7,-10,0,-10,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Angelica Santillan Baez,1526222,Grupo Lefarma,Activo,Sí,Sí,99,27,109,0,79,0,0,0,0,99,10,69,69,0,99,79,Sí,Sí,,
+AJUSTADO,Areli Delgado Reyes,1011509,Artricenter,Activo,Sí,Sí,-6,1,3,-9,0,0,0,0,0,-6,9,-9,-18,0,-6,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Aurora Rodriguez Villaseñor,1212118,Artricenter,Activo,Sí,Sí,10,10,13,-9,0,0,0,0,0,10,3,-3,-12,0,10,0,Sí,Sí,,
+AJUSTADO,Benjamin Beltran Sanchez,1629197,Grupo Lefarma,Activo,Sí,Sí,19,6,21,0,6,7,7,7,2,12,9,-3,-3,0,12,6,Sí,Sí,,"Incluye 7 días de diciembre con fecha futura, ya descontados al cerrar; Tiene 2 días en solicitudes no cerradas; se descontarán al cerrar"
+AJUSTADO,Benjamin Ramirez Castillo,1128095,Artricenter,Activo,Sí,Sí,65,15,71,0,47,0,0,0,0,65,6,41,41,0,65,47,Sí,Sí,,
+AJUSTADO,Berenice Jimenez Gil,1429483,Grupo Lefarma,Activo,Sí,Sí,-7,1,-7,-11,0,8,8,8,0,-15,8,-8,-19,0,-15,0,Sí,Sí,,"Incluye 8 días de diciembre con fecha futura, ya descontados al cerrar; Saldo negativo según archivo"
+AJUSTADO,Berenice Maldonado Esquivel,1427524,Grupo Lefarma,Activo,Sí,Sí,-10,0,-10,-2,0,8,8,8,0,-18,8,-8,-10,0,-18,0,Sí,Sí,,"Incluye 8 días de diciembre con fecha futura, ya descontados al cerrar; Saldo negativo según archivo"
+AJUSTADO,Blanca Rosa Lopez Perez,1418532,Asokam,Activo,Sí,Sí,-5,0,-2,-2,0,0,0,0,0,-5,3,-3,-5,0,-5,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Brandom Rafael Ledezma Muñoz,1029431,Grupo Lefarma,Activo,Sí,Sí,-6,1,-6,-9,0,9,9,8,0,-15,9,-9,-18,0,-15,0,Sí,Sí,,"Incluye 8 días de diciembre con fecha futura, ya descontados al cerrar; Saldo negativo según archivo"
+AJUSTADO,Brisa Granados Angeles,1015035,Artricenter,Activo,Sí,Sí,-15,3,-2,-18,0,0,0,0,0,-15,13,-13,-31,0,-15,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Carlos Alberto Rodriguez Santana,1414298,Asokam,Activo,Sí,Sí,7,2,7,-6,0,1,1,0,0,6,1,-1,-7,0,6,0,Sí,Sí,,
+AJUSTADO,Carlos Enrique Aguilar Aguilar,1525231,Grupo Lefarma,Activo,Sí,Sí,24,6,30,0,8,0,0,0,0,24,6,2,2,0,24,8,Sí,Sí,,
+AJUSTADO,Carlos Guzman Casanova,1629309,Grupo Lefarma,Activo,Sí,Sí,3,2,2,-6,0,6,6,5,0,-3,5,-5,-11,0,-3,0,Sí,Sí,,"Nómina duplicada: usuarios 17/18/19 inactivos; se ajustó el usuario 21; Incluye 5 días de diciembre con fecha futura, ya descontados al cerrar; Saldo negativo según archivo"
+AJUSTADO,Carolina Yvette Lima Molina,1010361,Artricenter,Activo,Sí,Sí,-2,2,-9,-23,0,0,0,0,0,-2,-7,7,-16,0,-2,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Catalina Mares Garcia,1128096,Artricenter,Activo,Sí,Sí,17,6,27,0,5,0,0,0,0,17,10,-5,-5,0,17,5,Sí,Sí,,
+AJUSTADO,Cesar Martin Garcia Alonso,1417414,Grupo Lefarma,Activo,Sí,Sí,-9,1,-9,-13,0,8,8,8,0,-17,8,-8,-21,0,-17,0,Sí,Sí,,"Incluye 8 días de diciembre con fecha futura, ya descontados al cerrar; Saldo negativo según archivo"
+AJUSTADO,Cira Cibeles Calzadilla Columbie,1211452,Artricenter,Activo,Sí,Sí,-7,1,3,-9,0,0,0,0,0,-7,10,-10,-19,0,-7,0,Sí,Sí,Confirmar identidad (emparejado por nombre),No venía con nómina en la conciliación; emparejado por nombre en Lefarma; Saldo negativo según archivo
+AJUSTADO,Claudia Arzate Ramirez,1013010,Artricenter,Activo,Sí,Sí,36,10,38,0,16,0,0,0,0,36,2,14,14,0,36,16,Sí,Sí,,
+AJUSTADO,Cruz Francisco Hernandez Hernandez,1028122,Artricenter,Activo,Sí,Sí,53,11,54,0,30,0,0,0,0,53,1,29,29,0,53,30,Sí,Sí,,
+AJUSTADO,Daniel Alejandro Angeles Maqueda,1525230,Grupo Lefarma,Activo,Sí,Sí,8,7,19,-3,0,0,0,0,0,8,11,-11,-14,0,8,0,Sí,Sí,,
+AJUSTADO,Daniel Gasca Hinojosa,1627212,Grupo Lefarma,Activo,Sí,Sí,4,5,4,-7,0,9,9,9,1,-5,9,-9,-16,0,-5,0,Sí,Sí,,"Incluye 9 días de diciembre con fecha futura, ya descontados al cerrar; Tiene 1 días en solicitudes no cerradas; se descontarán al cerrar; Saldo negativo según archivo"
+AJUSTADO,Daniel Michell Padilla Ramos,1417306,Asokam,Activo,Sí,Sí,-9,2,-4,-10,0,8,8,8,0,-17,13,-13,-23,0,-17,0,Sí,Sí,,"Incluye 8 días de diciembre con fecha futura, ya descontados al cerrar; Saldo negativo según archivo"
+AJUSTADO,Daniel Wilfrido Velazquez Villegas,1127216,Grupo Lefarma,Activo,Sí,Sí,30,9,30,0,18,10,9,8,0,21,9,9,9,0,21,18,Sí,Sí,,"Incluye 8 días de diciembre con fecha futura, ya descontados al cerrar"
+AJUSTADO,Daniela Corona Justo,1111084,Artricenter,Activo,Sí,Sí,4,11,21,-3,0,0,0,0,0,4,17,-17,-20,0,4,0,Sí,Sí,,
+AJUSTADO,Daniela Peñaloza Vargas,1010475,Artricenter,Activo,Sí,Sí,-1,1,0,-12,0,0,0,0,0,-1,1,-1,-13,0,-1,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Dayami Dunia Parra Parra,1012003,Grupo Lefarma,Activo,Sí,Sí,23,8,9,-13,0,0,0,0,0,23,-14,14,1,0,23,0,Sí,Sí,,
+AJUSTADO,Diego Angel Villaseñor Garduño,1528494,Grupo Lefarma,Activo,Sí,Sí,-6,1,-10,-22,0,0,0,0,0,-6,-4,4,-18,0,-6,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Dulce Carolina Torres Perez,1210106,Artricenter,Activo,Sí,Sí,-5,4,4,-14,0,0,0,0,0,-5,9,-9,-23,0,-5,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Dulce Guadalupe Ruiz Garcia,1211113,Artricenter,Activo,Sí,Sí,-6,3,7,-9,0,0,0,0,0,-6,13,-13,-22,0,-6,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Ediberto Rojas Galindo,1123187,Construmedika,Activo,Sí,Sí,127,14,136,0,112,0,0,0,0,127,9,103,103,0,127,112,Sí,Sí,,
+AJUSTADO,Edith Magaly Rodriguez Boza,1011006,Artricenter,Activo,Sí,Sí,5,9,14,-8,0,0,0,0,0,5,9,-9,-17,0,5,0,Sí,Sí,,
+AJUSTADO,Eduardo Marquez Montaño,1132218,Grupo Lefarma,Activo,Sí,Sí,40,10,36,0,14,0,0,0,0,40,-4,18,18,0,40,14,Sí,Sí,,
+AJUSTADO,Eileen Sarai Martinez Aldaran,1015034,Artricenter,Activo,Sí,Sí,16,10,22,0,0,0,0,0,0,16,6,-6,-6,0,16,0,Sí,Sí,,
+AJUSTADO,Eleazar Perez Esparza,1629097,Grupo Lefarma,Activo,Sí,Sí,5,4,4,-5,0,9,7,7,1,-2,6,-6,-11,0,-2,0,Sí,Sí,,"JC contaba 9 días tomados; el sistema 7 (se usó el conteo del sistema); Incluye 7 días de diciembre con fecha futura, ya descontados al cerrar; Tiene 1 días en solicitudes no cerradas; se descontarán al cerrar; Saldo negativo según archivo"
+AJUSTADO,Emmanuel Lopez Perez,1422153,Asokam,Activo,Sí,Sí,15,5,-3,-18,0,5,5,5,0,10,-13,13,-5,0,10,0,Sí,Sí,,"Incluye 5 días de diciembre con fecha futura, ya descontados al cerrar"
+AJUSTADO,Erick Tranquilino Martinez,1528340,Grupo Lefarma,Activo,Sí,Sí,7,2,8,-4,0,2,1,0,0,6,2,-2,-6,0,6,0,Sí,Sí,,JC contaba 2 días tomados; el sistema 1 (se usó el conteo del sistema)
+AJUSTADO,Erik Santana Alcantara,1422180,Grupo Lefarma,Activo,Sí,Sí,41,8,41,0,19,0,8,8,0,33,8,11,11,0,33,19,Sí,Sí,,"Incluye 8 días de diciembre con fecha futura, ya descontados al cerrar"
+AJUSTADO,Erika Berenice Lama Delgadillo,1012066,Artricenter,Activo,Sí,Sí,17,10,3,-19,0,0,0,0,0,17,-14,14,-5,0,17,0,Sí,Sí,,
+SIN_CAMBIO,Erika Gabriela Martinez Vazquez,1530368,Grupo Lefarma,Activo,Sí,Sí,5,2,-3,-9,0,8,8,8,0,-3,0,0,-9,0,-3,0,No,Sí,Confirmar identidad (emparejado por nombre),"No venía con nómina en la conciliación; emparejado por nombre en Lefarma; Incluye 8 días de diciembre con fecha futura, ya descontados al cerrar; Saldo negativo según archivo; Ya cuadraba antes del ajuste (diferencia 0)"
+AJUSTADO,Erika Yazmin Cruz Naranjo,1228457,Artricenter,Activo,Sí,Sí,-9,1,0,-12,0,0,0,0,0,-9,9,-9,-21,0,-9,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Esmeralda Velazquez Esquipula,1311510,Artricenter,Activo,Sí,Sí,-4,1,3,-9,0,0,0,0,0,-4,7,-7,-16,0,-4,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Eunice Altagracia Ramirez Beristain,1028379,Artricenter,Activo,Sí,Sí,-7,2,2,-12,0,0,0,0,0,-7,9,-9,-21,0,-7,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Eva Bello Lopez,1313026,Artricenter,Activo,Sí,Sí,11,4,7,-11,0,0,0,0,0,11,-4,4,-7,0,11,0,Sí,Sí,,
+AJUSTADO,Evan Migdalia Perozo Pineda,1112094,Artricenter,Activo,Sí,Sí,10,5,17,-3,0,0,0,0,0,10,7,-7,-10,0,10,0,Sí,Sí,,
+AJUSTADO,Felipe David Ramirez Velasco,1629072,Grupo Lefarma,Activo,Sí,Sí,51,10,29,0,14,7,7,7,1,44,-15,29,29,0,44,14,Sí,Sí,,"Incluye 7 días de diciembre con fecha futura, ya descontados al cerrar; Tiene 1 días en solicitudes no cerradas; se descontarán al cerrar"
+AJUSTADO,Fernando Jose De La Cruz,1028124,Artricenter,Activo,Sí,Sí,2,6,32,0,10,0,0,0,0,2,30,-20,-20,0,2,10,Sí,Sí,,
+AJUSTADO,Fernando Morales Alegre,1127214,Asokam,Activo,Sí,Sí,20,5,20,0,7,7,7,7,0,13,7,0,0,0,13,7,Sí,Sí,,"Incluye 7 días de diciembre con fecha futura, ya descontados al cerrar"
+AJUSTADO,Francisco Jairzinhio Zamora Nuñez,1420159,Asokam,Activo,Sí,Sí,11,4,11,0,1,8,8,8,4,3,8,-7,-7,0,3,1,Sí,Sí,,"Incluye 8 días de diciembre con fecha futura, ya descontados al cerrar; Tiene 4 días en solicitudes no cerradas; se descontarán al cerrar"
+AJUSTADO,Francisco Javier Mendez Rojas,1123188,Construmedika,Activo,Sí,Sí,125,13,134,0,110,0,0,0,0,125,9,101,101,0,125,110,Sí,Sí,,
+AJUSTADO,Gabriel Gutierrez Flores,1114050,Artricenter,Activo,Sí,Sí,14,4,16,-2,0,0,0,0,0,14,2,-2,-4,0,14,0,Sí,Sí,,
+AJUSTADO,Gabriela Chavez Cervantes,1524389,Grupo Lefarma,Activo,Sí,Sí,-13,1,-4,-16,0,0,0,0,0,-13,9,-9,-25,0,-13,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Gerardo Artemio Hernandez Chamaro,1310536,Artricenter,Activo,Sí,Sí,-7,0,0,0,0,0,0,0,0,-7,7,-7,-7,0,-7,0,Sí,Sí,Confirmar identidad (emparejado por nombre),No venía con nómina en la conciliación; emparejado por nombre en Lefarma; Saldo negativo según archivo
+AJUSTADO,Gerardo Cruz Briseño,1629198,Grupo Lefarma,Activo,Sí,Sí,20,5,20,0,7,7,7,7,0,13,7,0,0,0,13,7,Sí,Sí,,"Incluye 7 días de diciembre con fecha futura, ya descontados al cerrar"
+AJUSTADO,Gerardo Moisen Bravo,1428295,Grupo Lefarma,Activo,Sí,Sí,0,2,1,-12,0,1,1,0,1,-1,2,-2,-14,0,-1,0,Sí,Sí,,Tiene 1 días en solicitudes no cerradas; se descontarán al cerrar; Saldo negativo según archivo
+AJUSTADO,German Eduardo Bautista Martinez,1418528,Asokam,Activo,Sí,Sí,-8,0,-7,-7,0,0,0,0,0,-8,1,-1,-8,0,-8,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Gina Reyes Rosales,1629199,Artricenter,Activo,Sí,Sí,38,10,38,0,27,11,11,11,0,27,11,16,16,0,27,27,Sí,Sí,,"Incluye 11 días de diciembre con fecha futura, ya descontados al cerrar"
+AJUSTADO,Gisela Bonilla Lopez,1528219,Lefarma,Activo,Sí,Sí,9,4,10,-8,0,0,0,0,0,9,1,-1,-9,0,9,0,Sí,Sí,,
+AJUSTADO,Gloria Matias Alvarez,1029068,Artricenter,Activo,Sí,Sí,-7,4,2,-16,0,0,0,0,0,-7,9,-9,-25,0,-7,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Hansel Oliver Rojas Figueroa,1123432,Construmedika,Activo,Sí,Sí,-9,1,0,-12,0,0,0,0,0,-9,9,-9,-21,0,-9,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Hector Adrian Mendez Saldaña,1530342,Grupo Lefarma,Activo,Sí,Sí,0,2,0,-6,0,8,8,8,0,-8,8,-8,-14,0,-8,0,Sí,Sí,,"Incluye 8 días de diciembre con fecha futura, ya descontados al cerrar; Saldo negativo según archivo"
+AJUSTADO,Hilda Hernandez Canales,1420155,Asokam,Activo,Sí,Sí,-16,4,-16,-26,0,8,8,8,0,-24,8,-8,-34,0,-24,0,Sí,Sí,,"Incluye 8 días de diciembre con fecha futura, ya descontados al cerrar; Saldo negativo según archivo"
+AJUSTADO,Hugo Alejandro Gutierrez Vega,1211110,Artricenter,Activo,Sí,Sí,22,8,31,0,9,0,0,0,0,22,9,0,0,0,22,9,Sí,Sí,,
+AJUSTADO,Hugo Enrique Mejia Sanchez,1114043,Artricenter,Activo,Sí,Sí,36,9,39,0,17,0,0,0,0,36,3,14,14,0,36,17,Sí,Sí,,
+AJUSTADO,Iliana Isabel Paredes Flores,1328348,Artricenter,Activo,Sí,Sí,-5,2,-10,-24,0,0,0,0,0,-5,-5,5,-19,0,-5,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Ireri Bernal Francisco,1530490,Grupo Lefarma,Activo,Sí,Sí,-6,1,-18,-21,0,9,9,8,0,-15,-3,3,-18,0,-15,0,Sí,Sí,,"Incluye 8 días de diciembre con fecha futura, ya descontados al cerrar; Saldo negativo según archivo"
+AJUSTADO,Irving Israel Quiroga Espinoza,1011425,Artricenter,Activo,Sí,Sí,-11,1,-4,-16,0,0,0,0,0,-11,7,-7,-23,0,-11,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Jacqueline Gonzalez Vega,1028071,Artricenter,Activo,Sí,Sí,39,11,47,0,23,0,0,0,0,39,8,15,15,0,39,23,Sí,Sí,,
+AJUSTADO,Javier Vazquez Martinez,1427385,Grupo Lefarma,Activo,Sí,Sí,-8,1,0,-12,0,0,0,0,8,-8,8,-8,-20,0,-8,0,Sí,Sí,,Tiene 8 días en solicitudes no cerradas; se descontarán al cerrar; Saldo negativo según archivo
+AJUSTADO,Jessica Arely Flores Escogido,1015029,Artricenter,Activo,Sí,Sí,7,5,17,-3,0,0,0,0,0,7,10,-10,-13,0,7,0,Sí,Sí,,
+AJUSTADO,Jessica Nallely Gonzalez Flores,1023243,Artricenter,Activo,Sí,Sí,8,3,16,0,0,0,0,0,0,8,8,-8,-8,0,8,0,Sí,Sí,,
+AJUSTADO,Jesus Enrique Friol Gonzalez,1211101,Grupo Lefarma,Activo,Sí,Sí,58,14,65,0,41,0,0,0,0,58,7,34,34,0,58,41,Sí,Sí,,
+AJUSTADO,Jonathan Jimenez Jimenez,1112091,Artricenter,Activo,Sí,Sí,21,11,23,-1,0,0,0,0,0,21,2,-2,-3,0,21,0,Sí,Sí,,
+AJUSTADO,Jorge Adrian Soto Evaristo,1114446,Grupo Lefarma,Activo,Sí,Sí,0,1,-2,-14,0,0,0,0,0,0,-2,2,-12,0,0,0,Sí,Sí,,
+AJUSTADO,Jorge Mauricio Diaz Saavedra,1417301,Asokam,Activo,Sí,Sí,-14,2,-12,-16,0,10,10,10,2,-24,12,-12,-28,0,-24,0,Sí,Sí,,"Incluye 10 días de diciembre con fecha futura, ya descontados al cerrar; Tiene 2 días en solicitudes no cerradas; se descontarán al cerrar; Saldo negativo según archivo"
+AJUSTADO,Jose Bernardo Villalpando Marin,1123189,Construmedika,Activo,Sí,Sí,44,11,66,0,42,0,0,0,0,44,22,20,20,0,44,42,Sí,Sí,,
+AJUSTADO,Jose Eloy Flores Climaco,1123190,Construmedika,Activo,Sí,Sí,27,14,10,-14,0,0,0,0,0,27,-17,17,3,0,27,0,Sí,Sí,,
+AJUSTADO,Jose Luis Miranda Sosa,1420472,Grupo Lefarma,Activo,Sí,Sí,-8,1,-8,-12,0,8,8,8,0,-16,8,-8,-20,0,-16,0,Sí,Sí,,"Incluye 8 días de diciembre con fecha futura, ya descontados al cerrar; Saldo negativo según archivo"
+AJUSTADO,Jose Ricardo Huerta Garcia,1528247,Grupo Lefarma,Activo,Sí,Sí,11,3,12,-4,0,0,1,0,0,10,2,-2,-6,0,10,0,Sí,Sí,,
+SIN_CAMBIO,Joshua Anuar Jaimes Aguirre,1414324,Grupo Lefarma,Activo,Sí,Sí,6,2,-2,-8,0,8,8,8,0,-2,0,0,-8,0,-2,0,No,Sí,Confirmar identidad (emparejado por nombre),"No venía con nómina en la conciliación; emparejado por nombre en Lefarma; Incluye 8 días de diciembre con fecha futura, ya descontados al cerrar; Saldo negativo según archivo; Ya cuadraba antes del ajuste (diferencia 0)"
+AJUSTADO,Juan Carlos Alonso Hernandez,1430274,Grupo Lefarma,Activo,Sí,Sí,-8,2,-7,-11,0,10,8,8,0,-16,9,-9,-20,0,-16,0,Sí,Sí,,"Incluye 8 días de diciembre con fecha futura, ya descontados al cerrar; Saldo negativo según archivo"
+AJUSTADO,Juan Carlos Velazquez Narvaez,1123184,Construmedika,Activo,Sí,Sí,3,3,12,-4,0,0,0,0,0,3,9,-9,-13,0,3,0,Sí,Sí,,
+AJUSTADO,Juan Diego Agueda Altuzar,1123473,Construmedika,Activo,Sí,Sí,-9,1,1,-11,0,0,0,0,0,-9,10,-10,-21,0,-9,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Juan Pablo Peña Portillo,1417479,Asokam,Activo,Sí,Sí,-4,1,-11,-23,0,0,0,0,0,-4,-7,7,-16,0,-4,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Juana Espino Martinez,1328221,Artricenter,Activo,Sí,Sí,0,4,10,-8,0,0,0,0,0,0,10,-10,-18,0,0,0,Sí,Sí,,
+AJUSTADO,Justo Enrique Mendez Rodriguez,1311129,Artricenter,Activo,Sí,Sí,12,7,-3,-25,0,0,0,0,0,12,-15,15,-10,0,12,0,Sí,Sí,,
+AJUSTADO,Karen Munguia Aguilar,1310315,Artricenter,Activo,Sí,Sí,-4,2,4,-10,0,0,0,0,0,-4,8,-8,-18,0,-4,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Karen Rodriguez Muñoz,1114282,Artricenter,Activo,Sí,Sí,9,2,14,0,0,0,0,0,0,9,5,-5,-5,0,9,0,Sí,Sí,,
+AJUSTADO,Lesly Isamar Zendejas Araiza,1418177,Asokam,Activo,Sí,Sí,-20,3,-21,-29,0,8,8,8,0,-28,7,-7,-36,0,-28,0,Sí,Sí,,"Incluye 8 días de diciembre con fecha futura, ya descontados al cerrar; Saldo negativo según archivo"
+AJUSTADO,Leticia Reyes Aragon,1313403,Artricenter,Activo,Sí,Sí,-20,1,-5,-17,0,0,0,0,0,-20,15,-15,-32,0,-20,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Ludwin Samuel Perez Valdez,1111086,Artricenter,Activo,Sí,Sí,52,13,53,0,29,0,0,0,0,52,1,28,28,0,52,29,Sí,Sí,,
+AJUSTADO,Luis Antonio Pozo Urquizo,1422149,Asokam,Activo,Sí,Sí,35,6,13,-8,0,1,0,0,0,35,-22,22,14,0,35,0,Sí,Sí,,JC contaba 1 día tomado; el sistema 0 (se usó el conteo del sistema)
+AJUSTADO,Luis Eduardo Delgado Rangel,1214449,Artricenter,Activo,Sí,Sí,-7,1,1,-11,0,0,0,0,0,-7,8,-8,-19,0,-7,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Luis Eduardo Villegas Martinez,1313493,Artricenter,Activo,Sí,Sí,1,1,-11,-23,0,0,0,0,0,1,-12,12,-11,0,1,0,Sí,Sí,,
+SIN_CAMBIO,Manuel Eduardo Robles Romero,1211478,Artricenter,Activo,Sí,Sí,3,1,3,-9,0,0,0,0,0,3,0,0,-9,0,3,0,No,Sí,Confirmar identidad (emparejado por nombre),No venía con nómina en la conciliación; emparejado por nombre en Lefarma; Ya cuadraba antes del ajuste (diferencia 0)
+AJUSTADO,Manuel Reyes Chavez,1111083,Artricenter,Activo,Sí,Sí,25,10,37,0,15,0,0,0,0,25,12,3,3,0,25,15,Sí,Sí,,
+AJUSTADO,Marcial Fidel De La Concha Romero,1114042,Grupo Lefarma,Activo,Sí,Sí,30,16,31,0,5,0,0,0,0,30,1,4,4,0,30,5,Sí,Sí,,
+AJUSTADO,Marco Polo Narvaez Oropeza,1528511,Grupo Lefarma,Activo,Sí,Sí,-18,1,2,-10,0,0,0,0,0,-18,20,-20,-30,0,-18,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Margarito Sanchez Hernandez,1310476,Artricenter,Activo,Sí,Sí,2,1,1,-11,0,0,0,0,0,2,-1,1,-10,0,2,0,Sí,Sí,,
+AJUSTADO,Maria De Los Angeles Hernandez Rosales,1422148,Grupo Lefarma,Activo,Sí,Sí,159,23,131,0,103,0,8,8,0,151,-20,123,123,0,151,103,Sí,Sí,,"Incluye 8 días de diciembre con fecha futura, ya descontados al cerrar"
+AJUSTADO,Maria De Lourdes Hernandez Perez,1228126,Artricenter,Activo,Sí,Sí,-5,4,5,-13,0,0,0,0,0,-5,10,-10,-23,0,-5,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Maria Imelda Ortiz Arellano,1015041,Artricenter,Activo,Sí,Sí,1,5,8,-12,0,0,0,0,0,1,7,-7,-19,0,1,0,Sí,Sí,,
+AJUSTADO,Mariana Beltran Vargas,1015424,Artricenter,Activo,Sí,Sí,-9,1,-1,-13,0,0,0,0,0,-9,8,-8,-21,0,-9,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Mariela Lopez Perez,1011529,Artricenter,Activo,Sí,Sí,-10,0,-3,-3,0,0,0,0,0,-10,7,-7,-10,0,-10,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Marilyn Vanessa Hernandez Sanchez,1310511,Artricenter,Activo,Sí,Sí,-6,1,1,-11,0,0,0,0,0,-6,7,-7,-18,0,-6,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Marina Varela Araujo,1012067,Artricenter,Activo,Sí,Sí,-4,4,1,-17,0,0,0,0,0,-4,5,-5,-22,0,-4,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Marisol Rangel Hernandez,1013291,Artricenter,Activo,Sí,Sí,-15,2,-3,-17,0,0,0,0,0,-15,12,-12,-29,0,-15,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Martha Alejandra Guerrero Velazquez,1013469,Artricenter,Activo,Sí,Sí,-8,1,2,-10,0,0,0,0,0,-8,10,-10,-20,0,-8,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Maximiliano Mascorro Alpide,1416463,Asokam,Activo,Sí,Sí,1,1,1,-10,0,1,1,0,4,0,1,-1,-11,0,0,0,Sí,Sí,,Tiene 4 días en solicitudes no cerradas; se descontarán al cerrar
+AJUSTADO,Miguel Alberto Del Valle Rudiño,1524226,Asokam,Activo,Sí,Sí,139,24,136,0,108,0,0,0,0,139,-3,111,111,0,139,108,Sí,Sí,,
+AJUSTADO,Moises Morales Mandujano,1328146,Artricenter,Activo,Sí,Sí,21,6,28,0,6,0,0,0,0,21,7,-1,-1,0,21,6,Sí,Sí,,
+AJUSTADO,Noe Cortes Mejia,1629200,Grupo Lefarma,Activo,Sí,Sí,17,8,17,0,4,9,9,8,0,8,9,-5,-5,0,8,4,Sí,Sí,,"Incluye 8 días de diciembre con fecha futura, ya descontados al cerrar"
+AJUSTADO,Obed Arana Fragoso,1420154,Asokam,Activo,Sí,Sí,0,4,0,-10,0,8,8,8,0,-8,8,-8,-18,0,-8,0,Sí,Sí,,"Incluye 8 días de diciembre con fecha futura, ya descontados al cerrar; Saldo negativo según archivo"
+AJUSTADO,Octavio Atilano Vazquez Mellado,1524228,Grupo Lefarma,Activo,Sí,Sí,61,14,63,0,39,0,0,0,0,61,2,37,37,0,61,39,Sí,Sí,,
+AJUSTADO,Olga Rojas Guerra,1428179,Asokam,Activo,Sí,Sí,12,4,14,-4,0,0,0,0,9,12,2,-2,-6,0,12,0,Sí,Sí,,Tiene 9 días en solicitudes no cerradas; se descontarán al cerrar
+AJUSTADO,Oscar Emir Cruz Illescas,1530211,Artricenter,Activo,Sí,Sí,1,4,1,-4,0,13,13,13,3,-12,13,-13,-17,0,-12,0,Sí,Sí,,"Incluye 13 días de diciembre con fecha futura, ya descontados al cerrar; Tiene 3 días en solicitudes no cerradas; se descontarán al cerrar; Saldo negativo según archivo"
+AJUSTADO,Oscar Horacio Macias Diaz,1210103,Artricenter,Activo,Sí,Sí,31,10,40,0,18,0,0,0,0,31,9,9,9,0,31,18,Sí,Sí,,
+AJUSTADO,Oscar Jesus Zarco Dominguez,1313127,Artricenter,Activo,Sí,Sí,-2,4,4,-14,0,0,0,0,0,-2,6,-6,-20,0,-2,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Oswaldo Rojas Galindo,1123186,Construmedika,Activo,Sí,Sí,177,16,188,0,162,0,0,0,0,177,11,151,151,0,177,162,Sí,Sí,,
+AJUSTADO,Patricia Ramirez Ramirez,1128098,Artricenter,Activo,Sí,Sí,9,4,10,-8,0,0,0,0,0,9,1,-1,-9,0,9,0,Sí,Sí,,
+AJUSTADO,Paulina Duperou Luna,1526406,Grupo Lefarma,Activo,Sí,Sí,-7,1,1,-11,0,0,0,0,0,-7,8,-8,-19,0,-7,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Pedro Ernesto Martinez Fortunato,1110075,Artricenter,Activo,Sí,Sí,30,16,32,0,6,0,0,0,0,30,2,4,4,0,30,6,Sí,Sí,,
+AJUSTADO,Ricardo Colin Perez,1228509,Artricenter,Activo,Sí,Sí,-5,1,1,-11,0,0,0,0,0,-5,6,-6,-17,0,-5,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Roberto Torija Nieto,1419172,Asokam,Activo,Sí,Sí,53,17,52,0,26,0,0,0,0,53,-1,27,27,0,53,26,Sí,Sí,,
+AJUSTADO,Rocio Anaya Partida,1211109,Artricenter,Activo,Sí,Sí,21,12,5,-19,0,0,0,0,0,21,-16,16,-3,0,21,0,Sí,Sí,,
+AJUSTADO,Royker Jose Estrada Sanchez,1524412,Grupo Lefarma,Activo,Sí,Sí,-11,1,-3,-15,0,0,0,0,0,-11,8,-8,-23,0,-11,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Santiago Garcia Gutierrez,1417499,Grupo Lefarma,Activo,Sí,Sí,-5,1,-17,-21,0,8,8,8,0,-13,-4,4,-17,0,-13,0,Sí,Sí,,"Incluye 8 días de diciembre con fecha futura, ya descontados al cerrar; Saldo negativo según archivo"
+AJUSTADO,Sarai Rivas Najera,1015040,Artricenter,Activo,Sí,Sí,-14,3,-6,-22,0,0,0,0,0,-14,8,-8,-30,0,-14,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Saudi Elizabeth Gomez Garcia,1015504,Artricenter,Activo,Sí,Sí,-11,1,0,-12,0,0,0,0,0,-11,11,-11,-23,0,-11,0,Sí,Sí,Confirmar identidad (emparejado por nombre),No venía con nómina en la conciliación; emparejado por nombre en Lefarma; Saldo negativo según archivo
+AJUSTADO,Susana Hipolito Osorio,1528220,Lefarma,Activo,Sí,Sí,7,4,8,-10,0,0,0,0,0,7,1,-1,-11,0,7,0,Sí,Sí,,
+AJUSTADO,Victor Manuel Flores Sanchez,1421163,Asokam,Activo,Sí,Sí,11,7,-11,-25,0,8,8,8,9,3,-14,14,-11,0,3,0,Sí,Sí,,"Incluye 8 días de diciembre con fecha futura, ya descontados al cerrar; Tiene 9 días en solicitudes no cerradas; se descontarán al cerrar"
+AJUSTADO,Violeta Chavez Arzate,1212119,Artricenter,Activo,Sí,Sí,-3,7,6,-16,0,0,0,0,0,-3,9,-9,-25,0,-3,0,Sí,Sí,,Saldo negativo según archivo
+AJUSTADO,Viridiana Godoy Ramirez,1212105,Artricenter,Activo,Sí,Sí,0,4,8,-10,0,0,0,0,0,0,8,-8,-18,0,0,0,Sí,Sí,,
+AJUSTADO,Yanet Cazares Gonzalez,1417152,Asokam,Activo,Sí,Sí,0,5,0,-14,0,6,6,6,0,-6,6,-6,-20,0,-6,0,Sí,Sí,,"Incluye 6 días de diciembre con fecha futura, ya descontados al cerrar; Saldo negativo según archivo"
+AJUSTADO,Yesenia Arteaga Islas,1114323,Artricenter,Activo,Sí,Sí,1,2,2,-12,0,0,0,0,0,1,1,-1,-13,0,1,0,Sí,Sí,,
+FUERA_ARCHIVO,Abraham Galindo Ruiz,1033577,Artricenter,Activo,Sí,No,,0,0,0,0,0,0,0,0,,,,0,0,0,0,No,No aplica,No está en el archivo oficial: pedir saldo a RH o confirmar exclusión,Activo en Asistencias; saldo en cero
+FUERA_ARCHIVO,Alexis Raul Carmona Mendoza,1123570,Construmedika,Activo,Sí,No,,0,0,0,0,0,0,0,0,,,,0,0,0,0,No,No aplica,No está en el archivo oficial: pedir saldo a RH o confirmar exclusión,Activo en Asistencias; saldo en cero
+FUERA_ARCHIVO,Andrea Aldaraca Chavez,1013580,Artricenter,Activo,Sí,No,,0,0,0,0,0,0,0,0,,,,0,0,0,0,No,No aplica,No está en el archivo oficial: pedir saldo a RH o confirmar exclusión,Activo en Asistencias; saldo en cero
+FUERA_ARCHIVO,Angel Remedios Cadena Barrera,1417573,Asokam,Activo,Sí,No,,0,-8,0,0,8,8,8,0,,,,0,0,-8,0,No,No aplica,No está en el archivo oficial: pedir saldo a RH o confirmar exclusión,Activo en Asistencias; saldo distinto de cero
+FUERA_ARCHIVO,Angelica Rivas Ladinos,1310553,Artricenter,Activo,Sí,No,,0,0,0,0,0,0,0,0,,,,0,0,0,0,No,No aplica,No está en el archivo oficial: pedir saldo a RH o confirmar exclusión,Activo en Asistencias; saldo en cero
+FUERA_ARCHIVO,Araceli Cardenas Chavarria,9000001,Asokam,Activo,Sí,No,,22,28,0,0,0,0,0,0,,,,0,0,28,0,No,No aplica,No está en el archivo oficial: pedir saldo a RH o confirmar exclusión,Activo en Asistencias; saldo distinto de cero
+FUERA_ARCHIVO,Arturo Arjona Leyva,1211571,Artricenter,Activo,Sí,No,,0,0,0,0,0,0,0,0,,,,0,0,0,0,No,No aplica,No está en el archivo oficial: pedir saldo a RH o confirmar exclusión,Activo en Asistencias; saldo en cero
+FUERA_ARCHIVO,Brandon Gutierrez Segundo,1310559,Artricenter,Activo,Sí,No,,0,0,0,0,0,0,0,0,,,,0,0,0,0,No,No aplica,No está en el archivo oficial: pedir saldo a RH o confirmar exclusión,Activo en Asistencias; saldo en cero
+FUERA_ARCHIVO,Carlos Antonio Canelo Parra,1718584,Grupo Lefarma,Activo,Sí,No,,0,0,0,0,0,0,0,0,,,,0,0,0,0,No,No aplica,No está en el archivo oficial: pedir saldo a RH o confirmar exclusión,Activo en Asistencias; saldo en cero
+FUERA_ARCHIVO,Carlos Perez Martinez,1310572,Artricenter,Activo,Sí,No,,0,0,0,0,0,0,0,0,,,,0,0,0,0,No,No aplica,No está en el archivo oficial: pedir saldo a RH o confirmar exclusión,Activo en Asistencias; saldo en cero
+FUERA_ARCHIVO,Dante David Tellez Saucedo,1013562,Artricenter,Activo,Sí,No,,0,0,0,0,0,0,0,0,,,,0,0,0,0,No,No aplica,No está en el archivo oficial: pedir saldo a RH o confirmar exclusión,Activo en Asistencias; saldo en cero
+FUERA_ARCHIVO,Denisse Areidy Zamora Salas,1213567,Artricenter,Activo,Sí,No,,0,0,0,0,0,0,0,0,,,,0,0,0,0,No,No aplica,No está en el archivo oficial: pedir saldo a RH o confirmar exclusión,Activo en Asistencias; saldo en cero
+FUERA_ARCHIVO,Diego Ivan Lopez Sanchez,1723579,Construmedika,Activo,Sí,No,,0,0,0,0,0,0,0,0,,,,0,0,0,0,No,No aplica,No está en el archivo oficial: pedir saldo a RH o confirmar exclusión,Activo en Asistencias; saldo en cero
+FUERA_ARCHIVO,Elizabeth Martiñon Arriaga,1114558,Artricenter,Activo,Sí,No,,0,0,0,0,0,0,0,0,,,,0,0,0,0,No,No aplica,No está en el archivo oficial: pedir saldo a RH o confirmar exclusión,Activo en Asistencias; saldo en cero
+FUERA_ARCHIVO,Emmanuel Cosio Cabrera,1438583,Asokam,Activo,Sí,No,,0,-8,0,0,8,8,8,0,,,,0,0,-8,0,No,No aplica,No está en el archivo oficial: pedir saldo a RH o confirmar exclusión,Activo en Asistencias; saldo distinto de cero
+FUERA_ARCHIVO,Gerardo Muñoz Padilla,1421160,Asokam,Activo,Sí,No,,2,4,0,0,10,10,10,0,,,,0,0,4,0,No,No aplica,No está en el archivo oficial: pedir saldo a RH o confirmar exclusión,Activo en Asistencias; saldo distinto de cero
+FUERA_ARCHIVO,Ilse Wendy Carreon Ciriaco,1311569,Artricenter,Activo,Sí,No,,0,0,0,0,0,0,0,0,,,,0,0,0,0,No,No aplica,No está en el archivo oficial: pedir saldo a RH o confirmar exclusión,Activo en Asistencias; saldo en cero
+FUERA_ARCHIVO,Jesus Alberto Trejo Sanchez,1427591,Grupo Lefarma,Activo,Sí,No,,0,-8,0,0,8,8,8,0,,,,0,0,-8,0,No,No aplica,No está en el archivo oficial: pedir saldo a RH o confirmar exclusión,Activo en Asistencias; saldo distinto de cero
+FUERA_ARCHIVO,Jorge Vazquez Martinez,1431586,Grupo Lefarma,Activo,Sí,No,,0,0,0,0,0,0,0,8,,,,0,0,0,0,No,No aplica,No está en el archivo oficial: pedir saldo a RH o confirmar exclusión,Activo en Asistencias; saldo en cero
+FUERA_ARCHIVO,Jose De Jesus Ballesteros Zamora,1418566,Asokam,Activo,Sí,No,,0,0,0,0,0,0,0,0,,,,0,0,0,0,No,No aplica,No está en el archivo oficial: pedir saldo a RH o confirmar exclusión,Activo en Asistencias; saldo en cero
+FUERA_ARCHIVO,Juan Antonio Jimenez Romero,1210555,Artricenter,Activo,Sí,No,,0,0,0,0,0,0,0,0,,,,0,0,0,0,No,No aplica,No está en el archivo oficial: pedir saldo a RH o confirmar exclusión,Activo en Asistencias; saldo en cero
+FUERA_ARCHIVO,Lilia Itzel Mendez Hernandez,1420589,Artricenter,Activo,Sí,No,,0,0,0,0,0,0,0,20,,,,0,0,0,0,No,No aplica,No está en el archivo oficial: pedir saldo a RH o confirmar exclusión,Activo en Asistencias; saldo en cero
+FUERA_ARCHIVO,Marco Antonio Gonzalez Castillo,1422151,Asokam,Activo,Sí,No,,14,24,0,0,0,0,0,0,,,,0,0,24,0,No,No aplica,No está en el archivo oficial: pedir saldo a RH o confirmar exclusión,Activo en Asistencias; saldo distinto de cero
+FUERA_ARCHIVO,Margarita Alejandra Perez Nuñez,1010590,Artricenter,Activo,Sí,No,,0,0,0,0,0,0,0,0,,,,0,0,0,0,No,No aplica,No está en el archivo oficial: pedir saldo a RH o confirmar exclusión,Activo en Asistencias; saldo en cero
+FUERA_ARCHIVO,Maria Carolina Chavelas Padilla,1310582,Artricenter,Activo,Sí,No,,0,0,0,0,0,0,0,0,,,,0,0,0,0,No,No aplica,No está en el archivo oficial: pedir saldo a RH o confirmar exclusión,Activo en Asistencias; saldo en cero
+FUERA_ARCHIVO,Maria del Carmen Hernandez Gonzalez,1420549,Grupo Lefarma,Activo,Sí,No,,0,-8,0,0,8,8,8,0,,,,0,0,-8,0,No,No aplica,No está en el archivo oficial: pedir saldo a RH o confirmar exclusión,Activo en Asistencias; saldo distinto de cero
+FUERA_ARCHIVO,Maria Del Carmen Trejo Morales,1211596,Artricenter,Activo,Sí,No,,0,-3,-3,0,0,0,0,0,,,,-3,0,-3,0,No,No aplica,No está en el archivo oficial: pedir saldo a RH o confirmar exclusión,Activo en Asistencias; saldo distinto de cero
+FUERA_ARCHIVO,Martha Alicia Anaya Garcia,9000002,Artricenter,Activo,Sí,No,,0,0,0,0,0,0,0,0,,,,0,0,0,0,No,No aplica,No está en el archivo oficial: pedir saldo a RH o confirmar exclusión,Activo en Asistencias; saldo en cero
+FUERA_ARCHIVO,Melisa Carreño Rico,1012581,Artricenter,Activo,Sí,No,,0,0,0,0,0,0,0,0,,,,0,0,0,0,No,No aplica,No está en el archivo oficial: pedir saldo a RH o confirmar exclusión,Activo en Asistencias; saldo en cero
+FUERA_ARCHIVO,Miriam Nolasco Miranda,1033585,Artricenter,Activo,Sí,No,,0,0,0,0,0,0,0,0,,,,0,0,0,0,No,No aplica,No está en el archivo oficial: pedir saldo a RH o confirmar exclusión,Activo en Asistencias; saldo en cero
+FUERA_ARCHIVO,Noemi Gonzalez Morales,1427592,Grupo Lefarma,Activo,Sí,No,,0,-8,0,0,8,8,8,0,,,,0,0,-8,0,No,No aplica,No está en el archivo oficial: pedir saldo a RH o confirmar exclusión,Activo en Asistencias; saldo distinto de cero
+FUERA_ARCHIVO,Pedro Ortiz Jarquin,1718593,Asokam,Activo,Sí,No,,0,0,0,0,0,0,0,0,,,,0,0,0,0,No,No aplica,No está en el archivo oficial: pedir saldo a RH o confirmar exclusión,Activo en Asistencias; saldo en cero
+FUERA_ARCHIVO,Roberto Cruz Guerrero,1417563,Artricenter,Activo,Sí,No,,0,-8,0,0,8,8,8,0,,,,0,0,-8,0,No,No aplica,No está en el archivo oficial: pedir saldo a RH o confirmar exclusión,Activo en Asistencias; saldo distinto de cero
+FUERA_ARCHIVO,Yesenia Arteaga Islas,1114575,Artricenter,Activo,Sí,No,,0,0,0,0,0,0,0,0,,,,0,0,0,0,No,No aplica,No está en el archivo oficial: pedir saldo a RH o confirmar exclusión,Activo en Asistencias; saldo en cero
+BAJA_SIN_USUARIO,Angel Alberto Lucio Cisneros,1013530,Reumedika,Baja (status 100),No,Sí,0,,,,,,,,,,,,,,,,No,No aplica,Baja: validar finiquito / saldo residual,"Existe en Asistencias como inactivo (status 100), sin cuenta en Lefarma"
+BAJA_SIN_USUARIO,Elizabeth Estefani Monterrey Ramos,1113550,Reumedika,Baja (status 100),No,Sí,0,,,,,,,,,,,,,,,,No,No aplica,Baja: validar finiquito / saldo residual,"Existe en Asistencias como inactivo (status 100), sin cuenta en Lefarma"
+BAJA_SIN_USUARIO,Juan Manuel Zamora Loera,1427416,Asokam,Baja (status 100),No,Sí,2,,,,,,,,,,,,,,,,No,No aplica,Baja: validar finiquito / saldo residual,"Existe en Asistencias como inactivo (status 100), sin cuenta en Lefarma"
+BAJA_SIN_USUARIO,Jabnia Zaret Vargas Arteaga,1012503,Reumedika,Baja (status 100),No,Sí,3,,,,,,,,,,,,,,,,No,No aplica,Baja: validar finiquito / saldo residual,"Existe en Asistencias como inactivo (status 100), sin cuenta en Lefarma"
