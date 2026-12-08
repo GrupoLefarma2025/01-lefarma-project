@@ -6,6 +6,7 @@ using Lefarma.API.Domain.Interfaces.Config;
 using Lefarma.API.Domain.Interfaces.Rh;
 using Lefarma.API.Features.Config.Workflows;
 using Lefarma.API.Features.Config.Workflows.DTOs;
+using Lefarma.API.Features.Configuracion;
 using Lefarma.API.Features.Profile;
 using Lefarma.API.Features.Rh.Vacaciones;
 using Lefarma.API.Infrastructure.Data;
@@ -33,6 +34,7 @@ public class SolicitudPersonalFirmasService : BaseService, ISolicitudPersonalFir
     private readonly IJefeInmediatoResolver _jefeInmediatoResolver;
     private readonly IProfileService _profileService;
     private readonly IEmpleadoRepository _empleadoRepository;
+    private readonly IConfiguracionRuntimeService _configuracion;
     protected override string EntityName => "SolicitudPersonalFirma";
 
     public SolicitudPersonalFirmasService(
@@ -47,6 +49,7 @@ public class SolicitudPersonalFirmasService : BaseService, ISolicitudPersonalFir
         IJefeInmediatoResolver jefeInmediatoResolver,
         IProfileService profileService,
         IEmpleadoRepository empleadoRepository,
+        IConfiguracionRuntimeService configuracion,
         IWideEventAccessor wideEventAccessor) : base(wideEventAccessor)
     {
         _context = context;
@@ -60,6 +63,7 @@ public class SolicitudPersonalFirmasService : BaseService, ISolicitudPersonalFir
         _jefeInmediatoResolver = jefeInmediatoResolver;
         _profileService = profileService;
         _empleadoRepository = empleadoRepository;
+        _configuracion = configuracion;
     }
 
     public async Task<ErrorOr<FirmarResponse>> FirmarAsync(int idSolicitud, FirmarRequest request, int idUsuario)
@@ -382,7 +386,8 @@ public class SolicitudPersonalFirmasService : BaseService, ISolicitudPersonalFir
 
             if (pendiente > 0)
             {
-                var (inicio, fin, limite, numero) = VacacionesPeriodoHelper.CalcularPeriodo(fechaIngreso, solicitud.FechaFin.Value);
+                var mesesLimiteDisfrute = await VacacionesPeriodoHelper.ObtenerMesesLimiteDisfruteAsync(_configuracion);
+                var (inicio, fin, limite, numero) = VacacionesPeriodoHelper.CalcularPeriodo(fechaIngreso, solicitud.FechaFin.Value, mesesLimiteDisfrute);
 
                 periodoUsado = await _context.SaldosVacacionesPeriodos
                     .FirstOrDefaultAsync(s => s.IdUsuario == idUsuarioSolicitante && s.FechaInicioPeriodo == inicio && s.Activo);

@@ -63,6 +63,13 @@ export interface SaldoVacacionesResponse {
   diasTomados: number;
   diasPendientes: number;
   diasPendientesTotal: number;
+  diasTomadosTotal: number;
+  diasCompensadosTotal: number;
+  diasAjustadosTotal: number;
+  diasAjustadosArrastreTotal: number;
+  periodosIncluidos: number;
+  diasPorVencer: number;
+  fechaLimiteVencimiento?: string | null;
   activo: boolean;
 }
 

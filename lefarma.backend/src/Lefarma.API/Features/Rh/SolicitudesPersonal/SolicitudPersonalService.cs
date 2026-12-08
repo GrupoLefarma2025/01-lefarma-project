@@ -8,6 +8,7 @@ using Lefarma.API.Domain.Interfaces.Rh;
 using Lefarma.API.Domain.ValueObjects.Config;
 using Lefarma.API.Features.Config.Workflows.DTOs;
 using Lefarma.API.Features.Config.Workflows.Handlers;
+using Lefarma.API.Features.Configuracion;
 using Lefarma.API.Features.Profile;
 using Lefarma.API.Features.Rh.IncidenciasChecado;
 using Lefarma.API.Features.Rh.IncidenciasChecado.DTOs;
@@ -44,8 +45,18 @@ namespace Lefarma.API.Features.Rh.SolicitudesPersonal
         private readonly IIncidenciasChecadoService _incidenciasChecadoService;
         private readonly IProfileService _profileService;
         private readonly HandlerConditionEvaluator _handlerConditionEvaluator;
+        private readonly IConfiguracionRuntimeService _configuracion;
         private readonly int _limiteDescuentosJustificadosMes;
+        private static readonly string[] EstadosTerminados = ["CERRADA", "CANCELADA", "RECHAZADA"];
         protected override string EntityName => "SolicitudPersonal";
+
+        private sealed record ConsultaPreparada(
+            IQueryable<SolicitudPersonal> Consulta,
+            List<int> PasosParticipante,
+            HashSet<int> PasosConJefeInmediato,
+            HashSet<int> UsuariosDelJefe,
+            DateTime? PeriodoDesde,
+            DateTime? PeriodoHasta);
 
         public SolicitudPersonalService(
             IAdminRepository adminRepository,
@@ -61,6 +72,7 @@ namespace Lefarma.API.Features.Rh.SolicitudesPersonal
             IIncidenciasChecadoService incidenciasChecadoService,
             IProfileService profileService,
             HandlerConditionEvaluator handlerConditionEvaluator,
+            IConfiguracionRuntimeService configuracion,
             IOptions<SolicitudesPersonalSettings> solicitudesSettings,
             IWideEventAccessor wideEventAccessor)
             : base(wideEventAccessor)
@@ -77,6 +89,7 @@ namespace Lefarma.API.Features.Rh.SolicitudesPersonal
             _incidenciasChecadoService = incidenciasChecadoService;
             _profileService = profileService;
             _handlerConditionEvaluator = handlerConditionEvaluator;
+            _configuracion = configuracion;
             _adminRepository = adminRepository;
             _limiteDescuentosJustificadosMes = Math.Max(1, solicitudesSettings.Value.LimiteDescuentosJustificadosMes);
         }
@@ -108,341 +121,18 @@ namespace Lefarma.API.Features.Rh.SolicitudesPersonal
         {
             try
             {
-                var q = _repository.GetQueryable()
-                    .Include(x => x.Estado)
-                    .Include(x => x.Empresa)
-                    .Include(x => x.Sucursal)
-                    .Include(x => x.Area)
-                    .Include(x => x.TipoSolicitud)
-                    .AsQueryable();
-
-                if (request.IdEmpresa.HasValue)
-                    q = q.Where(x => x.IdEmpresa == request.IdEmpresa.Value);
-                if (request.IdSucursal.HasValue)
-                    q = q.Where(x => x.IdSucursal == request.IdSucursal.Value);
-                if (request.IdArea.HasValue)
-                    q = q.Where(x => x.IdArea == request.IdArea.Value);
-                if (request.IdEstado.HasValue)
-                    q = q.Where(x => x.IdEstado == request.IdEstado.Value);
-                if (request.IdUsuarioCreador.HasValue)
-                    q = q.Where(x => x.IdUsuarioCreador == request.IdUsuarioCreador.Value);
-                if (request.IdUsuarioSolicitante.HasValue)
-                    q = q.Where(x => x.IdUsuarioSolicitante == request.IdUsuarioSolicitante.Value);
-                if (request.IdTipoSolicitud.HasValue)
-                    q = q.Where(x => x.IdTipoSolicitud == request.IdTipoSolicitud.Value);
-
-                if (!string.IsNullOrWhiteSpace(request.Categoria) && int.TryParse(request.Categoria, out var categoriaInt))
-                    q = q.Where(x => x.TipoSolicitud != null && (int)x.TipoSolicitud.Categoria == categoriaInt);
-
-                if (!string.IsNullOrWhiteSpace(request.Estados))
-                {
-                    var estados = request.Estados
-                        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                        .Select(e => e.ToUpperInvariant())
-                        .Where(e => !string.IsNullOrWhiteSpace(e))
-                        .ToList();
-                    q = q.Where(x => x.Estado != null && x.Estado.Codigo != null && estados.Contains(x.Estado.Codigo!.ToUpper()));
-                }
-
-                if (!string.IsNullOrWhiteSpace(request.IdsEstados))
-                {
-                    var idsEstados = request.IdsEstados
-                        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                        .Select(v => int.TryParse(v, out var id) ? id : (int?)null)
-                        .Where(id => id.HasValue)
-                        .Select(id => id!.Value)
-                        .ToList();
-                    if (idsEstados.Count > 0)
-                        q = q.Where(x => idsEstados.Contains(x.IdEstado));
-                }
-
-                if (request.FechaCreacionDesde.HasValue)
-                {
-                    var desde = request.FechaCreacionDesde.Value.Date;
-                    q = q.Where(x => x.FechaCreacion.Date >= desde);
-                }
-                if (request.FechaCreacionHasta.HasValue)
-                {
-                    var hasta = request.FechaCreacionHasta.Value.Date;
-                    q = q.Where(x => x.FechaCreacion.Date <= hasta);
-                }
-
-                if (request.FechaDiasDesde.HasValue || request.FechaDiasHasta.HasValue)
-                {
-                    var desde = request.FechaDiasDesde?.Date;
-                    var hasta = request.FechaDiasHasta?.Date;
-
-                    if (desde.HasValue && hasta.HasValue)
-                    {
-                        var d = desde.Value;
-                        var h = hasta.Value;
-                        q = q.Where(x =>
-                            x.FechaInicio.HasValue && x.FechaInicio.Value.Date <= h &&
-                            (x.FechaFin.HasValue ? x.FechaFin.Value.Date >= d : x.FechaInicio.Value.Date >= d));
-                    }
-                    else if (desde.HasValue)
-                    {
-                        var d = desde.Value;
-                        q = q.Where(x =>
-                            (x.FechaInicio.HasValue && x.FechaInicio.Value.Date >= d) ||
-                            (x.FechaFin.HasValue && x.FechaFin.Value.Date >= d));
-                    }
-                    else if (hasta.HasValue)
-                    {
-                        var h = hasta.Value;
-                        q = q.Where(x =>
-                            (x.FechaInicio.HasValue && x.FechaInicio.Value.Date <= h) ||
-                            (x.FechaFin.HasValue && x.FechaFin.Value.Date <= h));
-                    }
-                }
-
-                if (!string.IsNullOrWhiteSpace(request.Busqueda))
-                {
-                    var term = request.Busqueda.Trim();
-                    q = q.Where(x => x.Folio != null && x.Folio.Contains(term));
-                }
-
-                DateTime? periodoDesde = null;
-                DateTime? periodoHasta = null;
-                if (!string.IsNullOrWhiteSpace(request.Periodo) &&
-                    !string.Equals(request.Periodo, "personalizado", StringComparison.OrdinalIgnoreCase))
-                {
-                    var (inicio, fin) = CalcularRangoPeriodo(request.Periodo);
-                    periodoDesde = inicio.Date;
-                    periodoHasta = fin.Date;
-                }
-                else if (request.FechaInicio.HasValue || request.FechaFin.HasValue)
-                {
-                    periodoDesde = request.FechaInicio?.Date;
-                    periodoHasta = request.FechaFin?.Date;
-                }
-
+                var preparada = await PrepararConsultaAsync(request, idUsuario, rolesUsuario, puedeVerTodas);
                 var esListaPendientes = request.SoloPendientes && !(puedeVerTodas && request.VerTodas);
+                var consulta = AplicarGrupoEstados(preparada, esListaPendientes, idUsuario);
+                var (items, totalCount) = await ObtenerPaginaAsync(consulta, request);
 
-                if (!esListaPendientes)
-                {
-                    if (periodoDesde.HasValue)
-                    {
-                        var desde = periodoDesde.Value;
-                        q = q.Where(x => (x.FechaModificacion ?? x.FechaCreacion).Date >= desde);
-                    }
-                    if (periodoHasta.HasValue)
-                    {
-                        var hasta = periodoHasta.Value;
-                        q = q.Where(x => (x.FechaModificacion ?? x.FechaCreacion).Date <= hasta);
-                    }
-                }
-
-                HashSet<int>? idsUsuarioEmpleado = null;
-                HashSet<int>? idsUsuarioNomina = null;
-
-                if (!string.IsNullOrWhiteSpace(request.Nombre) ||
-                    !string.IsNullOrWhiteSpace(request.Departamento) ||
-                    !string.IsNullOrWhiteSpace(request.Puesto))
-                {
-                    var ids = await _empleadoRepository.ResolverIdsUsuarioPorFiltroEmpleadoAsync(
-                        request.Nombre, null, request.Departamento, request.Puesto);
-                    idsUsuarioEmpleado = ids.Count > 0 ? new HashSet<int>(ids) : new HashSet<int>();
-                }
-
-                if (request.Nomina.HasValue)
-                {
-                    var idUsuarioPorNomina = await _empleadoRepository.ResolverIdUsuarioPorNominaAsync(request.Nomina.Value);
-                    idsUsuarioNomina = idUsuarioPorNomina.HasValue
-                        ? new HashSet<int> { idUsuarioPorNomina.Value }
-                        : new HashSet<int>();
-                }
-
-                if (idsUsuarioEmpleado != null || idsUsuarioNomina != null)
-                {
-                    var sets = new List<HashSet<int>>();
-                    if (idsUsuarioEmpleado != null) sets.Add(idsUsuarioEmpleado);
-                    if (idsUsuarioNomina != null) sets.Add(idsUsuarioNomina);
-
-                    if (sets.Any(s => s.Count == 0))
-                    {
-                        q = q.Where(x => false);
-                    }
-                    else
-                    {
-                        var ids = new HashSet<int>(sets[0]);
-                        for (var i = 1; i < sets.Count; i++)
-                            ids.IntersectWith(sets[i]);
-
-                        if (ids.Count > 0)
-                            q = q.Where(x => ids.Contains(x.IdUsuarioSolicitante ?? x.IdUsuarioCreador));
-                        else
-                            q = q.Where(x => false);
-                    }
-                }
-
-                if (!puedeVerTodas || (puedeVerTodas && !request.VerTodas))
-                {
-                    var rolesLista = rolesUsuario.ToList();
-
-                    var pasosParticipante = await _context.WorkflowParticipantes
-                        .Where(p => p.Activo && (
-                            p.IdUsuario == idUsuario ||
-                            (p.IdRol != null && rolesLista.Contains(p.IdRol.Value))
-                        ))
-                        .Select(p => p.IdPaso)
-                        .Distinct()
-                        .ToListAsync();
-
-                    var pasosConJefeInmediato = await _context.WorkflowParticipantes
-                        .Where(p => p.Activo && p.RequiereJefeInmediato)
-                        .GroupBy(p => p.IdPaso)
-                        .Select(g => new { IdPaso = g.Key, Nivel = g.Min(p => p.NivelJefe ?? 1) })
-                        .ToListAsync();
-
-                    var nivelPorPaso = pasosConJefeInmediato.ToDictionary(x => x.IdPaso, x => x.Nivel);
-                    var pasosConJefeInmediatoIds = nivelPorPaso.Keys.ToHashSet();
-
-                    var usuariosDelJefe = new HashSet<int>();
-
-                    if (nivelPorPaso.Count > 0)
-                    {
-                        var solicitantesEnPasosJefe = await _context.SolicitudesPersonal
-                            .Where(s => pasosConJefeInmediatoIds.Contains(s.IdPasoActual ?? 0))
-                            .Select(s => new
-                            {
-                                IdUsuarioJefe = s.IdUsuarioSolicitante ?? s.IdUsuarioCreador,
-                                s.IdPasoActual,
-                                s.IdWorkflow
-                            })
-                            .Distinct()
-                            .ToListAsync();
-
-                        var jefePorSolicitud = await _jefeInmediatoResolver.ResolverJefesEfectivosAsync(
-                            solicitantesEnPasosJefe
-                                .Where(s => s.IdPasoActual.HasValue && nivelPorPaso.ContainsKey(s.IdPasoActual.Value))
-                                .Select(s => (s.IdWorkflow, s.IdUsuarioJefe, nivelPorPaso[s.IdPasoActual!.Value])));
-
-                        foreach (var s in solicitantesEnPasosJefe)
-                        {
-                            if (!s.IdPasoActual.HasValue)
-                                continue;
-                            if (!nivelPorPaso.TryGetValue(s.IdPasoActual.Value, out var nivel))
-                                continue;
-
-                            var jefe = jefePorSolicitud[(s.IdWorkflow, s.IdUsuarioJefe, nivel)];
-
-                            if (jefe.IdUsuario.HasValue && jefe.IdUsuario.Value == idUsuario)
-                                usuariosDelJefe.Add(s.IdUsuarioJefe);
-                        }
-                    }
-
-                    q = q.Where(x =>
-                        x.IdUsuarioCreador == idUsuario ||
-                        (x.IdUsuarioSolicitante ?? x.IdUsuarioCreador) == idUsuario ||
-                        (
-                            x.IdPasoActual != null &&
-                            pasosConJefeInmediatoIds.Contains(x.IdPasoActual.Value) &&
-                            usuariosDelJefe.Contains(x.IdUsuarioSolicitante ?? x.IdUsuarioCreador)
-                        ) ||
-                        (
-                            pasosParticipante.Contains(x.IdPasoActual ?? 0) &&
-                            x.IdEstado != 1 
-                        )
-                    );
-
-                    if (esListaPendientes)
-                    {
-                        var inicioMesAnterior = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1).AddMonths(-1);
-                        var desdeRango = periodoDesde ?? new DateTime(1900, 1, 1);
-                        var hastaRango = periodoHasta ?? new DateTime(9999, 12, 31);
-                        var estadosTerminales = new[] { "CERRADA", "CANCELADA", "RECHAZADA" };
-
-                        q = q.Where(x =>
-                            x.Estado != null && x.Estado.Codigo != null &&
-                            !estadosTerminales.Contains(x.Estado.Codigo!.ToUpper()) &&
-                            (
-                                ((x.FechaModificacion ?? x.FechaCreacion).Date >= desdeRango &&
-                                 (x.FechaModificacion ?? x.FechaCreacion).Date <= hastaRango) ||
-                                (
-                                    (x.IdUsuarioCreador == idUsuario ||
-                                     (x.IdUsuarioSolicitante ?? x.IdUsuarioCreador) == idUsuario) &&
-                                    (x.FechaModificacion ?? x.FechaCreacion).Date >= inicioMesAnterior
-                                ) ||
-                                (
-                                    x.IdPasoActual != null &&
-                                    pasosConJefeInmediatoIds.Contains(x.IdPasoActual.Value) &&
-                                    usuariosDelJefe.Contains(x.IdUsuarioSolicitante ?? x.IdUsuarioCreador)
-                                ) ||
-                                (
-                                    pasosParticipante.Contains(x.IdPasoActual ?? 0) &&
-                                    x.IdEstado != 1
-                                )
-                            )
-                        );
-                    }
-                }
-
-                var page = Math.Max(1, request.Page);
-                var pageSize = Math.Clamp(request.PageSize, 1, 100);
-                var totalCount = await q.CountAsync();
-
-                if (request.SoloConteo)
-                {
-                    EnrichWideEvent("GetConteo", count: totalCount);
-                    return new PagedResult<SolicitudPersonalResponse>
-                    {
-                        Items = [],
-                        TotalCount = totalCount,
-                        Page = page,
-                        PageSize = pageSize,
-                    };
-                }
-
-                q = request.OrderBy?.ToLower() switch
-                {
-                    "folio" => request.OrderDirection?.ToLower() == "asc"
-                        ? q.OrderBy(x => x.Folio)
-                        : q.OrderByDescending(x => x.Folio),
-                    "fechacreacion" => request.OrderDirection?.ToLower() == "asc"
-                        ? q.OrderBy(x => x.FechaCreacion)
-                        : q.OrderByDescending(x => x.FechaCreacion),
-                    _ => q.OrderByDescending(x => x.FechaCreacion)
-                };
-
-                var items = await q
-                    .Skip((page - 1) * pageSize)
-                    .Take(pageSize)
-                    .ToListAsync();
-
-                var userIds = items.Select(o => o.IdUsuarioCreador)
-                    .Concat(items.Select(o => o.IdUsuarioSolicitante ?? o.IdUsuarioCreador))
-                    .Distinct()
-                    .ToList();
-                var usuariosInfo = await _asokamContext.Usuarios.AsNoTracking()
-                    .Where(u => userIds.Contains(u.IdUsuario))
-                    .ToDictionaryAsync(u => u.IdUsuario, u => new RhMappings.UsuarioInfo(u.NombreCompleto ?? u.SamAccountName ?? $"Usuario {u.IdUsuario}", u.Puesto));
-
-                var empleadosInfo = await ObtenerEmpleadosAsistenciasAsync(userIds);
-
-                var pasoIds = items.Select(o => o.IdPasoActual).Distinct().ToList();
-
-                var pasoNombre = pasoIds.Any()
-                    ? await _context.WorkflowPasos
-                        .Where(u => pasoIds.Contains(u.IdPaso))
-                        .Select(p => p.NombrePaso)
-                        .FirstOrDefaultAsync()
-                    : null;
-
-                var result = new List<SolicitudPersonalResponse>();
-                foreach (var item in items)
-                {
-                    var dto = item.ToResponse(item.TipoSolicitud, usuariosInfo, pasoNombre, item.Estado?.Codigo, empleadosInfo);
-                    result.Add(dto);
-                }
-
-                EnrichWideEvent("GetAll", count: result.Count);
+                EnrichWideEvent("GetAll", count: items.Count);
                 return new PagedResult<SolicitudPersonalResponse>
                 {
-                    Items = result,
+                    Items = items,
                     TotalCount = totalCount,
-                    Page = page,
-                    PageSize = pageSize,
+                    Page = Math.Max(1, request.Page),
+                    PageSize = Math.Clamp(request.PageSize, 1, 100),
                 };
             }
             catch (Exception ex)
@@ -450,6 +140,513 @@ namespace Lefarma.API.Features.Rh.SolicitudesPersonal
                 EnrichWideEvent("GetAll", exception: ex);
                 return CommonErrors.DatabaseError("obtener las solicitudes de personal");
             }
+        }
+
+        public async Task<ErrorOr<SolicitudPersonalBandejaResponse>> GetBandejaAsync(
+            SolicitudPersonalRequest request, int idUsuario, IEnumerable<int> rolesUsuario, bool puedeVerTodas)
+        {
+            try
+            {
+                var preparada = await PrepararConsultaAsync(
+                    request, idUsuario, rolesUsuario, puedeVerTodas);
+                var esListaPendientes = request.SoloPendientes && !(puedeVerTodas && request.VerTodas);
+                var consulta = AplicarGrupoEstados(preparada, esListaPendientes, idUsuario);
+                var (items, totalCount) = await ObtenerPaginaAsync(consulta, request);
+                var resumen = await CalcularResumenAsync(
+                    request, consulta, preparada.PasosParticipante, totalCount);
+                var page = Math.Max(1, request.Page);
+                var pageSize = Math.Clamp(request.PageSize, 1, 100);
+
+                EnrichWideEvent("GetBandeja", additionalContext: new Dictionary<string, object>
+                {
+                    ["page"] = page,
+                    ["pageSize"] = pageSize,
+                    ["totalCount"] = totalCount
+                });
+
+                return new SolicitudPersonalBandejaResponse
+                {
+                    Items = items,
+                    TotalCount = totalCount,
+                    Page = page,
+                    PageSize = pageSize,
+                    Resumen = resumen,
+                };
+            }
+            catch (Exception ex)
+            {
+                EnrichWideEvent("GetBandeja", exception: ex);
+                return CommonErrors.DatabaseError("obtener la bandeja de solicitudes de personal");
+            }
+        }
+
+        public async Task<ErrorOr<SolicitudesPersonalConteosResponse>> GetConteosAsync(
+            int idUsuario, IEnumerable<int> rolesUsuario, bool puedeVerTodas)
+        {
+            try
+            {
+                var request = new SolicitudPersonalRequest
+                {
+                    VerTodas = false,
+                };
+                var preparada = await PrepararConsultaAsync(
+                    request, idUsuario, rolesUsuario, puedeVerTodas);
+
+                var pendientes = await AplicarGrupoEstados(preparada, true, idUsuario).CountAsync();
+                var terminadas = await AplicarGrupoTerminadas(
+                    AplicarGrupoEstados(preparada, false, idUsuario)).CountAsync();
+
+                EnrichWideEvent("GetConteos", additionalContext: new Dictionary<string, object>
+                {
+                    ["pendientes"] = pendientes,
+                    ["terminadas"] = terminadas
+                });
+
+                return new SolicitudesPersonalConteosResponse
+                {
+                    Pendientes = pendientes,
+                    Terminadas = terminadas,
+                };
+            }
+            catch (Exception ex)
+            {
+                EnrichWideEvent("GetConteos", exception: ex);
+                return CommonErrors.DatabaseError("contar las solicitudes de personal");
+            }
+        }
+
+        private async Task<ConsultaPreparada> PrepararConsultaAsync(
+            SolicitudPersonalRequest request, int idUsuario, IEnumerable<int> rolesUsuario, bool puedeVerTodas)
+        {
+            var q = _repository.GetQueryable().AsQueryable();
+            var pasosParticipante = new List<int>();
+            var pasosConJefeInmediatoIds = new HashSet<int>();
+            var usuariosDelJefe = new HashSet<int>();
+
+            if (request.IdEmpresa.HasValue)
+                q = q.Where(x => x.IdEmpresa == request.IdEmpresa.Value);
+            if (request.IdSucursal.HasValue)
+                q = q.Where(x => x.IdSucursal == request.IdSucursal.Value);
+            if (request.IdArea.HasValue)
+                q = q.Where(x => x.IdArea == request.IdArea.Value);
+            if (request.IdEstado.HasValue)
+                q = q.Where(x => x.IdEstado == request.IdEstado.Value);
+            if (request.IdUsuarioCreador.HasValue)
+                q = q.Where(x => x.IdUsuarioCreador == request.IdUsuarioCreador.Value);
+            if (request.IdUsuarioSolicitante.HasValue)
+                q = q.Where(x => x.IdUsuarioSolicitante == request.IdUsuarioSolicitante.Value);
+            if (request.IdTipoSolicitud.HasValue)
+                q = q.Where(x => x.IdTipoSolicitud == request.IdTipoSolicitud.Value);
+
+            if (!string.IsNullOrWhiteSpace(request.Categoria) && int.TryParse(request.Categoria, out var categoriaInt))
+                q = q.Where(x => x.TipoSolicitud != null && (int)x.TipoSolicitud.Categoria == categoriaInt);
+
+            if (!string.IsNullOrWhiteSpace(request.Estados))
+            {
+                var estados = request.Estados
+                    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Select(e => e.ToUpperInvariant())
+                    .Where(e => !string.IsNullOrWhiteSpace(e))
+                    .ToList();
+                q = q.Where(x => x.Estado != null && x.Estado.Codigo != null && estados.Contains(x.Estado.Codigo!.ToUpper()));
+            }
+
+            if (!string.IsNullOrWhiteSpace(request.IdsEstados))
+            {
+                var idsEstados = request.IdsEstados
+                    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Select(v => int.TryParse(v, out var id) ? id : (int?)null)
+                    .Where(id => id.HasValue)
+                    .Select(id => id!.Value)
+                    .ToList();
+                if (idsEstados.Count > 0)
+                    q = q.Where(x => idsEstados.Contains(x.IdEstado));
+            }
+
+            if (request.FechaCreacionDesde.HasValue)
+            {
+                var desde = request.FechaCreacionDesde.Value.Date;
+                q = q.Where(x => x.FechaCreacion.Date >= desde);
+            }
+            if (request.FechaCreacionHasta.HasValue)
+            {
+                var hasta = request.FechaCreacionHasta.Value.Date;
+                q = q.Where(x => x.FechaCreacion.Date <= hasta);
+            }
+
+            if (request.FechaDiasDesde.HasValue || request.FechaDiasHasta.HasValue)
+            {
+                var desde = request.FechaDiasDesde?.Date;
+                var hasta = request.FechaDiasHasta?.Date;
+
+                if (desde.HasValue && hasta.HasValue)
+                {
+                    var d = desde.Value;
+                    var h = hasta.Value;
+                    q = q.Where(x =>
+                        x.FechaInicio.HasValue && x.FechaInicio.Value.Date <= h &&
+                        (x.FechaFin.HasValue ? x.FechaFin.Value.Date >= d : x.FechaInicio.Value.Date >= d));
+                }
+                else if (desde.HasValue)
+                {
+                    var d = desde.Value;
+                    q = q.Where(x =>
+                        (x.FechaInicio.HasValue && x.FechaInicio.Value.Date >= d) ||
+                        (x.FechaFin.HasValue && x.FechaFin.Value.Date >= d));
+                }
+                else if (hasta.HasValue)
+                {
+                    var h = hasta.Value;
+                    q = q.Where(x =>
+                        (x.FechaInicio.HasValue && x.FechaInicio.Value.Date <= h) ||
+                        (x.FechaFin.HasValue && x.FechaFin.Value.Date <= h));
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(request.Busqueda))
+            {
+                var term = request.Busqueda.Trim();
+                if (term.Length >= 2)
+                {
+                    var idsUsuarios = await _asokamContext.Usuarios
+                        .AsNoTracking()
+                        .Where(u =>
+                            (u.NombreCompleto != null && u.NombreCompleto.Contains(term)) ||
+                            (u.SamAccountName != null && u.SamAccountName.Contains(term)))
+                        .Select(u => u.IdUsuario)
+                        .ToListAsync();
+
+                    q = q.Where(x =>
+                        (x.Folio != null && x.Folio.Contains(term)) ||
+                        idsUsuarios.Contains(x.IdUsuarioSolicitante ?? x.IdUsuarioCreador) ||
+                        idsUsuarios.Contains(x.IdUsuarioCreador));
+                }
+                else
+                {
+                    q = q.Where(x => x.Folio != null && x.Folio.Contains(term));
+                }
+            }
+
+            DateTime? periodoDesde = null;
+            DateTime? periodoHasta = null;
+            if (!string.IsNullOrWhiteSpace(request.Periodo) &&
+                !string.Equals(request.Periodo, "personalizado", StringComparison.OrdinalIgnoreCase))
+            {
+                var (inicio, fin) = CalcularRangoPeriodo(request.Periodo);
+                periodoDesde = inicio.Date;
+                periodoHasta = fin.Date;
+            }
+            else if (request.FechaInicio.HasValue || request.FechaFin.HasValue)
+            {
+                periodoDesde = request.FechaInicio?.Date;
+                periodoHasta = request.FechaFin?.Date;
+            }
+
+            HashSet<int>? idsUsuarioEmpleado = null;
+            HashSet<int>? idsUsuarioNomina = null;
+
+            if (!string.IsNullOrWhiteSpace(request.Nombre) ||
+                !string.IsNullOrWhiteSpace(request.Departamento) ||
+                !string.IsNullOrWhiteSpace(request.Puesto))
+            {
+                var ids = await _empleadoRepository.ResolverIdsUsuarioPorFiltroEmpleadoAsync(
+                    request.Nombre, null, request.Departamento, request.Puesto);
+                idsUsuarioEmpleado = ids.Count > 0 ? new HashSet<int>(ids) : new HashSet<int>();
+            }
+
+            if (request.Nomina.HasValue)
+            {
+                var idUsuarioPorNomina = await _empleadoRepository.ResolverIdUsuarioPorNominaAsync(request.Nomina.Value);
+                idsUsuarioNomina = idUsuarioPorNomina.HasValue
+                    ? new HashSet<int> { idUsuarioPorNomina.Value }
+                    : new HashSet<int>();
+            }
+
+            if (idsUsuarioEmpleado != null || idsUsuarioNomina != null)
+            {
+                var sets = new List<HashSet<int>>();
+                if (idsUsuarioEmpleado != null) sets.Add(idsUsuarioEmpleado);
+                if (idsUsuarioNomina != null) sets.Add(idsUsuarioNomina);
+
+                if (sets.Any(s => s.Count == 0))
+                {
+                    q = q.Where(x => false);
+                }
+                else
+                {
+                    var ids = new HashSet<int>(sets[0]);
+                    for (var i = 1; i < sets.Count; i++)
+                        ids.IntersectWith(sets[i]);
+
+                    if (ids.Count > 0)
+                        q = q.Where(x => ids.Contains(x.IdUsuarioSolicitante ?? x.IdUsuarioCreador));
+                    else
+                        q = q.Where(x => false);
+                }
+            }
+
+            if (!puedeVerTodas || (puedeVerTodas && !request.VerTodas))
+            {
+                var rolesLista = rolesUsuario.ToList();
+
+                pasosParticipante = await _context.WorkflowParticipantes
+                    .Where(p => p.Activo && (
+                        p.IdUsuario == idUsuario ||
+                        (p.IdRol != null && rolesLista.Contains(p.IdRol.Value))
+                    ))
+                    .Select(p => p.IdPaso)
+                    .Distinct()
+                    .ToListAsync();
+
+                var pasosConJefeInmediato = await _context.WorkflowParticipantes
+                    .Where(p => p.Activo && p.RequiereJefeInmediato)
+                    .GroupBy(p => p.IdPaso)
+                    .Select(g => new { IdPaso = g.Key, Nivel = g.Min(p => p.NivelJefe ?? 1) })
+                    .ToListAsync();
+
+                var nivelPorPaso = pasosConJefeInmediato.ToDictionary(x => x.IdPaso, x => x.Nivel);
+                pasosConJefeInmediatoIds = nivelPorPaso.Keys.ToHashSet();
+
+                if (nivelPorPaso.Count > 0)
+                {
+                    var solicitantesEnPasosJefe = await _context.SolicitudesPersonal
+                        .Where(s => pasosConJefeInmediatoIds.Contains(s.IdPasoActual ?? 0))
+                        .Select(s => new
+                        {
+                            IdUsuarioJefe = s.IdUsuarioSolicitante ?? s.IdUsuarioCreador,
+                            s.IdPasoActual,
+                            s.IdWorkflow
+                        })
+                        .Distinct()
+                        .ToListAsync();
+
+                    var clavesJefe = new List<(int IdWorkflow, int IdUsuario, int Nivel)>();
+
+                    foreach (var s in solicitantesEnPasosJefe)
+                    {
+                        if (!s.IdPasoActual.HasValue)
+                            continue;
+                        if (!nivelPorPaso.TryGetValue(s.IdPasoActual.Value, out var nivel))
+                            continue;
+
+                        clavesJefe.Add((s.IdWorkflow, s.IdUsuarioJefe, nivel));
+                    }
+
+                    var clavesDistintas = clavesJefe.Distinct().ToList();
+                    var jefesPorClave = await _jefeInmediatoResolver
+                        .ResolverJefesEfectivosAsync(clavesDistintas);
+
+                    foreach (var clave in clavesDistintas)                    {
+                        if (jefesPorClave.TryGetValue(clave, out var jefe)
+                            && jefe.IdUsuario.HasValue
+                            && jefe.IdUsuario.Value == idUsuario)
+                        {
+                            usuariosDelJefe.Add(clave.IdUsuario);
+                        }
+                    }
+                }
+
+                q = q.Where(x =>
+                    x.IdUsuarioCreador == idUsuario ||
+                    (x.IdUsuarioSolicitante ?? x.IdUsuarioCreador) == idUsuario ||
+                    (
+                        x.IdPasoActual != null &&
+                        pasosConJefeInmediatoIds.Contains(x.IdPasoActual.Value) &&
+                        usuariosDelJefe.Contains(x.IdUsuarioSolicitante ?? x.IdUsuarioCreador)
+                    ) ||
+                    (
+                        pasosParticipante.Contains(x.IdPasoActual ?? 0) &&
+                        x.IdEstado != 1
+                    )
+                );
+
+            }
+
+            return new ConsultaPreparada(
+                q,
+                pasosParticipante,
+                pasosConJefeInmediatoIds,
+                usuariosDelJefe,
+                periodoDesde,
+                periodoHasta);
+        }
+
+        private static IQueryable<SolicitudPersonal> AplicarGrupoEstados(
+            ConsultaPreparada preparada, bool esListaPendientes, int idUsuario)
+        {
+            var q = preparada.Consulta;
+
+            if (esListaPendientes)
+            {
+                var inicioMesAnterior = new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1).AddMonths(-1);
+                var desdeRango = preparada.PeriodoDesde ?? new DateTime(1900, 1, 1);
+                var hastaRango = preparada.PeriodoHasta ?? new DateTime(9999, 12, 31);
+
+                return q.Where(x =>
+                    x.Estado != null && x.Estado.Codigo != null &&
+                    !EstadosTerminados.Contains(x.Estado.Codigo!.ToUpper()) &&
+                    (
+                        ((x.FechaModificacion ?? x.FechaCreacion).Date >= desdeRango &&
+                         (x.FechaModificacion ?? x.FechaCreacion).Date <= hastaRango) ||
+                        (
+                            (x.IdUsuarioCreador == idUsuario ||
+                             (x.IdUsuarioSolicitante ?? x.IdUsuarioCreador) == idUsuario) &&
+                            (x.FechaModificacion ?? x.FechaCreacion).Date >= inicioMesAnterior
+                        ) ||
+                        (
+                            x.IdPasoActual != null &&
+                            preparada.PasosConJefeInmediato.Contains(x.IdPasoActual.Value) &&
+                            preparada.UsuariosDelJefe.Contains(x.IdUsuarioSolicitante ?? x.IdUsuarioCreador)
+                        ) ||
+                        (
+                            preparada.PasosParticipante.Contains(x.IdPasoActual ?? 0) &&
+                            x.IdEstado != 1
+                        )
+                    )
+                );
+            }
+
+            if (preparada.PeriodoDesde.HasValue)
+            {
+                var desde = preparada.PeriodoDesde.Value;
+                q = q.Where(x => (x.FechaModificacion ?? x.FechaCreacion).Date >= desde);
+            }
+            if (preparada.PeriodoHasta.HasValue)
+            {
+                var hasta = preparada.PeriodoHasta.Value;
+                q = q.Where(x => (x.FechaModificacion ?? x.FechaCreacion).Date <= hasta);
+            }
+
+            return q;
+        }
+
+        private static IQueryable<SolicitudPersonal> AplicarGrupoTerminadas(
+            IQueryable<SolicitudPersonal> q)
+        {
+            return q.Where(x =>
+                x.Estado != null &&
+                x.Estado.Codigo != null &&
+                EstadosTerminados.Contains(x.Estado.Codigo.ToUpper()));
+        }
+
+        private async Task<(List<SolicitudPersonalResponse> Items, int TotalCount)> ObtenerPaginaAsync(
+            IQueryable<SolicitudPersonal> consulta, SolicitudPersonalRequest request)
+        {
+            var page = Math.Max(1, request.Page);
+            var pageSize = Math.Clamp(request.PageSize, 1, 100);
+            var totalCount = await consulta.CountAsync();
+
+            if (request.SoloConteo)
+            {
+                EnrichWideEvent("GetConteo", count: totalCount);
+                return ([], totalCount);
+            }
+
+            var q = request.OrderBy?.ToLower() switch
+            {
+                "folio" => request.OrderDirection?.ToLower() == "asc"
+                    ? consulta.OrderBy(x => x.Folio)
+                    : consulta.OrderByDescending(x => x.Folio),
+                "fechacreacion" => request.OrderDirection?.ToLower() == "asc"
+                    ? consulta.OrderBy(x => x.FechaCreacion)
+                    : consulta.OrderByDescending(x => x.FechaCreacion),
+                _ => consulta.OrderByDescending(x => x.FechaCreacion)
+            };
+
+            var items = await q
+                .AsNoTracking()
+                .Include(x => x.Estado)
+                .Include(x => x.Empresa)
+                .Include(x => x.Sucursal)
+                .Include(x => x.Area)
+                .Include(x => x.TipoSolicitud)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync();
+
+            var userIds = items.Select(o => o.IdUsuarioCreador)
+                .Concat(items.Select(o => o.IdUsuarioSolicitante ?? o.IdUsuarioCreador))
+                .Distinct()
+                .ToList();
+            var usuariosInfo = await _asokamContext.Usuarios.AsNoTracking()
+                .Where(u => userIds.Contains(u.IdUsuario))
+                .ToDictionaryAsync(u => u.IdUsuario, u => new RhMappings.UsuarioInfo(u.NombreCompleto ?? u.SamAccountName ?? $"Usuario {u.IdUsuario}", u.Puesto));
+
+            var empleadosInfo = await ObtenerEmpleadosAsistenciasAsync(userIds);
+
+            var pasoIds = items.Select(o => o.IdPasoActual).Distinct().ToList();
+
+            var pasoNombre = pasoIds.Any()
+                ? await _context.WorkflowPasos
+                    .Where(u => pasoIds.Contains(u.IdPaso))
+                    .Select(p => p.NombrePaso)
+                    .FirstOrDefaultAsync()
+                : null;
+
+            var result = new List<SolicitudPersonalResponse>();
+            foreach (var item in items)
+            {
+                var dto = item.ToResponse(item.TipoSolicitud, usuariosInfo, pasoNombre, item.Estado?.Codigo, empleadosInfo);
+                result.Add(dto);
+            }
+
+            return (result, totalCount);
+        }
+
+        private async Task<SolicitudPersonalBandejaResumen> CalcularResumenAsync(
+            SolicitudPersonalRequest request,
+            IQueryable<SolicitudPersonal> consulta,
+            List<int> pasosParticipante,
+            int totalCount)
+        {
+            var resumen = new SolicitudPersonalBandejaResumen
+            {
+                Total = totalCount,
+            };
+
+            if (request.SoloPendientes)
+            {
+                var limite = DateTime.Today.AddDays(-7);
+                var filas = await consulta
+                    .GroupBy(x => new
+                    {
+                        PendienteFirma =
+                            x.IdPasoActual != null &&
+                            pasosParticipante.Contains(x.IdPasoActual.Value) &&
+                            x.IdEstado != 1,
+                        Antigua = x.FechaCreacion.Date <= limite,
+                    })
+                    .Select(grupo => new
+                    {
+                        grupo.Key.PendienteFirma,
+                        grupo.Key.Antigua,
+                        Total = grupo.Count(),
+                    })
+                    .ToListAsync();
+
+                resumen.PendientesFirma = filas
+                    .Where(fila => fila.PendienteFirma)
+                    .Sum(fila => fila.Total);
+                resumen.SinAvanzar7 = filas
+                    .Where(fila => fila.Antigua)
+                    .Sum(fila => fila.Total);
+                return resumen;
+            }
+
+            var conteosPorEstado = await consulta
+                .Where(x => x.Estado != null && x.Estado.Codigo != null)
+                .GroupBy(x => x.Estado!.Codigo!)
+                .Select(grupo => new { Codigo = grupo.Key, Total = grupo.Count() })
+                .ToListAsync();
+
+            resumen.Cerradas = conteosPorEstado
+                .FirstOrDefault(c => c.Codigo == "CERRADA")?.Total ?? 0;
+            resumen.Canceladas = conteosPorEstado
+                .FirstOrDefault(c => c.Codigo == "CANCELADA")?.Total ?? 0;
+            resumen.Rechazadas = conteosPorEstado
+                .FirstOrDefault(c => c.Codigo == "RECHAZADA")?.Total ?? 0;
+
+            return resumen;
         }
 
         public async Task<ErrorOr<SolicitudPersonalResponse>> GetByIdAsync(int id)
@@ -496,9 +693,10 @@ namespace Lefarma.API.Features.Rh.SolicitudesPersonal
                     var idUsuarioSaldo = soli.IdUsuarioSolicitante ?? soli.IdUsuarioCreador;
                     var empleado = await _empleadoRepository.ObtenerEmpleadoPorUsuarioAsync(idUsuarioSaldo);
                     var fechaIngreso = empleado?.Fechaingreso ?? soli.FechaInicio.Value;
+                    var mesesLimiteDisfrute = await VacacionesPeriodoHelper.ObtenerMesesLimiteDisfruteAsync(_configuracion);
 
                     var periodos = fechasConsumo
-                        .GroupBy(f => VacacionesPeriodoHelper.CalcularPeriodo(fechaIngreso, f))
+                        .GroupBy(f => VacacionesPeriodoHelper.CalcularPeriodo(fechaIngreso, f, mesesLimiteDisfrute))
                         .Select(g => new { Periodo = g.Key, Dias = g.Count() })
                         .OrderBy(g => g.Periodo.Inicio)
                         .ToList();
@@ -1579,30 +1777,72 @@ if (soli.IdTipoSolicitud != request.IdTipoSolicitud)
                     ahora, PeriodoHelper.Quincena);
 
                 var hoy = DateTime.Today;
-                var saldos = await _context.SaldosVacacionesPeriodos
+                var periodosSaldo = await _context.SaldosVacacionesPeriodos
                     .AsNoTracking()
                     .Where(s => s.IdUsuario == idUsuarioObjetivo && s.Activo
-                        && s.FechaInicioPeriodo <= hoy && s.FechaFinPeriodo >= hoy)
-                    .Select(s => new SaldoVacacionesResponse
+                        && s.FechaLimiteDisfrute >= hoy)
+                    .OrderBy(s => s.FechaInicioPeriodo)
+                    .Select(s => new
                     {
-                        IdSaldo = s.IdSaldo,
-                        IdUsuario = s.IdUsuario,
-                        IdEmpresa = s.IdEmpresa,
-                        FechaInicioPeriodo = s.FechaInicioPeriodo,
-                        FechaFinPeriodo = s.FechaFinPeriodo,
-                        FechaLimiteDisfrute = s.FechaLimiteDisfrute,
-                        NumeroPeriodo = s.NumeroPeriodo,
-                        DiasGenerados = s.DiasGenerados,
-                        DiasVencidos = s.DiasVencidos,
-                        DiasCompensados = s.DiasCompensados,
-                        DiasAjustados = s.DiasAjustados,
-                        DiasAjustadosArrastre = s.DiasAjustadosArrastre,
-                        DiasTomados = s.DiasTomados,
-                        DiasPendientes = s.DiasPendientes,
-                        DiasPendientesTotal = s.DiasPendientes,
-                        Activo = s.Activo
+                        s.IdSaldo,
+                        s.IdUsuario,
+                        s.IdEmpresa,
+                        s.FechaInicioPeriodo,
+                        s.FechaFinPeriodo,
+                        s.FechaLimiteDisfrute,
+                        s.NumeroPeriodo,
+                        s.DiasGenerados,
+                        s.DiasVencidos,
+                        s.DiasCompensados,
+                        s.DiasAjustados,
+                        s.DiasAjustadosArrastre,
+                        s.DiasTomados,
+                        s.DiasPendientes
                     })
                     .ToListAsync();
+
+                var saldos = new List<SaldoVacacionesResponse>();
+
+                if (periodosSaldo.Count > 0)
+                {
+                    var periodoActual = periodosSaldo
+                        .FirstOrDefault(s => s.FechaInicioPeriodo <= hoy && s.FechaFinPeriodo >= hoy)
+                        ?? periodosSaldo.OrderByDescending(s => s.FechaInicioPeriodo).First();
+
+                    var porVencer = periodosSaldo
+                        .Where(s => s.DiasPendientes - s.DiasAjustadosArrastre > 0)
+                        .OrderBy(s => s.FechaLimiteDisfrute)
+                        .FirstOrDefault();
+
+                    saldos.Add(new SaldoVacacionesResponse
+                    {
+                        IdSaldo = periodoActual.IdSaldo,
+                        IdUsuario = periodoActual.IdUsuario,
+                        IdEmpresa = periodoActual.IdEmpresa,
+                        FechaInicioPeriodo = periodoActual.FechaInicioPeriodo,
+                        FechaFinPeriodo = periodoActual.FechaFinPeriodo,
+                        FechaLimiteDisfrute = periodoActual.FechaLimiteDisfrute,
+                        NumeroPeriodo = periodoActual.NumeroPeriodo,
+                        DiasGenerados = periodoActual.DiasGenerados,
+                        DiasVencidos = periodoActual.DiasVencidos,
+                        DiasCompensados = periodoActual.DiasCompensados,
+                        DiasAjustados = periodoActual.DiasAjustados,
+                        DiasAjustadosArrastre = periodoActual.DiasAjustadosArrastre,
+                        DiasTomados = periodoActual.DiasTomados,
+                        DiasPendientes = periodoActual.DiasPendientes,
+                        DiasPendientesTotal = periodosSaldo.Sum(s => s.DiasPendientes),
+                        DiasTomadosTotal = periodosSaldo.Sum(s => s.DiasTomados),
+                        DiasCompensadosTotal = periodosSaldo.Sum(s => s.DiasCompensados),
+                        DiasAjustadosTotal = periodosSaldo.Sum(s => s.DiasAjustados),
+                        DiasAjustadosArrastreTotal = periodosSaldo.Sum(s => s.DiasAjustadosArrastre),
+                        PeriodosIncluidos = periodosSaldo.Count,
+                        DiasPorVencer = porVencer is null
+                            ? 0
+                            : porVencer.DiasPendientes - porVencer.DiasAjustadosArrastre,
+                        FechaLimiteVencimiento = porVencer?.FechaLimiteDisfrute,
+                        Activo = true
+                    });
+                }
 
                 foreach (var saldo in saldos)
                 {

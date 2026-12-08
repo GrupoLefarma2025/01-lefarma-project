@@ -4,23 +4,23 @@ SET NOCOUNT ON;
 SET XACT_ABORT ON;
 GO
 
-IF OBJECT_ID('rh.backup_saldos_vacaciones_anuales_20261126', 'U') IS NULL
+IF OBJECT_ID('rh.backup_saldos_vacaciones_anuales_20261202', 'U') IS NULL
 BEGIN
     SELECT *
-    INTO rh.backup_saldos_vacaciones_anuales_20261126
+    INTO rh.backup_saldos_vacaciones_anuales_20261202
     FROM rh.saldos_vacaciones_anuales;
 END;
 GO
 
-IF OBJECT_ID('rh.backup_saldos_vacaciones_periodos_20261126', 'U') IS NULL
+IF OBJECT_ID('rh.backup_saldos_vacaciones_periodos_20261202', 'U') IS NULL
 BEGIN
     SELECT *
-    INTO rh.backup_saldos_vacaciones_periodos_20261126
+    INTO rh.backup_saldos_vacaciones_periodos_20261202
     FROM rh.saldos_vacaciones_periodos
     WHERE 1 = 0;
 
     SELECT *
-    INTO rh.backup_saldos_vacaciones_arrastre_20261126
+    INTO rh.backup_saldos_vacaciones_arrastre_20261202
     FROM rh.saldos_vacaciones_arrastre
     WHERE 1 = 0;
 END;
