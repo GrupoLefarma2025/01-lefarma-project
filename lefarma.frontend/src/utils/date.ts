@@ -1,3 +1,5 @@
+export const PERIODO_ULTIMOS_TRES_MESES = 'ultimos-3-meses';
+
 export const PERIODOS = [
   { value: 'hoy', label: 'Hoy' },
   { value: 'esta-semana', label: 'Esta semana' },
@@ -79,6 +81,12 @@ export function calcularRangoPeriodo(periodo: string): { fechaInicio: string; fe
       };
       break;
     }
+    case PERIODO_ULTIMOS_TRES_MESES:
+      resultado = {
+        fechaInicio: toISODate(new Date(yyyy, mm - 3, dd)),
+        fechaFin: toISODate(hoy),
+      };
+      break;
     case 'personalizado':
     default:
       return { fechaInicio: '', fechaFin: '' };

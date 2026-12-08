@@ -265,14 +265,10 @@ export function CrearSolicitud({ idSolicitud, onClose, onSaved, incidencia, fech
 
   const saldoDisponibleVacaciones = useMemo(() => {
     if (saldosVacaciones === null) return null;
-    const fecha = watchedFechaInicio
-      ? new Date(`${watchedFechaInicio}T00:00:00`)
-      : new Date();
-    const periodo = saldosVacaciones.find(
-      (s) => new Date(s.fechaInicioPeriodo) <= fecha && new Date(s.fechaFinPeriodo) >= fecha
-    );
-    return periodo?.diasPendientes ?? 0;
-  }, [saldosVacaciones, watchedFechaInicio]);
+    const principal = saldosVacaciones[0];
+    if (!principal) return 0;
+    return principal.diasPendientesTotal ?? principal.diasPendientes;
+  }, [saldosVacaciones]);
 
   const mostrarAvisoSaldoNegativo =
     selectedCategoria === '3' &&

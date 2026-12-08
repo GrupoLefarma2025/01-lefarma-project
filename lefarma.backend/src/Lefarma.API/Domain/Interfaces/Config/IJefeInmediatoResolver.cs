@@ -9,9 +9,10 @@ namespace Lefarma.API.Domain.Interfaces.Config
         Task<JefeEfectivoResult> ResolverJefeEfectivoAsync(
             int idWorkflow, int idUsuarioCreador, int nivel, CancellationToken ct = default);
 
-        Task<Dictionary<(int IdWorkflow, int IdUsuarioCreador, int Nivel), JefeEfectivoResult>> ResolverJefesEfectivosAsync(
-            IEnumerable<(int IdWorkflow, int IdUsuarioCreador, int Nivel)> solicitudes,
-            CancellationToken ct = default);
+        Task<IReadOnlyDictionary<(int IdWorkflow, int IdUsuario, int Nivel), JefeEfectivoResult>>
+            ResolverJefesEfectivosAsync(
+                IEnumerable<(int IdWorkflow, int IdUsuario, int Nivel)> claves,
+                CancellationToken ct = default);
 
         Task<int?> ResolverIdUsuarioJefePorNivelAsync(
             int idUsuarioCreador, int nivel, CancellationToken ct = default);

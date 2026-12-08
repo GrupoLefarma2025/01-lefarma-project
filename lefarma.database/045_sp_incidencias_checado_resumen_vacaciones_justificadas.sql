@@ -1,86 +1,20 @@
 /* =============================================================================
-   rh.incidencias_checado_resumen_v2  --  version con vacaciones y justificantes
+   rh.incidencias_checado_resumen  --  version con vacaciones y justificantes
    Base   : Lefarma (produccion)
-   Fecha  : 2026-11-04
+   Fecha  : 2026-12-03
    -----------------------------------------------------------------------------
-   EJECUTAR TODO EL ARCHIVO, no lineas sueltas. El procedimiento se crea en un
-   solo lote; las CTE y #det dependen de ese lote completo. Si el cliente divide
-   el script por ';' (DBeaver, etc.), usar SSMS o:
-       sqlcmd -S <servidor> -d Lefarma -C -i 045_sp_incidencias_checado_resumen_vacaciones_justificadas.sql
-   -----------------------------------------------------------------------------
-   BASE DE ESTA VERSION
-     Se parte de la definicion vigente en produccion (Lefarma), que usa
-     @Empresa VARCHAR(100) y @Nomina INT. NO se parte del archivo 035 del repo,
-     que tiene otra firma (@IdEmpresa) y no esta aplicado en produccion.
-   -----------------------------------------------------------------------------
-   CAMBIOS vs la version vigente en produccion
-     1. Se identifican los dias cubiertos por un justificante:
-          - Justificada            = existe solicitud CERRADA que cubre la fecha
-                                     (cualquier categoria: vacacion, permiso,
-                                     incapacidad o incidencia).
-          - JustificadaIncidencia  = existe solicitud CERRADA de categoria
-                                     Incidencia (categoria = 1) que cubre la fecha.
-        En ambos casos se excluyen solicitudes CANCELADA y RECHAZADA.
-     2. Se agrega NumeroFilaSinJustificar: acumulado por regla/periodo que NO
-        cuenta los dias justificados. Con el se calcula el total de dias a
-        descontar considerando justificaciones.
-     3. @tipo = 'consulta' agrega estas columnas:
-          - VacacionesEnTramite      : dias de vacaciones en el rango cuya
-                                       solicitud NO esta CERRADA.
-          - VacacionesAprobadas      : dias de vacaciones en el rango cuya
-                                       solicitud esta CERRADA.
-          - DiasVacacionesRestantes  : saldo pendiente del anio de @FechaInicio
-                                       en rh.saldos_vacaciones_anuales.
-          - IncidenciasJustificadas  : incidencias cubiertas por un justificante
-                                       CERRADO de categoria Incidencia.
-          - TotalDiasDescontar       : dias distintos con al menos una incidencia
-                                       no justificada que alcanza la acumulacion
-                                       de su regla. Es el total final considerando
-                                       justificaciones.
-        Descuentos se conserva como estaba: conteo por incidencia que alcanza la
-        acumulacion, SIN considerar justificaciones.
-   -----------------------------------------------------------------------------
-   REGLAS DE VACACIONES
-     - Solo solicitudes de categoria Vacaciones (rh.tipo_solicitud.categoria = 3).
-     - Se excluyen CANCELADA y RECHAZADA.
-     - Los dias se cuentan con rh.solicitudes_personal_detalle dentro del rango.
-       Si la solicitud no tiene filas de detalle, se usa el rango
-       fecha_inicio..fecha_fin recortado a @FechaInicio..@FechaFin.
-   -----------------------------------------------------------------------------
-   PRECAUCION
-     Este script es para Lefarma (produccion). Si lo corres contra LefarmaDev o
-     LefarmaDev2, cambia [Lefarma].[rh].* y [Lefarma].[config].* por
-     [LefarmaDev] / [LefarmaDev2] respectivamente.
-   -----------------------------------------------------------------------------
-   USO
-     EXEC rh.incidencias_checado_resumen_v2 @tipo = 'empresa';
-
-     EXEC rh.incidencias_checado_resumen_v2
-          @tipo = 'consulta', @FechaInicio = '2026-09-01', @FechaFin = '2026-09-29';
-
-     EXEC rh.incidencias_checado_resumen_v2
-          @tipo = 'consulta', @FechaInicio = '2026-09-01', @FechaFin = '2026-09-29',
-          @Empresa = 'ARTRICENTER';
-
-     EXEC rh.incidencias_checado_resumen_v2
-          @tipo = 'detalle', @FechaInicio = '2026-09-01', @FechaFin = '2026-09-29',
-          @Nomina = '1033577';
-
-   SALIDAS
-     'empresa' -> Empresa (catalogo real de la fuente, sirve como valor de @Empresa)
-     'consulta'-> una fila por nomina: TotalIncidencias, Tardanzas,
-                  SalidasAnticipadas, Omisiones, VacacionesEnTramite,
-                  VacacionesAprobadas, DiasVacacionesRestantes,
-                  IncidenciasJustificadas, Descuentos, TotalDiasDescontar
-     'detalle' -> una fila por incidencia, con MinutosRetrasoEntrada
-                  (positivo = llego tarde) y MinutosSalidaVsHorario
-                  (negativo = salio antes), mas PeriodoInicio / NumeroFila /
-                  GeneraDescuento para auditar el calculo de Descuentos.
+   Cambio:
+     - DiasVacacionesRestantes se calcula con rh.saldos_vacaciones_periodos
+       y rh.saldos_vacaciones_arrastre, en lugar de rh.saldos_vacaciones_anuales.
+     - Se conserva el resto de la definicion actual de produccion.
    ========================================================================== */
 
+SET ANSI_NULLS ON;
+GO
+SET QUOTED_IDENTIFIER ON;
 GO
 
-CREATE OR ALTER PROCEDURE [rh].[incidencias_checado_resumen_v2]
+CREATE OR ALTER PROCEDURE [rh].[incidencias_checado_resumen]
     @FechaInicio DATE         = '19000101',
     @FechaFin    DATE         = '19000101',
     @Nomina      int = 0,       -- filtrar por nomina
@@ -114,11 +48,6 @@ BEGIN
         RETURN;
     END
 
-    ----------------------------------------------------------------
-    -- Motor comun: una sola pasada, materializada en #det
-    -- El ";" antes del WITH es obligatorio: la instruccion anterior es un
-    -- bloque IF y T-SQL exige terminador antes de un CTE (Msg 319).
-    ----------------------------------------------------------------
     IF @tipo IN ('consulta', 'detalle')
     BEGIN
         ;WITH incidencias AS (
@@ -377,18 +306,31 @@ BEGIN
         FROM vacaciones_dias
         GROUP BY Nomina;
 
-        ----------------------------------------------------------------
-        -- Saldo de vacaciones del anio de @FechaInicio (por nomina)
-        ----------------------------------------------------------------
+        ;WITH saldos AS (
+            SELECT  x.id_usuario,
+                    SUM(x.dias) AS Dias
+            FROM (
+                SELECT  p.id_usuario,
+                        p.dias_pendientes - p.dias_ajustados_arrastre AS dias
+                FROM    [Lefarma].[rh].[saldos_vacaciones_periodos] p
+                WHERE   p.activo = 1
+                  AND   p.fecha_limite_disfrute >= @FechaFin
+
+                UNION ALL
+
+                SELECT  a.id_usuario,
+                        a.dias_restante AS dias
+                FROM    [Lefarma].[rh].[saldos_vacaciones_arrastre] a
+                WHERE   a.activo = 1
+            ) x
+            GROUP BY x.id_usuario
+        )
         SELECT  TRY_CAST(ud.numero_empleado AS BIGINT) AS Nomina,
-                SUM(ISNULL(s.dias_pendientes, 0)) AS DiasVacacionesRestantes
+                SUM(ISNULL(s.Dias, 0)) AS DiasVacacionesRestantes
         INTO #saldo
-        FROM       [Lefarma].[rh].[saldos_vacaciones_anuales] s
-        INNER JOIN [Lefarma].[config].[usuario_detalle]       ud
-                ON ud.id_usuario = s.id_usuario
-               AND ud.activo = 1
-        WHERE s.activo = 1
-          AND s.anio = YEAR(@FechaInicio)
+        FROM       [Lefarma].[config].[usuario_detalle] ud
+        INNER JOIN saldos s ON s.id_usuario = ud.id_usuario
+        WHERE ud.activo = 1
           AND (@Nomina = 0 OR TRY_CAST(ud.numero_empleado AS BIGINT) = @Nomina)
         GROUP BY TRY_CAST(ud.numero_empleado AS BIGINT);
     END
@@ -433,15 +375,16 @@ BEGIN
                 COUNT(*)                 AS TotalIncidencias,
                 SUM(CASE WHEN d.tipo_incidencia IN ('TARDANZA_ENTRADA', 'TARDANZA_SALIDA') THEN 1 ELSE 0 END) AS Tardanzas,
                 SUM(CASE WHEN d.tipo_incidencia = 'SALIDA_ANTICIPADA' THEN 1 ELSE 0 END)                      AS SalidasAnticipadas,
-                SUM(CASE WHEN d.tipo_incidencia IN ('OMISION_ENTRADA', 'OMISION_SALIDA') THEN 1 ELSE 0 END)   AS Omisiones,
+                SUM(CASE WHEN d.tipo_incidencia = 'OMISION_ENTRADA' THEN 1 ELSE 0 END) AS OmisionesEntrada,
+                SUM(CASE WHEN d.tipo_incidencia = 'OMISION_SALIDA'  THEN 1 ELSE 0 END) AS OmisionesSalida,
                 ISNULL(MAX(v.VacacionesEnTramite), 0)      AS VacacionesEnTramite,
                 ISNULL(MAX(v.VacacionesAprobadas), 0)      AS VacacionesAprobadas,
                 ISNULL(MAX(s.DiasVacacionesRestantes), 0)  AS DiasVacacionesRestantes,
                 SUM(CASE WHEN d.JustificadaIncidencia = 1 THEN 1 ELSE 0 END) AS IncidenciasJustificadas,
-                SUM(CASE WHEN d.NumeroFila % NULLIF(d.cantidad_acumulada, 0) = 0 THEN 1 ELSE 0 END) AS Descuentos,
+                SUM(CASE WHEN d.NumeroFila % NULLIF(d.cantidad_acumulada, 0) = 0 THEN 1 ELSE 0 END) AS IncidenciasConDescuento,
                 COUNT(DISTINCT CASE WHEN d.Justificada = 0
                                      AND d.NumeroFilaSinJustificar % NULLIF(d.cantidad_acumulada, 0) = 0
-                                    THEN d.Fecha END) AS TotalDiasDescontar
+                                    THEN d.Fecha END) AS DiasADescontar
         FROM    #det d
         LEFT JOIN #vac   v ON v.Nomina = d.Nomina
         LEFT JOIN #saldo s ON s.Nomina = d.Nomina
