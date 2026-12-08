@@ -20,6 +20,7 @@ namespace Lefarma.API.Features.Dashboard.DTOs
         public int Rechazadas { get; set; }
         public int Vencidas { get; set; }
         public int TotalCreadasMes { get; set; }
+        public int TotalCreadasHistorico { get; set; }
         public decimal TotalGastado { get; set; }
     }
 

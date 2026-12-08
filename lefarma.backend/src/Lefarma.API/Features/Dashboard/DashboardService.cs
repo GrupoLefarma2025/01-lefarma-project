@@ -101,6 +101,7 @@ namespace Lefarma.API.Features.Dashboard
                 Rechazadas = rechazadas,
                 Vencidas = vencidas,
                 TotalCreadasMes = totalCreadasMes,
+                TotalCreadasHistorico = allOrdenes.Count,
                 TotalGastado = totalGastado
             };
         }
@@ -242,6 +243,7 @@ namespace Lefarma.API.Features.Dashboard
         private async Task<List<ActividadRecienteItem>> GetActividadRecienteAsync()
         {
             var bitacoras = await _db.WorkflowBitacoras
+                .Where(b => b.TipoEntidad == CodigoProceso.ORDEN_COMPRA)
                 .OrderByDescending(b => b.FechaEvento)
                 .Take(10)
                 .Select(b => new
@@ -288,12 +290,16 @@ namespace Lefarma.API.Features.Dashboard
                     ? MapTipo(ac.CodigoTipoAccion)
                     : "info";
 
+                var folio = ordenes.TryGetValue(b.IdOrden ?? 0, out var o)
+                    ? o.Folio
+                    : null;
+
 return new ActividadRecienteItem
                 {
                     Id = b.IdEvento,
                     Usuario = usuarioNombre,
                     Accion = accionNombre,
-                    Entidad = "0",
+                    Entidad = folio ?? "0",
                     FechaEvento = b.FechaEvento,
                     Tipo = tipoAccion
                 };
