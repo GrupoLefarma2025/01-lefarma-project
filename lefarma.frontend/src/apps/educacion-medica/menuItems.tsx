@@ -148,6 +148,6 @@ export const educacionMedicaMenuItems: SidebarMenuItemConfig[] = [
   {
     title: 'Ayuda',
     icon: HelpCircle,
-    path: '/educacion-medica/help',
+    helpPdf: 'manuales/manual-modulo-educacion-medica.pdf',
   },
 ];
