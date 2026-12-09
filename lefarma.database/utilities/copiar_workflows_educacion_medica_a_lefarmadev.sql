@@ -24,8 +24,8 @@ BEGIN TRY
     BEGIN
         SET IDENTITY_INSERT config.workflow_tipos_accion ON;
         INSERT INTO config.workflow_tipos_accion
-            (id_tipo_accion, codigo, nombre, descripcion, cambia_estado, activo)
-        SELECT s.id_tipo_accion, s.codigo, s.nombre, s.descripcion, s.cambia_estado, s.activo
+            (id_tipo_accion, codigo, nombre, descripcion, cambia_estado, activo, codigo_proceso)
+        SELECT s.id_tipo_accion, s.codigo, s.nombre, s.descripcion, s.cambia_estado, s.activo, s.codigo_proceso
         FROM LefarmaDev2.config.workflow_tipos_accion s
         WHERE s.id_tipo_accion BETWEEN 89 AND 106
           AND NOT EXISTS (SELECT 1 FROM config.workflow_tipos_accion t WHERE t.id_tipo_accion = s.id_tipo_accion);
@@ -50,10 +50,10 @@ BEGIN TRY
         INSERT INTO config.workflow_pasos
             (id_paso, id_workflow, orden, nombre_paso, id_estado, descripcion_ayuda,
              handler_key, es_inicio, es_final, requiere_firma, requiere_comentario,
-             requiere_adjunto, activo, permite_adjunto)
+             requiere_adjunto, activo, permite_adjunto, permite_editar)
         SELECT s.id_paso, s.id_workflow, s.orden, s.nombre_paso, s.id_estado, s.descripcion_ayuda,
                s.handler_key, s.es_inicio, s.es_final, s.requiere_firma, s.requiere_comentario,
-               s.requiere_adjunto, s.activo, s.permite_adjunto
+               s.requiere_adjunto, s.activo, s.permite_adjunto, s.permite_editar
         FROM LefarmaDev2.config.workflow_pasos s
         WHERE s.id_workflow BETWEEN 1063 AND 1068
           AND NOT EXISTS (SELECT 1 FROM config.workflow_pasos t WHERE t.id_paso = s.id_paso);
