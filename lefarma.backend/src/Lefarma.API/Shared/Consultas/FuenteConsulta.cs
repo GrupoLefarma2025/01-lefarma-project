@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Text.Json;
 using ErrorOr;
 using Lefarma.API.Shared.Errors;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace Lefarma.API.Shared.Consultas;
@@ -12,6 +13,12 @@ namespace Lefarma.API.Shared.Consultas;
 public abstract class FuenteConsulta<T> : IFuenteConsulta where T : class
 {
     private const int TamanoMaximo = 500;
+
+    /// <summary>Más largo que cualquier columna buscable; uno mayor hace que SQL trunque el parámetro.</summary>
+    private const int LargoMaximoTexto = 200;
+
+    /// <summary>Las búsquedas de texto no distinguen mayúsculas ni acentos («Mexico» = «México»).</summary>
+    private const string IntercalacionBusqueda = "Latin1_General_CI_AI";
 
     private static readonly Dictionary<string, HashSet<string>> OperadoresPorTipo = new(StringComparer.Ordinal)
     {
@@ -149,6 +156,27 @@ public abstract class FuenteConsulta<T> : IFuenteConsulta where T : class
         IReadOnlySet<string> permisosUsuario,
         CancellationToken ct = default)
     {
+        try
+        {
+            return await EjecutarValidadoAsync(request, permisosUsuario, ct);
+        }
+        catch (Exception ex) when (EsValorFueraDeRango(ex))
+        {
+            // SqlClient rechaza un parámetro que no cabe en la precisión de la columna (p. ej. un
+            // decimal(18,2) con 1e17): es un dato inválido de quien consulta, no un fallo del servidor.
+            return CommonErrors.Validation("filtros", "Un valor de filtro está fuera del rango que admite la columna.");
+        }
+    }
+
+    private static bool EsValorFueraDeRango(Exception ex)
+        => ex is SqlException { Number: 8115 }
+           || (ex is ArgumentException && ex.TargetSite?.Module.Assembly.GetName().Name == "Microsoft.Data.SqlClient");
+
+    private async Task<ErrorOr<ConsultaResultado>> EjecutarValidadoAsync(
+        ConsultaRequest request,
+        IReadOnlySet<string> permisosUsuario,
+        CancellationToken ct)
+    {
         if (_rowKeyExpresion is null)
         {
             return CommonErrors.Validation("fuente", $"La fuente '{Clave}' no declaró su llave de fila.");
@@ -164,6 +192,16 @@ public abstract class FuenteConsulta<T> : IFuenteConsulta where T : class
         if (tamano < 1 || tamano > TamanoMaximo)
         {
             return CommonErrors.Validation("tamano", $"El tamaño de página debe estar entre 1 y {TamanoMaximo}.");
+        }
+
+        if ((long)(pagina - 1) * tamano > int.MaxValue)
+        {
+            return CommonErrors.Validation("pagina", "La página está fuera del rango de resultados.");
+        }
+
+        if (request.Buscar is { Length: > LargoMaximoTexto })
+        {
+            return CommonErrors.Validation("buscar", $"La búsqueda admite hasta {LargoMaximoTexto} caracteres.");
         }
 
         var columnas = ResolverColumnas(request.Columnas, out var errorColumnas);
@@ -183,10 +221,20 @@ public abstract class FuenteConsulta<T> : IFuenteConsulta where T : class
 
         if (!string.IsNullOrWhiteSpace(request.Buscar))
         {
-            var predicadoBusqueda = ConstruirBusqueda(request.Buscar.Trim(), parametroBusqueda);
-            if (predicadoBusqueda is not null)
+            var textoBuscable = TextoBuscable(request.Buscar);
+            if (textoBuscable.Length == 0)
             {
-                query = query.Where(predicadoBusqueda);
+                // Solo traía caracteres que SQL Server ignora al comparar (emoji, control, U+FFFD):
+                // sin esto la búsqueda equivaldría a vacía y devolvería todos los registros.
+                query = query.Where(_ => false);
+            }
+            else
+            {
+                var predicadoBusqueda = ConstruirBusqueda(textoBuscable, parametroBusqueda);
+                if (predicadoBusqueda is not null)
+                {
+                    query = query.Where(predicadoBusqueda);
+                }
             }
         }
 
@@ -373,7 +421,8 @@ public abstract class FuenteConsulta<T> : IFuenteConsulta where T : class
             }
 
             var cuerpoConParametro = new ReemplazoParametro(columna.Expresion.Parameters[0], parametro).Visit(cuerpo);
-            var contiene = Expression.Call(cuerpoConParametro, MetodoContains, Expression.Constant(texto, typeof(string)));
+            var contiene = Expression.Call(
+                SinAcentos(cuerpoConParametro), MetodoContains, Expression.Constant(texto, typeof(string)));
             predicado = predicado is null ? contiene : Expression.OrElse(predicado, contiene);
         }
 
@@ -420,15 +469,30 @@ public abstract class FuenteConsulta<T> : IFuenteConsulta where T : class
             case "contains":
             case "startsWith":
             {
-                var texto = Convert.ToString(filtro.Valor, CultureInfo.InvariantCulture);
+                var texto = filtro.Valor is JsonElement { ValueKind: JsonValueKind.String } json
+                    ? json.GetString()
+                    : Convert.ToString(filtro.Valor, CultureInfo.InvariantCulture);
                 if (texto is null)
                 {
                     error = CommonErrors.Validation("filtros", $"El operador '{op}' requiere un valor de texto.");
                     return null;
                 }
 
+                if (texto.Length > LargoMaximoTexto)
+                {
+                    error = CommonErrors.Validation("filtros", $"El filtro de texto admite hasta {LargoMaximoTexto} caracteres.");
+                    return null;
+                }
+
+                var buscable = TextoBuscable(texto);
+                if (buscable.Length == 0 && texto.Length > 0)
+                {
+                    predicado = Expression.Constant(false);
+                    break;
+                }
+
                 var metodo = op == "contains" ? MetodoContains : MetodoStartsWith;
-                predicado = Expression.Call(cuerpo, metodo, Expression.Constant(texto, typeof(string)));
+                predicado = Expression.Call(SinAcentos(cuerpo), metodo, Expression.Constant(buscable, typeof(string)));
                 break;
             }
 
@@ -792,7 +856,14 @@ public abstract class FuenteConsulta<T> : IFuenteConsulta where T : class
 
         if (objetivo == typeof(string))
         {
-            return Convert.ToString(valor, CultureInfo.InvariantCulture);
+            var texto = Convert.ToString(valor, CultureInfo.InvariantCulture);
+            if (texto is { Length: > LargoMaximoTexto })
+            {
+                error = $"El valor de texto admite hasta {LargoMaximoTexto} caracteres.";
+                return null;
+            }
+
+            return texto;
         }
 
         if (objetivo == typeof(bool))
@@ -929,6 +1000,24 @@ public abstract class FuenteConsulta<T> : IFuenteConsulta where T : class
         => expresion is UnaryExpression { NodeType: ExpressionType.Convert or ExpressionType.ConvertChecked } unaria
             ? unaria.Operand
             : expresion;
+
+    /// <summary>
+    /// Quita lo que SQL Server ignora al comparar con su intercalación (caracteres de control,
+    /// pares sustitutos como los emoji y U+FFFD). Si se dejaran, «😀» equivaldría a buscar vacío.
+    /// </summary>
+    private static string TextoBuscable(string texto)
+        => new string(texto.Where(c => !char.IsControl(c) && !char.IsSurrogate(c) && c != '\uFFFD').ToArray()).Trim();
+
+    private static Expression SinAcentos(Expression texto)
+        => Expression.Call(
+            MetodoCollate,
+            Expression.Constant(EF.Functions),
+            texto,
+            Expression.Constant(IntercalacionBusqueda));
+
+    private static readonly MethodInfo MetodoCollate = typeof(RelationalDbFunctionsExtensions)
+        .GetMethod(nameof(RelationalDbFunctionsExtensions.Collate))!
+        .MakeGenericMethod(typeof(string));
 
     private static readonly MethodInfo MetodoContains =
         typeof(string).GetMethod(nameof(string.Contains), [typeof(string)])!;
