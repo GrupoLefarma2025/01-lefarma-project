@@ -17,6 +17,22 @@ public class ArchivoService : IArchivoService
     private const string MotivoEliminacion = "Eliminacion";
     private const string MotivoReemplazo = "Reemplazo";
 
+    private static readonly Dictionary<string, string> TiposMimePorExtension = new(StringComparer.OrdinalIgnoreCase)
+    {
+        [".pdf"] = "application/pdf",
+        [".xml"] = "application/xml",
+        [".xlsx"] = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        [".xls"] = "application/vnd.ms-excel",
+        [".docx"] = "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        [".doc"] = "application/msword",
+        [".pptx"] = "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        [".jpg"] = "image/jpeg",
+        [".jpeg"] = "image/jpeg",
+        [".png"] = "image/png",
+        [".gif"] = "image/gif",
+        [".webp"] = "image/webp"
+    };
+
     private readonly IArchivoRepository _repository;
     private readonly ArchivosSettings _settings;
     private readonly AsokamDbContext _asokamDb;
@@ -73,7 +89,7 @@ public class ArchivoService : IArchivoService
             NombreOriginal = nombreOriginal,
             NombreFisico = nombreFisico,
             Extension = extension,
-            TipoMime = contentType,
+            TipoMime = ResolverTipoMime(extension, contentType),
             TamanoBytes = fileStream.Length,
             Metadata = request.Metadata,
             FechaCreacion = DateTime.UtcNow,
@@ -186,7 +202,7 @@ public class ArchivoService : IArchivoService
             return CommonErrors.NotFound("Archivo");
 
         var stream = new FileStream(ruta, FileMode.Open, FileAccess.Read);
-        return (stream, archivo.NombreOriginal, archivo.TipoMime);
+        return (stream, archivo.NombreOriginal, ResolverTipoMime(archivo.Extension, archivo.TipoMime));
     }
 
     public async Task<ErrorOr<(Stream Stream, string FileName, string ContentType)>> PreviewAsync(
@@ -294,6 +310,11 @@ public class ArchivoService : IArchivoService
             Motivo = motivo
         };
     }
+
+    private static string ResolverTipoMime(string extension, string? tipoMimeGuardado)
+        => TiposMimePorExtension.TryGetValue(extension, out var tipo)
+            ? tipo
+            : string.IsNullOrWhiteSpace(tipoMimeGuardado) ? "application/octet-stream" : tipoMimeGuardado;
 
     private static string? CalcularHashSha256(string ruta)
     {

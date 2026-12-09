@@ -23,10 +23,14 @@ type PreviewKind = 'image' | 'pdf' | 'excel' | 'text' | 'unsupported';
 function resolveKind(ext: string, mime?: string | null): PreviewKind {
   const e = ext.toLowerCase();
   const m = (mime ?? '').toLowerCase();
-  if (['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg'].includes(e) || m.startsWith('image/')) return 'image';
-  if (e === '.pdf' || m === 'application/pdf') return 'pdf';
-  if (['.xlsx', '.xls'].includes(e) || m.includes('spreadsheet') || m.includes('excel')) return 'excel';
-  if (['.csv', '.txt', '.xml', '.json', '.log'].includes(e) || m.startsWith('text/') || m.includes('json') || m.includes('xml')) return 'text';
+  if (['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg'].includes(e)) return 'image';
+  if (e === '.pdf') return 'pdf';
+  if (['.xlsx', '.xls'].includes(e)) return 'excel';
+  if (['.csv', '.txt', '.xml', '.json', '.log'].includes(e)) return 'text';
+  if (m.startsWith('image/')) return 'image';
+  if (m === 'application/pdf') return 'pdf';
+  if (m.includes('spreadsheet') || m.includes('excel')) return 'excel';
+  if (m.startsWith('text/') || m.includes('json') || m.includes('xml')) return 'text';
   return 'unsupported';
 }
 
