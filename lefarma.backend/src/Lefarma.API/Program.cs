@@ -142,8 +142,9 @@ builder.Services.AddHttpClient("enlaces", c =>
     c.Timeout = TimeSpan.FromSeconds(8);
 }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
 
-builder.Services.AddDbContext<ApplicationDbContext>(options =>
-    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
+builder.Services.AddDbContextPool<ApplicationDbContext>(options =>
+    options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection"))
+        .AddInterceptors(new ConsultasLentasInterceptor()));
 
 builder.Services.AddDbContext<AsokamDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("AsokamConnection")));
@@ -349,6 +350,7 @@ builder.Services.AddScoped<Lefarma.API.Shared.Consultas.IFuenteConsulta,
                            Lefarma.API.Features.Catalogos.EstatusOrden.EstatusOrdenFuente>();
 builder.Services.AddScoped<Lefarma.API.Shared.Consultas.IFuenteConsulta,
                            Lefarma.API.Features.Catalogos.Proveedores.ProveedoresFuente>();
+builder.Services.AddSingleton<Lefarma.API.Shared.Consultas.RegistroFuentesConsulta>();
 
 builder.Services.Configure<CapturasSettings>(builder.Configuration.GetSection("CapturasSettings"));
 builder.Services.AddSingleton<ICapturasScriptRunner, NodeCapturasScriptRunner>();

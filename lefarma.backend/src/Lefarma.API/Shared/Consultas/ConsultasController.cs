@@ -13,14 +13,17 @@ namespace Lefarma.API.Shared.Consultas;
 [Authorize]
 public sealed class ConsultasController : ControllerBase
 {
-    private readonly IReadOnlyDictionary<string, IFuenteConsulta> _fuentes;
+    private readonly RegistroFuentesConsulta _fuentes;
+    private readonly IServiceProvider _servicios;
     private readonly UserPermissionService _permissionService;
 
     public ConsultasController(
-        IEnumerable<IFuenteConsulta> fuentes,
+        RegistroFuentesConsulta fuentes,
+        IServiceProvider servicios,
         UserPermissionService permissionService)
     {
-        _fuentes = fuentes.ToDictionary(f => f.Clave, StringComparer.OrdinalIgnoreCase);
+        _fuentes = fuentes;
+        _servicios = servicios;
         _permissionService = permissionService;
     }
 
@@ -33,7 +36,8 @@ public sealed class ConsultasController : ControllerBase
     [SwaggerResponse(404, "Fuente no registrada")]
     public async Task<IActionResult> ObtenerEsquema(string fuente)
     {
-        if (!_fuentes.TryGetValue(fuente, out var consulta))
+        var consulta = _fuentes.Resolver(_servicios, fuente);
+        if (consulta is null)
         {
             return NotFound(new ApiResponse<ConsultaEsquema>
             {
@@ -69,7 +73,8 @@ public sealed class ConsultasController : ControllerBase
         [FromBody] ConsultaRequest request,
         CancellationToken ct)
     {
-        if (!_fuentes.TryGetValue(fuente, out var consulta))
+        var consulta = _fuentes.Resolver(_servicios, fuente);
+        if (consulta is null)
         {
             return NotFound(new ApiResponse<ConsultaResultado>
             {
