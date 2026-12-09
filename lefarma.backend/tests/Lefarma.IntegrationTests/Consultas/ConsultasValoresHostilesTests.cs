@@ -81,6 +81,47 @@ public sealed class ConsultasValoresHostilesTests : IClassFixture<WebApplication
         Assert.Equal(sinAcento.Value.TotalCount, conAcento.Value.TotalCount);
     }
 
+    [Fact]
+    public async Task FiltroInConMilesDeValores_RespondeSinTumbarElProceso()
+    {
+        var resultado = await Ejecutar("catalogos.proveedores", new ConsultaRequest
+        {
+            Filtros = [new FiltroConsulta { Campo = "idProveedor", Op = "in", Valor = Enumerable.Range(1, 3000).Cast<object?>().ToList() }]
+        });
+
+        Assert.False(resultado.IsError, resultado.IsError ? resultado.FirstError.Description : string.Empty);
+    }
+
+    [Fact]
+    public async Task FiltrosInQueSuperanElLimiteDeParametrosDeSqlServer_Responden()
+    {
+        var valores = Enumerable.Range(1, 1100).Cast<object?>().ToList();
+        var resultado = await Ejecutar("catalogos.proveedores", new ConsultaRequest
+        {
+            Filtros =
+            [
+                new FiltroConsulta { Campo = "idProveedor", Op = "in", Valor = valores },
+                new FiltroConsulta { Campo = "estatus", Op = "in", Valor = valores }
+            ]
+        });
+
+        Assert.False(resultado.IsError, resultado.IsError ? resultado.FirstError.Description : string.Empty);
+    }
+
+    [Theory]
+    [InlineData("in")]
+    [InlineData("eq")]
+    public async Task DecimalQueNoCabeEnLaColumna_EsErrorDeValidacion(string op)
+    {
+        const string decimalMaximo = "79228162514264337593543950335";
+        var resultado = await Ejecutar("catalogos.centros-costo", new ConsultaRequest
+        {
+            Filtros = [new FiltroConsulta { Campo = "limitePresupuesto", Op = op, Valor = op == "in" ? new List<object?> { decimalMaximo } : decimalMaximo }]
+        });
+
+        AssertValidacion(resultado, "filtros");
+    }
+
     private async Task<ErrorOr<ConsultaResultado>> Ejecutar(string clave, ConsultaRequest request)
     {
         using var scope = _factory.Services.CreateScope();

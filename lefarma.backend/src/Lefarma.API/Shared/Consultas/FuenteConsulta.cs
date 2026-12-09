@@ -170,7 +170,7 @@ public abstract class FuenteConsulta<T> : IFuenteConsulta where T : class
 
     private static bool EsValorFueraDeRango(Exception ex)
         => ex is SqlException { Number: 8115 }
-           || (ex is ArgumentException && ex.TargetSite?.Module.Assembly.GetName().Name == "Microsoft.Data.SqlClient");
+           || (ex is ArgumentException or OverflowException && ex.TargetSite?.Module.Assembly.GetName().Name == "Microsoft.Data.SqlClient");
 
     private async Task<ErrorOr<ConsultaResultado>> EjecutarValidadoAsync(
         ConsultaRequest request,
@@ -411,6 +411,7 @@ public abstract class FuenteConsulta<T> : IFuenteConsulta where T : class
         ParameterExpression parametro)
     {
         Expression? predicado = null;
+        var textoParametro = ComoParametro(texto, typeof(string));
 
         foreach (var columna in _columnas.Where(c => c.Buscable))
         {
@@ -422,7 +423,7 @@ public abstract class FuenteConsulta<T> : IFuenteConsulta where T : class
 
             var cuerpoConParametro = new ReemplazoParametro(columna.Expresion.Parameters[0], parametro).Visit(cuerpo);
             var contiene = Expression.Call(
-                SinAcentos(cuerpoConParametro), MetodoContains, Expression.Constant(texto, typeof(string)));
+                SinAcentos(cuerpoConParametro), MetodoContains, textoParametro);
             predicado = predicado is null ? contiene : Expression.OrElse(predicado, contiene);
         }
 
@@ -492,7 +493,10 @@ public abstract class FuenteConsulta<T> : IFuenteConsulta where T : class
                 }
 
                 var metodo = op == "contains" ? MetodoContains : MetodoStartsWith;
-                predicado = Expression.Call(SinAcentos(cuerpo), metodo, Expression.Constant(buscable, typeof(string)));
+                Expression patron = buscable.Length == 0
+                    ? Expression.Constant(buscable, typeof(string))
+                    : ComoParametro(buscable, typeof(string));
+                predicado = Expression.Call(SinAcentos(cuerpo), metodo, patron);
                 break;
             }
 
@@ -532,19 +536,25 @@ public abstract class FuenteConsulta<T> : IFuenteConsulta where T : class
                     return null;
                 }
 
-                foreach (var valor in valores)
+                var arreglo = Array.CreateInstance(cuerpo.Type, valores.Count);
+                for (var i = 0; i < valores.Count; i++)
                 {
-                    var constante = CrearConstante(valor, cuerpo.Type, out var errorConstante);
-                    if (errorConstante is not null)
+                    var convertido = ValorDeFiltro(valores[i], cuerpo.Type, out var errorValor);
+                    if (errorValor is not null)
                     {
-                        error = CommonErrors.Validation("filtros", errorConstante);
+                        error = CommonErrors.Validation("filtros", errorValor);
                         return null;
                     }
 
-                    var igualdad = Expression.Equal(cuerpo, constante!);
-                    predicado = predicado is null ? igualdad : Expression.OrElse(predicado, igualdad);
+                    arreglo.SetValue(convertido, i);
                 }
 
+                predicado = Expression.Call(
+                    typeof(Enumerable),
+                    nameof(Enumerable.Contains),
+                    [cuerpo.Type],
+                    ComoParametro(arreglo, arreglo.GetType()),
+                    cuerpo);
                 break;
             }
 
@@ -781,6 +791,24 @@ public abstract class FuenteConsulta<T> : IFuenteConsulta where T : class
 
     private static Expression? CrearConstante(object? valor, Type tipo, out string? error)
     {
+        var convertido = ValorDeFiltro(valor, tipo, out error);
+        if (error is not null)
+        {
+            return null;
+        }
+
+        if (convertido is null)
+        {
+            return Expression.Constant(null, tipo);
+        }
+
+        // Se envuelve en una caja para que EF lo mande como parámetro y no como literal: un DateTime
+        // literal sale con 7 decimales y SQL Server no lo convierte a columnas datetime.
+        return ComoParametro(convertido, tipo);
+    }
+
+    private static object? ValorDeFiltro(object? valor, Type tipo, out string? error)
+    {
         error = null;
 
         if (valor is null)
@@ -788,10 +816,9 @@ public abstract class FuenteConsulta<T> : IFuenteConsulta where T : class
             if (!AdmiteNulos(tipo))
             {
                 error = "La columna no admite valores nulos.";
-                return null;
             }
 
-            return Expression.Constant(null, tipo);
+            return null;
         }
 
         var convertido = ConvertirValor(valor, tipo, out error);
@@ -800,20 +827,17 @@ public abstract class FuenteConsulta<T> : IFuenteConsulta where T : class
             return null;
         }
 
-        if (convertido is null)
+        if (convertido is null && !AdmiteNulos(tipo))
         {
-            if (!AdmiteNulos(tipo))
-            {
-                error = "La columna no admite valores nulos.";
-                return null;
-            }
-
-            return Expression.Constant(null, tipo);
+            error = "La columna no admite valores nulos.";
         }
 
-        // Se envuelve en una caja para que EF lo mande como parámetro y no como literal: un DateTime
-        // literal sale con 7 decimales y SQL Server no lo convierte a columnas datetime.
-        var caja = Activator.CreateInstance(typeof(CajaValorConsulta<>).MakeGenericType(tipo), convertido)!;
+        return convertido;
+    }
+
+    private static MemberExpression ComoParametro(object? valor, Type tipo)
+    {
+        var caja = Activator.CreateInstance(typeof(CajaValorConsulta<>).MakeGenericType(tipo), valor)!;
         return Expression.Field(Expression.Constant(caja), nameof(CajaValorConsulta<int>.Valor));
     }
 
