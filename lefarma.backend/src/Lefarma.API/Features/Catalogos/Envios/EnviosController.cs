@@ -1,5 +1,6 @@
 using Lefarma.API.Features.Catalogos.Envios.DTOs;
 using Lefarma.API.Infrastructure.Data;
+using Lefarma.API.Shared.Constants;
 using Lefarma.API.Shared.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -26,9 +27,16 @@ public class EnviosController : ControllerBase
         Description = "Lista los enviosCab con tipoTraslado = 'transporte externo' que no estén ya usados en una orden de compra activa. Opcionalmente excluye una orden (modo edición) para que su folio actual siga disponible.")]
     public async Task<IActionResult> GetTransportesDisponibles([FromQuery] int? idOrden, CancellationToken ct)
     {
+        var estadosLiberados = await _db.WorkflowEstados
+            .Where(e => e.Codigo == WorkflowEstadoCodigo.RECHAZADA
+                || e.Codigo == WorkflowEstadoCodigo.CANCELADA)
+            .Select(e => e.IdEstado)
+            .ToListAsync(ct);
+
         var foliosUsados = await _db.OrdenesCompra
             .Where(o => o.FolioTransporte.HasValue
-                && (!idOrden.HasValue || o.IdOrden != idOrden.Value))
+                && (!idOrden.HasValue || o.IdOrden != idOrden.Value)
+                && !estadosLiberados.Contains(o.IdEstado))
             .Select(o => o.FolioTransporte!.Value)
             .ToListAsync(ct);
 
