@@ -1,5 +1,6 @@
 using Lefarma.API.Domain.Interfaces.Logging;
 using Lefarma.API.Shared.Logging;
+using Microsoft.Net.Http.Headers;
 using Serilog;
 using System.Diagnostics;
 using System.Security.Claims;
@@ -16,7 +17,8 @@ public sealed class WideEventLoggingMiddleware(
 
     public async Task InvokeAsync(HttpContext context)
     {
-        context.Request.EnableBuffering();
+        if (PuedeRegistrarCuerpo(context.Request))
+            context.Request.EnableBuffering();
 
         var stopwatch = Stopwatch.StartNew();
         var wideEvent = CreateWideEvent(context);
@@ -111,6 +113,21 @@ public sealed class WideEventLoggingMiddleware(
          SaveErrorToDatabase(evt, ex);
 
         evt.Emit(_serilogLogger);
+    }
+
+    private static bool PuedeRegistrarCuerpo(HttpRequest request)
+    {
+        if (request.Method is not ("POST" or "PUT" or "PATCH"))
+            return false;
+
+        if (!MediaTypeHeaderValue.TryParse(request.ContentType, out var tipo))
+            return false;
+
+        var mediaType = tipo.MediaType.Value;
+        return mediaType is not null
+            && (mediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase)
+                || mediaType.Equals("text/json", StringComparison.OrdinalIgnoreCase)
+                || mediaType.EndsWith("+json", StringComparison.OrdinalIgnoreCase));
     }
 
     private static void TryEnrichWithRequestBody(WideEvent wideEvent, HttpContext context)
