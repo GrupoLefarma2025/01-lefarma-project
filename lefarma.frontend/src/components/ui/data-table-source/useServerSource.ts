@@ -7,7 +7,7 @@ import type {
   SortingState,
   Updater,
 } from '@tanstack/react-table';
-import { consultar, obtenerEsquema } from './consultasApi';
+import { consultar, invalidarEsquema, obtenerEsquema } from './consultasApi';
 import { columnasDesdeEsquema } from './columnasDesdeEsquema';
 import type {
   ColumnaEsquema,
@@ -142,7 +142,7 @@ export function useServerSource<TFila = FilaConsulta>(
     const fuente = source.fuente;
     const controller = new AbortController();
 
-    obtenerEsquema(fuente, controller.signal)
+    obtenerEsquema(fuente)
       .then((esquema) => {
         if (controller.signal.aborted) return;
         const actual = sourceRef.current;
@@ -195,6 +195,7 @@ export function useServerSource<TFila = FilaConsulta>(
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
+        invalidarEsquema(actual.fuente);
         setResultado({
           clave,
           filas: [],
