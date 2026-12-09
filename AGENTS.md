@@ -159,6 +159,18 @@ dotnet test ../../tests/Lefarma.IntegrationTests/   # integration tests
 ```
 > ⚠️ `init.ps1` prints port 5134 for the backend, but the real backend URL is `http://localhost:5174` (Vite proxy and env files agree on this). Use 5174 as the source of truth.
 
+## Índice de código: codegraph (obligatorio)
+
+codegraph es el único indexador de código del repo (índice en `.codegraph/`, MCP `codegraph_explore`). No instales ni uses otros (graphify, tgrep, codebase-memory-mcp se retiraron el 09-dic-2026).
+
+- **Después de cada cambio** (crear, editar, borrar o mover archivos, y tras `git pull`, `merge` o `rebase`), ejecuta desde la raíz del repo, antes de volver a consultar el código o de dar la tarea por terminada:
+  ```bash
+  codegraph sync .
+  ```
+- Si `sync` responde «could not acquire the file lock» y el PID que menciona es el de `.codegraph/daemon.pid`, es el vigilante de codegraph sincronizando por su cuenta: reintenta en unos segundos. No uses `codegraph unlock` ni borres el `.lock` mientras ese proceso exista.
+- Si `codegraph status .` avisa que el índice viene de un motor anterior (por ejemplo, después de `codegraph upgrade`), reconstrúyelo completo con `codegraph index .`.
+- Consulta el código con `codegraph_explore` (o `codegraph explore "<símbolos o pregunta>"` en la terminal) antes de usar grep o leer archivos a mano.
+
 ## Architecture & Conventions
 
 ### Backend
