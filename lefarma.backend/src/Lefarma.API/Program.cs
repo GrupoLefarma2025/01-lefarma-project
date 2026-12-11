@@ -83,6 +83,8 @@ using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
+PdfSharp.PdfSharpLicense.SetAgplLicense();
+
 Log.Logger = new LoggerConfiguration()
     .MinimumLevel.Information()
 
