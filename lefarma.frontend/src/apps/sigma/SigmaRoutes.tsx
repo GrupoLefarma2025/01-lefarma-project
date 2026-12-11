@@ -2,6 +2,7 @@ import { lazy } from 'react';
 import { Navigate, Route } from 'react-router-dom';
 import { ProtectedRoute } from '@/routes/LandingRoute';
 import { SigmaLayout } from './SigmaLayout';
+import TokenLogin from './routes/token-login';
 
 // Rutas con carga diferida: cada página viaja en su propio chunk.
 const EntradaSigma = lazy(() => import('@/apps/sigma/routes/entrada'));
@@ -30,6 +31,7 @@ export function SigmaRoutes({ loginPath }: SigmaRoutesProps) {
       <Route element={<SigmaLayout />}>
         {}
         <Route index element={<EntradaSigma />} />
+        <Route path="login" element={<TokenLogin />} />
         <Route path="acceso-externo" element={<AccesoExterno />} />
         <Route path="documentos/validar-firma" element={<ValidarFirma />} />
 
