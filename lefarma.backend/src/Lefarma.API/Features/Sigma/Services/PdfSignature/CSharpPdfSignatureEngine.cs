@@ -53,6 +53,15 @@ public sealed class CSharpPdfSignatureEngine
             ? PdfTextLocator.BuscarEnPrimeraPagina(pdf, _options.SearchText)
             : PdfTextLocator.Buscar(pdf, _options.SearchText);
 
+        if (coincidencias.Any(c => c.EsRespaldo))
+        {
+            _logger.LogWarning(
+                "El documento {IdDocumento} trae '{PalabraClave}' sin posición de texto; la firma se estampa al final de la última página (soloEscanear={SoloEscanear}).",
+                idDocumento,
+                _options.SearchText,
+                soloEscanear);
+        }
+
         if (coincidencias.Count == 0)
         {
             if (soloEscanear)

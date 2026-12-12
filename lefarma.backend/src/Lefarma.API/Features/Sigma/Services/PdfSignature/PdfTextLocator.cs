@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Text;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.Content;
@@ -9,7 +10,8 @@ public sealed record CoincidenciaTexto(
     int Rotacion,
     double AnchoContenido,
     double AltoContenido,
-    CajaContenido Caja);
+    CajaContenido Caja,
+    bool EsRespaldo = false);
 
 public static class PdfTextLocator
 {
@@ -48,6 +50,15 @@ public static class PdfTextLocator
             AgregarDePagina(documento.GetPage(numero), texto, encontradas);
         }
 
+        if (encontradas.Count == 0)
+        {
+            var respaldo = RespaldoSiContiene(pdf, texto, documento);
+            if (respaldo is not null)
+            {
+                encontradas.Add(respaldo);
+            }
+        }
+
         return encontradas;
     }
 
@@ -70,7 +81,10 @@ public static class PdfTextLocator
             }
         }
 
-        return Array.Empty<CoincidenciaTexto>();
+        var respaldo = RespaldoSiContiene(pdf, texto, documento);
+        return respaldo is null
+            ? Array.Empty<CoincidenciaTexto>()
+            : new[] { respaldo };
     }
 
     private static void AgregarDePagina(Page pagina, string texto, List<CoincidenciaTexto> acumuladas)
@@ -81,6 +95,26 @@ public static class PdfTextLocator
             return;
         }
 
+        var antes = acumuladas.Count;
+        AgregarEnSecuencia(letras, pagina, texto, acumuladas);
+        if (acumuladas.Count > antes)
+        {
+            return;
+        }
+
+        var ordenadas = letras
+            .OrderByDescending(l => Math.Round(l.StartBaseLine.Y))
+            .ThenBy(l => l.StartBaseLine.X)
+            .ToList();
+        AgregarEnSecuencia(ordenadas, pagina, texto, acumuladas);
+    }
+
+    private static void AgregarEnSecuencia(
+        IReadOnlyList<Letter> letras,
+        Page pagina,
+        string texto,
+        List<CoincidenciaTexto> acumuladas)
+    {
         var constructor = new StringBuilder(letras.Count * 2);
         var mapa = new List<int>(letras.Count * 2);
         for (var indice = 0; indice < letras.Count; indice++)
@@ -129,6 +163,178 @@ public static class PdfTextLocator
 
             desde = posicion + Math.Max(1, texto.Length);
         }
+    }
+
+    private static CoincidenciaTexto? RespaldoSiContiene(byte[] pdf, string texto, PdfDocument documento)
+    {
+        if (!ContieneMarcadorSinPosicion(pdf, texto))
+        {
+            return null;
+        }
+
+        var pagina = documento.GetPage(documento.NumberOfPages);
+        const double ancho = 200;
+        var x0 = Math.Max(0, (pagina.Width - ancho) / 2);
+        return new CoincidenciaTexto(
+            pagina.Number,
+            pagina.Rotation.Value,
+            pagina.Width,
+            pagina.Height,
+            new CajaContenido(x0, 36, x0 + ancho, 86),
+            EsRespaldo: true);
+    }
+
+    private static bool ContieneMarcadorSinPosicion(byte[] pdf, string texto)
+    {
+        if (texto.All(c => c <= 127) && ContieneAscii(pdf, Encoding.ASCII.GetBytes(texto)))
+        {
+            return true;
+        }
+
+        if (Contiene(pdf, Encoding.Unicode.GetBytes(texto))
+            || Contiene(pdf, Encoding.BigEndianUnicode.GetBytes(texto)))
+        {
+            return true;
+        }
+
+        foreach (var contenido in StreamsDescomprimidos(pdf))
+        {
+            if (texto.All(c => c <= 127) && ContieneAscii(contenido, Encoding.ASCII.GetBytes(texto)))
+            {
+                return true;
+            }
+
+            if (Contiene(contenido, Encoding.Unicode.GetBytes(texto))
+                || Contiene(contenido, Encoding.BigEndianUnicode.GetBytes(texto)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool ContieneAscii(byte[] datos, byte[] aguja)
+    {
+        if (aguja.Length == 0 || datos.Length < aguja.Length)
+        {
+            return false;
+        }
+
+        var desde = 0;
+        while (desde <= datos.Length - aguja.Length)
+        {
+            var pos = datos.AsSpan(desde).IndexOf(aguja[0]);
+            if (pos < 0)
+            {
+                return false;
+            }
+
+            var inicio = desde + pos;
+            var coincide = true;
+            for (var k = 1; k < aguja.Length; k++)
+            {
+                if (char.ToUpperInvariant((char)datos[inicio + k])
+                    != char.ToUpperInvariant((char)aguja[k]))
+                {
+                    coincide = false;
+                    break;
+                }
+            }
+
+            if (coincide)
+            {
+                return true;
+            }
+
+            desde = inicio + 1;
+        }
+
+        return false;
+    }
+
+    private static bool Contiene(byte[] datos, byte[] aguja) =>
+        aguja.Length > 0 && datos.AsSpan().IndexOf(aguja) >= 0;
+
+    private static IEnumerable<byte[]> StreamsDescomprimidos(byte[] pdf)
+    {
+        var marca = Encoding.ASCII.GetBytes("stream");
+        var fin = Encoding.ASCII.GetBytes("endstream");
+        var desde = 0;
+
+        while (desde < pdf.Length)
+        {
+            var posStream = IndiceDe(pdf, marca, desde);
+            if (posStream < 0)
+            {
+                yield break;
+            }
+
+            var inicio = posStream + marca.Length;
+            if (inicio < pdf.Length && pdf[inicio] == (byte)'\r')
+            {
+                inicio++;
+            }
+
+            if (inicio < pdf.Length && pdf[inicio] == (byte)'\n')
+            {
+                inicio++;
+            }
+
+            var posFin = IndiceDe(pdf, fin, inicio);
+            if (posFin < 0)
+            {
+                yield break;
+            }
+
+            var longitud = posFin - inicio;
+            while (longitud > 0 && pdf[inicio + longitud - 1] is (byte)'\r' or (byte)'\n')
+            {
+                longitud--;
+            }
+
+            var descomprimido = IntentarDescomprimir(pdf.AsSpan(inicio, longitud));
+            if (descomprimido is not null)
+            {
+                yield return descomprimido;
+            }
+
+            desde = posFin + fin.Length;
+        }
+    }
+
+    private static byte[]? IntentarDescomprimir(ReadOnlySpan<byte> datos)
+    {
+        try
+        {
+            using var entrada = new MemoryStream(datos.ToArray());
+            using var zlib = new ZLibStream(entrada, CompressionMode.Decompress);
+            using var salida = new MemoryStream();
+            zlib.CopyTo(salida);
+            return salida.ToArray();
+        }
+        catch (InvalidDataException)
+        {
+        }
+
+        try
+        {
+            using var entrada = new MemoryStream(datos.ToArray());
+            using var deflate = new DeflateStream(entrada, CompressionMode.Decompress);
+            using var salida = new MemoryStream();
+            deflate.CopyTo(salida);
+            return salida.ToArray();
+        }
+        catch (InvalidDataException)
+        {
+            return null;
+        }
+    }
+
+    private static int IndiceDe(byte[] datos, byte[] aguja, int desde)
+    {
+        var pos = datos.AsSpan(desde).IndexOf(aguja);
+        return pos < 0 ? -1 : desde + pos;
     }
 
     private static bool TryCombinar(
