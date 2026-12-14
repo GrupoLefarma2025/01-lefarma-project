@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Text;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.Content;
+using PdfSharp.Pdf.IO;
 
 namespace Lefarma.API.Features.Sigma.Services.PdfSignature;
 
@@ -44,10 +45,17 @@ public static class PdfTextLocator
 
         using var documento = PdfDocument.Open(pdf);
         var encontradas = new List<CoincidenciaTexto>();
+        var anotaciones = LeerAnotaciones(pdf);
 
         for (var numero = 1; numero <= documento.NumberOfPages; numero++)
         {
-            AgregarDePagina(documento.GetPage(numero), texto, encontradas);
+            var pagina = documento.GetPage(numero);
+            var antes = encontradas.Count;
+            AgregarDePagina(pagina, texto, encontradas);
+            if (encontradas.Count == antes)
+            {
+                AgregarDeAnotacion(anotaciones, pagina, texto, encontradas);
+            }
         }
 
         if (encontradas.Count == 0)
@@ -70,11 +78,17 @@ public static class PdfTextLocator
         }
 
         using var documento = PdfDocument.Open(pdf);
+        var anotaciones = LeerAnotaciones(pdf);
 
         for (var numero = 1; numero <= documento.NumberOfPages; numero++)
         {
             var encontradas = new List<CoincidenciaTexto>();
-            AgregarDePagina(documento.GetPage(numero), texto, encontradas);
+            var pagina = documento.GetPage(numero);
+            AgregarDePagina(pagina, texto, encontradas);
+            if (encontradas.Count == 0)
+            {
+                AgregarDeAnotacion(anotaciones, pagina, texto, encontradas);
+            }
             if (encontradas.Count > 0)
             {
                 return encontradas;
@@ -162,6 +176,75 @@ public static class PdfTextLocator
             }
 
             desde = posicion + Math.Max(1, texto.Length);
+        }
+    }
+
+    private sealed record AnotacionTexto(int Pagina, string Contenido, CajaContenido Caja);
+
+    private static List<AnotacionTexto> LeerAnotaciones(byte[] pdf)
+    {
+        var resultado = new List<AnotacionTexto>();
+        try
+        {
+            using var flujo = new MemoryStream(pdf);
+            using var documento = PdfReader.Open(flujo, PdfDocumentOpenMode.Import);
+            for (var indice = 0; indice < documento.Pages.Count; indice++)
+            {
+                foreach (var elemento in documento.Pages[indice].Annotations)
+                {
+                    if (elemento is not PdfSharp.Pdf.Annotations.PdfAnnotation anotacion)
+                    {
+                        continue;
+                    }
+
+                    var subtipo = (anotacion.Elements["/Subtype"]?.ToString() ?? string.Empty).TrimStart('/');
+                    if (!string.Equals(subtipo, "FreeText", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    var rect = anotacion.Rectangle;
+                    var x0 = Math.Min(rect.X1, rect.X2);
+                    var y0 = Math.Min(rect.Y1, rect.Y2);
+                    var x1 = Math.Max(rect.X1, rect.X2);
+                    var y1 = Math.Max(rect.Y1, rect.Y2);
+                    if (x1 <= x0 || y1 <= y0)
+                    {
+                        continue;
+                    }
+
+                    resultado.Add(new AnotacionTexto(indice + 1, anotacion.Contents ?? string.Empty, new CajaContenido(x0, y0, x1, y1)));
+                }
+            }
+        }
+        catch (Exception)
+        {
+            return new List<AnotacionTexto>();
+        }
+
+        return resultado;
+    }
+
+    private static void AgregarDeAnotacion(List<AnotacionTexto> anotaciones, Page pagina, string texto, List<CoincidenciaTexto> acumuladas)
+    {
+        foreach (var anotacion in anotaciones)
+        {
+            if (anotacion.Pagina != pagina.Number)
+            {
+                continue;
+            }
+
+            if (anotacion.Contenido.IndexOf(texto, StringComparison.OrdinalIgnoreCase) < 0)
+            {
+                continue;
+            }
+
+            acumuladas.Add(new CoincidenciaTexto(
+                pagina.Number,
+                pagina.Rotation.Value,
+                pagina.Width,
+                pagina.Height,
+                anotacion.Caja));
         }
     }
 
