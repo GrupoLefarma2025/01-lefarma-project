@@ -1,6 +1,6 @@
 ---
 fecha_creacion: 2026-12-14 17:11
-fecha_modificacion: 2026-12-14 17:30
+fecha_modificacion: 2026-12-14 18:10
 resumen: Carga progresiva del frontend (login ligero con 3 archivos, precarga en segundo plano del armazón y de las apps permitidas mientras se escribe la contraseña, sin Service Worker por ser HTTP sin TLS), assets precomprimidos con gzip 9 en el build y servidos por un middleware, y pantalla Configuración → Caché de usuarios con limpieza global o por usuario: el servidor numera cada limpieza (época) en config.cache_limpiezas, la avisa por SSE (cache.limpiar) y el navegador borra sus datos temporales, conserva sesión y preferencias, confirma y recarga en el siguiente cambio de pantalla.
 ---
 
@@ -13,7 +13,8 @@ Proposed
 > Decisión propia del módulo Configuración. No cambia los ADR
 > [[00001_esquema-variables-configuracion|00001]] ni
 > [[00002_modulos-variables-configuracion|00002]]: añade una tabla de bitácora
-> (`config.cache_limpiezas`), un permiso y una pantalla.
+> (`config.cache_limpiezas`) y una pantalla; reutiliza el permiso
+> `configuracion.update`.
 
 ## Índice
 
@@ -54,8 +55,10 @@ Proposed
    local); después confirma al servidor y recarga la versión publicada.
 7. **Nunca a media captura.** La recarga ocurre en el siguiente cambio de
    pantalla, igual que la recarga por versión nueva que ya existía.
-8. **Permiso propio.** `baseapp.configuracion.limpiar_cache` (tres segmentos)
-   protege la pantalla y los endpoints de administración.
+8. **Sin permiso nuevo y en una sola base.** La pantalla y los endpoints de
+   administración usan `configuracion.update` (ya existe en Asokam). Así toda la
+   funcionalidad se instala con un solo script en Lefarma; decisión de Brandom
+   (14-dic-2026) para no tocar Asokam.
 
 ## Fase 1 — Login ligero
 
@@ -160,9 +163,9 @@ abierto cada 5 minutos.
 |---|---|---|---|
 | GET | `/api/version` | anónimo | `{ version, epocaCache }` (época global), `no-store` |
 | POST | `/api/configuracion/cache/sincronizar` | sesión | Recibe `epocaLocal`; marca `fecha_aplicacion` de las limpiezas propias ≤ esa época; devuelve la época vigente de la persona |
-| GET | `/api/configuracion/cache/estado` | `limpiar_cache` | Versión, época global, conexiones activas, usuarios activos con conexión y última limpieza personal |
-| GET | `/api/configuracion/cache/historial?maximo=100` | `limpiar_cache` | Últimas limpiezas (1–500) |
-| POST | `/api/configuracion/cache/limpiar` | `limpiar_cache` | `{ alcance, idUsuario?, motivo? }`: inserta y avisa por SSE |
+| GET | `/api/configuracion/cache/estado` | `configuracion.update` | Versión, época global, conexiones activas, usuarios activos con conexión y última limpieza personal |
+| GET | `/api/configuracion/cache/historial?maximo=100` | `configuracion.update` | Últimas limpiezas (1–500) |
+| POST | `/api/configuracion/cache/limpiar` | `configuracion.update` | `{ alcance, idUsuario?, motivo? }`: inserta y avisa por SSE |
 
 - Global → `BroadcastAsync("cache.limpiar", { epoca, alcance })` a todas las
   conexiones.
@@ -219,7 +222,7 @@ se agrega a la lista blanca de forma explícita.
 ## Fase 7 — Pantalla Caché de usuarios
 
 `/configuracion/cache` (menú Configuración → «Caché de usuarios», protegido con
-`PermissionGuard` y `baseapp.configuracion.limpiar_cache`):
+`PermissionGuard` y `configuracion.update`):
 
 - Tarjetas: versión publicada, última limpieza global (quién y motivo), usuarios
   conectados ahora y conexiones abiertas.

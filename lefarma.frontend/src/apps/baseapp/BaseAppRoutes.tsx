@@ -128,7 +128,7 @@ export function BaseAppRoutes() {
         <Route
           path="/configuracion/cache"
           element={
-            <PermissionGuard require="baseapp.configuracion.limpiar_cache" blockedPath="/hub">
+            <PermissionGuard require="configuracion.update" blockedPath="/hub">
               <Suspense fallback={<InlineLoader message="Cargando caché de usuarios…" />}>
                 <CachePage />
               </Suspense>

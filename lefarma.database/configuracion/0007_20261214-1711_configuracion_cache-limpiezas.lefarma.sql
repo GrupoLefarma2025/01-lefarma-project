@@ -1,11 +1,13 @@
-USE Lefarma;
+USE LefarmaDev;
 -- =============================================================================
 -- 0007_20261214-1711_configuracion_cache-limpiezas.lefarma.sql
 --
 -- MÓDULO: Configuración → Caché de usuarios (/configuracion/cache)
 -- TIPO:   schema
--- TARGET: Lefarma (producción). Para desarrollo cambiar la primera línea a
---         USE LefarmaDev;
+-- TARGET: LefarmaDev (pruebas). Para producción cambiar la primera línea a
+--         USE Lefarma;
+--         Es el ÚNICO script de esta funcionalidad: no hay nada que correr en
+--         Asokam (la pantalla usa el permiso existente configuracion.update).
 --
 -- CONTEXTO
 --   El botón "Limpiar caché" (global o por usuario) registra una fila aquí y
@@ -24,7 +26,7 @@ USE Lefarma;
 --
 -- QUÉ NO HACE
 --   - No siembra filas: la época global arranca en 0.
---   - No crea el permiso; eso vive en 0008 (Asokam).
+--   - No crea permisos: se reutiliza configuracion.update, que ya existe.
 --
 -- SEGURIDAD DE DESPLIEGUE
 --   La API tolera que la tabla no exista: /api/version responde
@@ -94,6 +96,6 @@ SELECT
     (SELECT COUNT(*) FROM config.cache_limpiezas) AS filas;
 
 -- ROLLBACK (destruye el historial de limpiezas)
--- USE Lefarma;
+-- USE LefarmaDev;   -- o USE Lefarma; en producción
 -- IF OBJECT_ID(N'config.cache_limpiezas', N'U') IS NOT NULL
 --     DROP TABLE config.cache_limpiezas;

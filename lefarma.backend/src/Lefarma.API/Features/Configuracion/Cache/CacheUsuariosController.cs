@@ -39,12 +39,12 @@ public class CacheUsuariosController : ControllerBase
     }
 
     [HttpGet("estado")]
-    [HasPermission(Permissions.Configuracion.LimpiarCache)]
+    [HasPermission(Permissions.Configuracion.Update)]
     [SwaggerOperation(
         Summary = "Estado de la caché de usuarios",
         Description = "Versión publicada, época global, conexiones activas y, por usuario, si está conectado y su última limpieza.")]
     [SwaggerResponse(200, "Estado obtenido", typeof(ApiResponse<EstadoCacheResponse>))]
-    [SwaggerResponse(403, "Sin permiso baseapp.configuracion.limpiar_cache")]
+    [SwaggerResponse(403, "Sin permiso configuracion.update")]
     public async Task<IActionResult> Estado(CancellationToken ct)
     {
         var result = await _service.ObtenerEstadoAsync(ct);
@@ -58,10 +58,10 @@ public class CacheUsuariosController : ControllerBase
     }
 
     [HttpGet("historial")]
-    [HasPermission(Permissions.Configuracion.LimpiarCache)]
+    [HasPermission(Permissions.Configuracion.Update)]
     [SwaggerOperation(Summary = "Historial de limpiezas de caché", Description = "Las limpiezas más recientes primero.")]
     [SwaggerResponse(200, "Historial obtenido", typeof(ApiResponse<List<LimpiezaCacheResponse>>))]
-    [SwaggerResponse(403, "Sin permiso baseapp.configuracion.limpiar_cache")]
+    [SwaggerResponse(403, "Sin permiso configuracion.update")]
     public async Task<IActionResult> Historial([FromQuery] int maximo = 100, CancellationToken ct = default)
     {
         var result = await _service.ObtenerHistorialAsync(maximo, ct);
@@ -75,13 +75,13 @@ public class CacheUsuariosController : ControllerBase
     }
 
     [HttpPost("limpiar")]
-    [HasPermission(Permissions.Configuracion.LimpiarCache)]
+    [HasPermission(Permissions.Configuracion.Update)]
     [SwaggerOperation(
         Summary = "Limpiar la caché de los usuarios",
         Description = "Registra la limpieza y la envía por SSE (cache.limpiar) a todos o a un usuario. Quien no esté conectado la aplica al volver a entrar.")]
     [SwaggerResponse(200, "Limpieza registrada y enviada", typeof(ApiResponse<LimpiezaCacheResponse>))]
     [SwaggerResponse(400, "Datos inválidos")]
-    [SwaggerResponse(403, "Sin permiso baseapp.configuracion.limpiar_cache")]
+    [SwaggerResponse(403, "Sin permiso configuracion.update")]
     [SwaggerResponse(404, "Usuario no encontrado o inactivo")]
     public async Task<IActionResult> Limpiar([FromBody] LimpiarCacheRequest request, CancellationToken ct)
     {

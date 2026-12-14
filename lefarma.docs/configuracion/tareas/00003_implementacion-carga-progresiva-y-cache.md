@@ -4,8 +4,9 @@
 >
 > **Estado (2026-12-14)**: frontend y backend implementados y compilando; carga
 > progresiva y precompresión verificadas en navegador y con tests de
-> integración. **Falta** aplicar los scripts 0007 y 0008, asignar el permiso y
-> probar la limpieza de punta a punta.
+> integración. **Falta** aplicar el script 0007 y probar la limpieza de punta a punta.
+> Desde el 14-dic-2026 todo queda en una sola base (Lefarma): se reutiliza el
+> permiso `configuracion.update` y se retiró el script 0008 de Asokam.
 
 ## Fase 0 — Medición y alcance
 
@@ -47,12 +48,9 @@
 
 - [x] Script `lefarma.database/configuracion/0007_20261214-1711_configuracion_cache-limpiezas.lefarma.sql`
       (idempotente, CHECKs, índice filtrado, rollback comentado).
-- [x] Script `lefarma.database/configuracion/0008_20261214-1711_configuracion_permiso-limpiar-cache.asokam.sql`
-      (permiso `baseapp.configuracion.limpiar_cache`, sin asignaciones).
-- [ ] **Aplicar 0007 en `LefarmaDev`** (cambiar la primera línea a `USE LefarmaDev;`).
-- [ ] **Aplicar 0008 en Asokam**.
-- [ ] Asignar el permiso (rol o usuario a confirmar con Brandom).
-- [ ] Aplicar 0007 en `Lefarma` (productivo) antes de publicar en producción.
+- [x] Sin script de Asokam: se reutiliza `configuracion.update` (se retiró 0008).
+- [ ] **Aplicar 0007 en `LefarmaDev`** (ya trae `USE LefarmaDev;`).
+- [ ] Aplicar 0007 en `Lefarma` (productivo, cambiando la primera línea) antes de publicar en producción.
 
 ## Fase 5 — Backend
 
@@ -61,7 +59,7 @@
       acuse, limpiar con SSE, estado e historial; tolera la tabla ausente.
 - [x] `CacheUsuariosController` en `api/configuracion/cache`.
 - [x] `/api/version` devuelve `epocaCache` con `no-store`.
-- [x] Constante `Permissions.Configuracion.LimpiarCache`.
+- [x] Endpoints de administración con `Permissions.Configuracion.Update`.
 
 ## Fase 6 — Frontend: limpieza
 

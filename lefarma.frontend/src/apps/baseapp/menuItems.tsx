@@ -33,7 +33,7 @@ export const configuracionMenuItems: SidebarMenuItemConfig[] = [
     title: 'Caché de usuarios',
     icon: HardDriveDownload,
     path: '/configuracion/cache',
-    permission: { require: 'baseapp.configuracion.limpiar_cache' },
+    permission: { require: 'configuracion.update' },
   },
   {
     title: 'SQL',
