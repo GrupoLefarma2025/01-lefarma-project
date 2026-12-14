@@ -1,4 +1,10 @@
 import { hayPrecargaEnCurso } from '@/shared/precarga/precarga';
+import {
+  aplicarLimpiezaPendiente,
+  hayLimpiezaPendiente,
+  recibirEpocaDelServidor,
+  sincronizarEpocaConServidor,
+} from './limpiezaCache';
 
 const CLAVE_VERSION = 'lefarma:recarga-por-version';
 const CLAVE_CHUNK = 'lefarma:recarga-por-chunk';
@@ -9,6 +15,14 @@ let versionNueva: string | null = null;
 
 /** Se llama en cada cambio de pantalla: es el momento seguro para recargar. */
 export function recargarSiHayVersionNueva() {
+  if (hayLimpiezaPendiente()) {
+    // La limpieza también trae la versión publicada al recargar.
+    void aplicarLimpiezaPendiente().then((recargar) => {
+      if (recargar) window.location.reload();
+    });
+    return;
+  }
+
   if (!versionNueva) return;
   sessionStorage.setItem(CLAVE_VERSION, versionNueva);
   window.location.reload();
@@ -18,7 +32,11 @@ async function revisarVersion() {
   try {
     const respuesta = await fetch(`${import.meta.env.VITE_API_URL}/version`, { cache: 'no-store' });
     if (!respuesta.ok) return;
-    const { version } = (await respuesta.json()) as { version?: string };
+    const { version, epocaCache } = (await respuesta.json()) as {
+      version?: string;
+      epocaCache?: number;
+    };
+    recibirEpocaDelServidor(epocaCache);
     if (
       version &&
       version !== import.meta.env.VITE_APP_VERSION &&
@@ -27,6 +45,8 @@ async function revisarVersion() {
       versionNueva = version;
     }
   } catch {}
+
+  await sincronizarEpocaConServidor();
 }
 
 export function iniciarDeteccionDeVersion() {

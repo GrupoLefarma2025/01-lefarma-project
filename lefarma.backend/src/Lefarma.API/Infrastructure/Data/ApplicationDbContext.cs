@@ -60,6 +60,7 @@ public class ApplicationDbContext : DbContext
         public DbSet<ConfigVariableBitacora> ConfigVariablesBitacora { get; set; }
         public DbSet<ConfigIntegracion> ConfigIntegraciones { get; set; }
         public DbSet<ConfigModulo> ConfigModulos { get; set; }
+        public DbSet<CacheLimpieza> CacheLimpiezas { get; set; }
 
         public DbSet<Domain.Entities.Sql.SqlConsulta> SqlConsultas { get; set; }
         public DbSet<Domain.Entities.Sql.SqlConsultaVersion> SqlConsultaVersiones { get; set; }

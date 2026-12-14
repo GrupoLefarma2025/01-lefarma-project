@@ -1,4 +1,4 @@
-﻿export type SseEventType = 'connected' | 'user.updated' | 'configuracion.changed';
+﻿export type SseEventType = 'connected' | 'user.updated' | 'configuracion.changed' | 'cache.limpiar';
 export type UpdateType = 'profile' | 'permissions';
 
 export interface SseConnectedEvent {
@@ -24,10 +24,17 @@ export interface SseConfiguracionChangedEvent {
   revision: number;
 }
 
+/** Orden del servidor de limpiar la caché del navegador (Configuración → Caché de usuarios). */
+export interface SseCacheLimpiarEvent {
+  epoca: number;
+  alcance: 'global' | 'usuario';
+}
+
 export type SseEvent =
   | SseConnectedEvent
   | SseUserUpdatedEvent
-  | SseConfiguracionChangedEvent;
+  | SseConfiguracionChangedEvent
+  | SseCacheLimpiarEvent;
 
 export interface SseConnectionState {
   isConnected: boolean;

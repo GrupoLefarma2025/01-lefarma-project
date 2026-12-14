@@ -76,6 +76,7 @@ public static class Permissions
         public const string History = "configuracion.history";
         public const string Restore = "configuracion.restore";
         public const string ApiKeys = "configuracion.api_keys";
+        public const string LimpiarCache = "baseapp.configuracion.limpiar_cache";
     }
 
     public static class Proveedores

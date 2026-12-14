@@ -43,6 +43,9 @@ const SqlPage = lazySinPrecarga(() =>
   })),
 );
 const UsuariosList = lazyConfiguracion(() => import('@/pages/admin/Usuarios/UsuariosList'));
+const CachePage = lazyConfiguracion(() =>
+  import('./configuracion/pages/CachePage').then((modulo) => ({ default: modulo.CachePage })),
+);
 
 export function BaseAppRoutes() {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
@@ -118,6 +121,16 @@ export function BaseAppRoutes() {
             <PermissionGuard require="telemetria.ver" blockedPath="/hub">
               <Suspense fallback={<InlineLoader message="Cargando telemetría…" />}>
                 <TelemetriaPage />
+              </Suspense>
+            </PermissionGuard>
+          }
+        />
+        <Route
+          path="/configuracion/cache"
+          element={
+            <PermissionGuard require="baseapp.configuracion.limpiar_cache" blockedPath="/hub">
+              <Suspense fallback={<InlineLoader message="Cargando caché de usuarios…" />}>
+                <CachePage />
               </Suspense>
             </PermissionGuard>
           }

@@ -324,6 +324,8 @@ builder.Services.AddScoped<Lefarma.API.Features.Configuracion.IConfiguracionInte
                            Lefarma.API.Features.Configuracion.ConfiguracionIntegracionesService>();
 builder.Services.AddScoped<Lefarma.API.Features.Configuracion.IIntegracionApiKeyService,
                            Lefarma.API.Features.Configuracion.IntegracionApiKeyService>();
+builder.Services.AddScoped<Lefarma.API.Features.Configuracion.Cache.ICacheUsuariosService,
+                           Lefarma.API.Features.Configuracion.Cache.CacheUsuariosService>();
 builder.Services.AddScoped<Lefarma.API.Features.Sql.ISqlBovedaService,
                            Lefarma.API.Features.Sql.SqlBovedaService>();
 builder.Services.AddSingleton<Lefarma.API.Features.Sql.SqlConexionesArchivo>();
@@ -739,7 +741,17 @@ app.MapGet("/api/health", (HttpContext http) =>
 })
 .AllowAnonymous();
 
-app.MapGet("/api/version", () => Results.Ok(new { version = appVersion }))
+// epocaCache: última limpieza global de caché; el front la compara con la suya
+// incluso en la pantalla de login (sin sesión) para saber si debe limpiar.
+app.MapGet("/api/version", async (
+        Lefarma.API.Features.Configuracion.Cache.ICacheUsuariosService cacheUsuarios,
+        HttpContext http,
+        CancellationToken ct) =>
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        var epocaCache = await cacheUsuarios.ObtenerEpocaGlobalAsync(ct);
+        return Results.Ok(new { version = appVersion, epocaCache });
+    })
    .AllowAnonymous();
 
 app.MapControllers();

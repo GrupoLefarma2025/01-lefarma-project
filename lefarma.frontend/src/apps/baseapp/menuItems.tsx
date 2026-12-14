@@ -1,4 +1,4 @@
-import { Activity, Database, LayoutDashboard, Settings, Users } from 'lucide-react';
+import { Activity, Database, HardDriveDownload, LayoutDashboard, Settings, Users } from 'lucide-react';
 import type { SidebarMenuItemConfig } from '@/components/layout/sidebar-types';
 
 const inicioItem: SidebarMenuItemConfig = {
@@ -28,6 +28,12 @@ export const configuracionMenuItems: SidebarMenuItemConfig[] = [
     icon: Activity,
     path: '/configuracion/telemetria',
     permission: { require: 'telemetria.ver' },
+  },
+  {
+    title: 'Caché de usuarios',
+    icon: HardDriveDownload,
+    path: '/configuracion/cache',
+    permission: { require: 'baseapp.configuracion.limpiar_cache' },
   },
   {
     title: 'SQL',

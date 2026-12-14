@@ -17,6 +17,7 @@ const SSE_EVENT_TYPES: readonly SseEventType[] = [
   'connected',
   'user.updated',
   'configuracion.changed',
+  'cache.limpiar',
 ];
 
 const ACCESS_TOKEN_KEY = 'accessToken';
