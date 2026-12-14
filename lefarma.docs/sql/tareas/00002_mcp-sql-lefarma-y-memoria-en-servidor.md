@@ -24,6 +24,7 @@ ADR: `decisiones/00002_mcp-sql-lefarma-y-memoria-en-servidor.md`
 - [ ] `api/sql-agente` autenticado con la API key personal y `[HasPermission]` (`sql.ver` para leer, `sql.gestionar` para escribir memoria y bandeja); endpoints `conocimiento/*`, `bitacora`, `bandeja/importar`, `bandeja/{id}/archivar`.
 - [ ] La lectura del agente registra la consulta aprendida.
 - [ ] Filtro por perfil en bandeja, consultas aprendidas y bitácora (pantalla y API de agente); el conocimiento queda general con autor por versión.
+- [ ] Permiso `sql.ver_todas` (asignado al usuario 6 en el script 0004), endpoints de supervisión de solo lectura y pantalla `/configuracion/sql/todos` con filtro por usuario.
 - [ ] Pruebas de integración de la memoria (registrar, versionar, importar dos veces sin duplicar).
 
 ## Fase 2 — MCP

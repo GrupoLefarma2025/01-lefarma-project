@@ -65,7 +65,8 @@ sql-lefarma.exe  ──HTTP + X-API-Key──►  API Lefarma /api/sql-agente/*
 | Conocimiento de las bases (`sql.conocimiento` y versiones) | General | Una ficha por objeto para todos; cada versión guarda `id_usuario` de quien la escribió. |
 | Conexiones (archivo cifrado) | General | Igual que hoy: las ve quien tenga `sql.ver`. |
 
-- Nadie ve lo de otro perfil, ni en la pantalla ni en el MCP: no hay permiso de supervisión.
+- Configuración → SQL y el MCP muestran solo lo propio, aunque el usuario tenga el permiso de supervisión.
+- Supervisión aparte: pantalla nueva **Configuración → SQL → Todos los perfiles** (`/configuracion/sql/todos`), solo de consulta, con bandeja, consultas aprendidas e historial de todos y filtro por usuario. Requiere el permiso nuevo `sql.ver_todas`, que el script 0004 crea y asigna directo al usuario 6.
 - Lo migrado del MCP viejo (bandeja, consultas y bitácora) queda a nombre del usuario 6.
 - Las consultas de bandeja ya existentes sin `id_usuario_creacion` (creadas por la llave de integración) quedan sin dueño y no se muestran; el script 0004 las asigna al usuario 6 con rollback.
 
