@@ -32,6 +32,18 @@ import type { CredencialInfo, SqlConexion, TipoAccesoSql } from '../types';
 import { BadgeAmbiente, formatearFecha } from './sqlUi';
 
 const AMBIENTES = ['Produccion', 'Desarrollo', 'Pruebas'];
+
+interface CredencialNueva {
+  usuario: string;
+  contrasena: string;
+}
+
+const CREDENCIAL_VACIA: CredencialNueva = { usuario: '', contrasena: '' };
+
+const CREDENCIALES_NUEVAS: { tipo: TipoAccesoSql; titulo: string; ayuda: string }[] = [
+  { tipo: 'lectura', titulo: 'Credencial de lectura', ayuda: 'Agente/IA y editor: solo SELECT.' },
+  { tipo: 'ejecucion', titulo: 'Credencial de ejecución', ayuda: 'Ejecuta la bandeja y sus rollbacks.' },
+];
 const SIN_FILTRO = '__todos__';
 
 interface ConexionesPanelProps {
@@ -90,6 +102,10 @@ export function ConexionesPanel({ conexiones, cargando, puedeGestionar, onRecarg
   const [esProductivo, setEsProductivo] = useState(true);
   const [proyecto, setProyecto] = useState('');
   const [guardando, setGuardando] = useState(false);
+  const [credencialesNuevas, setCredencialesNuevas] = useState<Record<TipoAccesoSql, CredencialNueva>>({
+    lectura: CREDENCIAL_VACIA,
+    ejecucion: CREDENCIAL_VACIA,
+  });
 
   const [credencial, setCredencial] = useState<{ conexion: SqlConexion; tipo: TipoAccesoSql } | null>(null);
   const [usuarioCred, setUsuarioCred] = useState('');
@@ -107,6 +123,7 @@ export function ConexionesPanel({ conexiones, cargando, puedeGestionar, onRecarg
     setAmbiente(editando?.ambiente ?? 'Produccion');
     setEsProductivo(editando?.esProductivo ?? true);
     setProyecto(editando?.proyecto ?? '');
+    setCredencialesNuevas({ lectura: CREDENCIAL_VACIA, ejecucion: CREDENCIAL_VACIA });
     setGuardando(false);
   }, [editorAbierto, editando]);
 
@@ -129,9 +146,19 @@ export function ConexionesPanel({ conexiones, cargando, puedeGestionar, onRecarg
 
   const guardarConexion = async () => {
     if (guardando) return;
-    if (!nombre.trim() || !servidor.trim() || !baseDatos.trim()) {
-      toast.error('Nombre, servidor y base de datos son obligatorios.');
+    if (!nombre.trim() || !servidor.trim()) {
+      toast.error('Nombre y servidor son obligatorios.');
       return;
+    }
+    if (!editando) {
+      const incompleta = CREDENCIALES_NUEVAS.find(({ tipo }) => {
+        const { usuario, contrasena } = credencialesNuevas[tipo];
+        return Boolean(usuario.trim()) !== Boolean(contrasena);
+      });
+      if (incompleta) {
+        toast.error(`${incompleta.titulo}: captura usuario y contraseña, o deja ambos vacíos.`);
+        return;
+      }
     }
     const payload = {
       nombre: nombre.trim(),
@@ -148,8 +175,26 @@ export function ConexionesPanel({ conexiones, cargando, puedeGestionar, onRecarg
         await actualizarConexion(editando.idConexion, payload);
         toast.success('Conexión actualizada.');
       } else {
-        await crearConexion(payload);
-        toast.success('Conexión creada. Ahora captura sus 2 credenciales en la bóveda.');
+        const nueva = await crearConexion(payload);
+        const faltantes: string[] = [];
+        for (const { tipo, titulo } of CREDENCIALES_NUEVAS) {
+          const { usuario, contrasena } = credencialesNuevas[tipo];
+          if (!usuario.trim()) {
+            faltantes.push(tipo === 'lectura' ? 'lectura' : 'ejecución');
+            continue;
+          }
+          try {
+            await guardarCredencial(nueva.idConexion, tipo, usuario.trim(), contrasena);
+          } catch (error) {
+            toast.error(`${titulo}: ${mensajeErrorSql(error)}`);
+            faltantes.push(tipo === 'lectura' ? 'lectura' : 'ejecución');
+          }
+        }
+        toast.success(
+          faltantes.length === 0
+            ? 'Conexión creada con sus 2 credenciales cifradas.'
+            : `Conexión creada. Falta la credencial de ${faltantes.join(' y ')}: captúrala con su botón en la tarjeta.`,
+        );
       }
       setEditorAbierto(false);
       await onRecargar();
@@ -261,7 +306,8 @@ export function ConexionesPanel({ conexiones, cargando, puedeGestionar, onRecarg
                 <div className="min-w-0">
                   <p className="truncate font-semibold">{conexion.nombre}</p>
                   <p className="text-xs text-muted-foreground">
-                    {conexion.servidor}:{conexion.puerto} · {conexion.baseDatos}
+                    {conexion.servidor}:{conexion.puerto}
+                    {conexion.baseDatos && conexion.baseDatos !== 'master' ? ` · ${conexion.baseDatos}` : ' · todas las bases'}
                   </p>
                 </div>
                 <BadgeAmbiente ambiente={conexion.ambiente} esProductivo={conexion.esProductivo} />
@@ -339,7 +385,11 @@ export function ConexionesPanel({ conexiones, cargando, puedeGestionar, onRecarg
         open={editorAbierto}
         setOpen={setEditorAbierto}
         title={editando ? `Editar ${editando.nombre}` : 'Nueva conexión SQL'}
-        subtitle="Servidor, base y ambiente. Las credenciales se capturan aparte, en la bóveda cifrada."
+        subtitle={
+          editando
+            ? 'Servidor y ambiente. Las credenciales se cambian con los botones «Lectura» y «Ejecución» de la tarjeta.'
+            : 'Servidor, ambiente y sus 2 credenciales. Verás todas las bases del servidor; usuario y contraseña se guardan cifrados.'
+        }
         size="lg"
         footer={
           <>
@@ -365,10 +415,6 @@ export function ConexionesPanel({ conexiones, cargando, puedeGestionar, onRecarg
           <div className="space-y-1">
             <Label htmlFor="sql-con-puerto">Puerto</Label>
             <Input id="sql-con-puerto" value={puerto} onChange={(e) => setPuerto(e.target.value)} inputMode="numeric" />
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="sql-con-base">Base de datos *</Label>
-            <Input id="sql-con-base" value={baseDatos} onChange={(e) => setBaseDatos(e.target.value)} placeholder="Artricenter_Produccion" />
           </div>
           <div className="space-y-1">
             <Label>Ambiente</Label>
@@ -400,6 +446,45 @@ export function ConexionesPanel({ conexiones, cargando, puedeGestionar, onRecarg
             <Checkbox checked={esProductivo} onCheckedChange={(v) => setEsProductivo(v === true)} />
             Es productivo (aviso rojo al ejecutar)
           </label>
+          {!editando
+            ? CREDENCIALES_NUEVAS.map(({ tipo, titulo, ayuda }) => (
+                <div key={tipo} className="space-y-2 rounded-md border p-3 sm:col-span-2">
+                  <div>
+                    <p className="flex items-center gap-1 text-sm font-medium">
+                      <KeyRound className="h-3.5 w-3.5" /> {titulo}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">{ayuda}</p>
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <Input
+                      aria-label={`${titulo}: usuario SQL`}
+                      value={credencialesNuevas[tipo].usuario}
+                      onChange={(e) =>
+                        setCredencialesNuevas((previas) => ({
+                          ...previas,
+                          [tipo]: { ...previas[tipo], usuario: e.target.value },
+                        }))
+                      }
+                      placeholder="Usuario SQL"
+                      autoComplete="off"
+                    />
+                    <Input
+                      aria-label={`${titulo}: contraseña`}
+                      type="password"
+                      value={credencialesNuevas[tipo].contrasena}
+                      onChange={(e) =>
+                        setCredencialesNuevas((previas) => ({
+                          ...previas,
+                          [tipo]: { ...previas[tipo], contrasena: e.target.value },
+                        }))
+                      }
+                      placeholder="Contraseña"
+                      autoComplete="new-password"
+                    />
+                  </div>
+                </div>
+              ))
+            : null}
         </div>
       </Modal>
 
