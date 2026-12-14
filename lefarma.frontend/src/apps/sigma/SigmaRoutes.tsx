@@ -1,8 +1,11 @@
-import { lazy } from 'react';
 import { Navigate, Route } from 'react-router-dom';
 import { ProtectedRoute } from '@/routes/LandingRoute';
 import { SigmaLayout } from './SigmaLayout';
 import TokenLogin from './routes/token-login';
+import { crearLazyDeGrupo } from '@/shared/precarga/precarga';
+
+// Cada pantalla perezosa queda registrada para precargarse en segundo plano.
+const lazy = crearLazyDeGrupo('sigma');
 
 // Rutas con carga diferida: cada página viaja en su propio chunk.
 const EntradaSigma = lazy(() => import('@/apps/sigma/routes/entrada'));

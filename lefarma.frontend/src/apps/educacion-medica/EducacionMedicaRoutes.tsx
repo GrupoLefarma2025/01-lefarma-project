@@ -1,10 +1,13 @@
-import { lazy } from 'react';
 import { Navigate, Route, useLocation, useParams } from 'react-router-dom';
 import { PermissionGuard } from '@/components/auth/PermissionGuard';
-import { MainLayout } from '@/components/layout/MainLayout';
+import { MainLayout } from '@/components/layout/MainLayoutDiferido';
 import { createAppRoutes } from '@/shared/router/createAppRoutes';
 import type { SubtreeRoutesProps } from '@/shared/router/types';
 import { educacionMedicaMenuItems } from './menuItems';
+import { crearLazyDeGrupo } from '@/shared/precarga/precarga';
+
+// Cada pantalla perezosa queda registrada para precargarse en segundo plano.
+const lazy = crearLazyDeGrupo('educacion-medica');
 
 // Rutas con carga diferida: cada página viaja en su propio chunk.
 const EducacionMedicaDashboard = lazy(() => import('./pages/dashboard/EducacionMedicaDashboard'));

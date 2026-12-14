@@ -1,11 +1,14 @@
-import { lazy } from 'react';
 import { Route } from 'react-router-dom';
 import { LandingRoute } from '@/routes/LandingRoute';
 import { PermissionGuard } from '@/components/auth/PermissionGuard';
-import { MainLayout } from '@/components/layout/MainLayout';
+import { MainLayout } from '@/components/layout/MainLayoutDiferido';
 import { createAppRoutes } from '@/shared/router/createAppRoutes';
 import type { SubtreeRoutesProps } from '@/shared/router/types';
 import { cxpMenuItems } from './menuItems';
+import { crearLazyDeGrupo } from '@/shared/precarga/precarga';
+
+// Cada pantalla perezosa queda registrada para precargarse en segundo plano.
+const lazy = crearLazyDeGrupo('cxp');
 
 // Rutas con carga diferida: cada página viaja en su propio chunk y solo se
 // descarga cuando el usuario entra a ella.

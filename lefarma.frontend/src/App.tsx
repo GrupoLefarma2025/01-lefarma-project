@@ -11,6 +11,7 @@ import { startConnectivityWatchers } from '@/shared/connection/connectionStore';
 import { ConfigSyncProvider } from '@/shared/configuracion/ConfigSyncProvider';
 import { ErrorBoundary } from './shared/telemetria/ErrorBoundary';
 import { RecargaPorVersionNueva } from './shared/version/RecargaPorVersionNueva';
+import { PrecargaProgresiva } from './shared/precarga/PrecargaProgresiva';
 
 function NavigationRegistrar() {
   const navigate = useNavigate();
@@ -45,6 +46,7 @@ function App() {
     <BrowserRouter basename={import.meta.env.BASE_URL}>
       <NavigationRegistrar />
       <RecargaPorVersionNueva />
+      <PrecargaProgresiva />
       <ConfigSyncProvider>
         <ErrorBoundary>
           <BaseAppRoutes />

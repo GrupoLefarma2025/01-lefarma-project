@@ -1,10 +1,13 @@
-import { lazy } from 'react';
 import { Route } from 'react-router-dom';
-import { MainLayout } from '@/components/layout/MainLayout';
+import { MainLayout } from '@/components/layout/MainLayoutDiferido';
 import { PermissionGuard } from '@/components/auth/PermissionGuard';
 import { createAppRoutes } from '@/shared/router/createAppRoutes';
 import type { SubtreeRoutesProps } from '@/shared/router/types';
 import { viaticosMenuItems } from './menuItems';
+import { crearLazyDeGrupo } from '@/shared/precarga/precarga';
+
+// Cada pantalla perezosa queda registrada para precargarse en segundo plano.
+const lazy = crearLazyDeGrupo('viaticos');
 
 // Rutas con carga diferida: cada página viaja en su propio chunk.
 const SolicitudPage = lazy(() =>

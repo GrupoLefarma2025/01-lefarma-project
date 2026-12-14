@@ -1,3 +1,5 @@
+import { hayPrecargaEnCurso } from '@/shared/precarga/precarga';
+
 const CLAVE_VERSION = 'lefarma:recarga-por-version';
 const CLAVE_CHUNK = 'lefarma:recarga-por-chunk';
 const ESPERA_ENTRE_RECARGAS_MS = 30_000;
@@ -5,6 +7,7 @@ const INTERVALO_REVISION_MS = 5 * 60_000;
 
 let versionNueva: string | null = null;
 
+/** Se llama en cada cambio de pantalla: es el momento seguro para recargar. */
 export function recargarSiHayVersionNueva() {
   if (!versionNueva) return;
   sessionStorage.setItem(CLAVE_VERSION, versionNueva);
@@ -30,6 +33,10 @@ export function iniciarDeteccionDeVersion() {
   if (!import.meta.env.PROD) return;
 
   window.addEventListener('vite:preloadError', (evento) => {
+    // Si falló una descarga de la precarga en segundo plano, la precarga se detiene
+    // sola; no se recarga a la persona mientras escribe.
+    if (hayPrecargaEnCurso()) return;
+
     const ultima = Number(sessionStorage.getItem(CLAVE_CHUNK) ?? 0);
     if (Date.now() - ultima < ESPERA_ENTRE_RECARGAS_MS) return;
     sessionStorage.setItem(CLAVE_CHUNK, String(Date.now()));

@@ -2,6 +2,7 @@ import { FileText, GraduationCap, Plane, ReceiptText, Users } from 'lucide-react
 import type { ComponentType } from 'react';
 import type { HairlineProps } from '@lucasmarkes/hairline/react';
 import { Branches, Drawer, Loupe, Riffle, Terrain, Vault } from '@lucasmarkes/hairline/react';
+import { PERMISO_POR_APP } from './_accesoApps';
 
 export interface AppRegistryEntry {
   id: string;
@@ -23,7 +24,7 @@ export const appRegistry: AppRegistryEntry[] = [
     icon: ReceiptText,
     hairline: Drawer,
     disabled: false,
-    permission: 'baseapp.hub.puede_ver_cxp',
+    permission: PERMISO_POR_APP.cxp,
   },
   {
     id: 'rh',
@@ -33,7 +34,7 @@ export const appRegistry: AppRegistryEntry[] = [
     icon: Users,
     hairline: Riffle,
     disabled: false,
-    permission: 'baseapp.hub.puede_ver_rh',
+    permission: PERMISO_POR_APP.rh,
   },
   {
     id: 'educacion-medica',
@@ -43,7 +44,7 @@ export const appRegistry: AppRegistryEntry[] = [
     icon: GraduationCap,
     hairline: Branches,
     disabled: false,
-    permission: 'baseapp.hub.puede_ver_educacion_medica',
+    permission: PERMISO_POR_APP['educacion-medica'],
   },
   {
     id: 'viaticos',
@@ -53,7 +54,7 @@ export const appRegistry: AppRegistryEntry[] = [
     icon: Plane,
     hairline: Terrain,
     disabled: false,
-    permission: 'baseapp.hub.puede_ver_viaticos',
+    permission: PERMISO_POR_APP.viaticos,
   },
   {
     id: 'sigma',
@@ -71,6 +72,6 @@ export const appRegistry: AppRegistryEntry[] = [
     description: 'Variables globales',
     hairline: Vault,
     disabled: false,
-    permission: 'configuracion.view',
+    permission: PERMISO_POR_APP.configuracion,
   },
 ];

@@ -629,8 +629,10 @@ app.Use(async (context, next) =>
 });
 
 app.UseDefaultFiles();
+app.UseArchivosPrecomprimidos(app.Environment);
 app.UseStaticFiles(new StaticFileOptions
 {
+    ContentTypeProvider = new ProveedorTiposPrecomprimidos(),
     OnPrepareResponse = ctx =>
     {
         var path = ctx.Context.Request.Path.Value ?? string.Empty;

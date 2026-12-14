@@ -1,9 +1,9 @@
 import { Navigate, Outlet, Routes, Route } from 'react-router-dom';
-import { lazy, Suspense } from 'react';
+import { lazy as lazySinPrecarga, Suspense } from 'react';
 import { PageLoader } from '@/components/ui/page-loader';
 import { RequireAuth } from '@/shared/auth/RequireAuth';
 import { useAuthStore } from '@/shared/auth/authStore';
-import { MainLayout } from '@/components/layout/MainLayout';
+import { MainLayout } from '@/components/layout/MainLayoutDiferido';
 import { PermissionGuard } from '@/components/auth/PermissionGuard';
 import { InlineLoader } from '@/components/ui/inline-loader';
 import { configuracionMenuItems, shellMenuItems } from './menuItems';
@@ -13,30 +13,36 @@ import { EducacionMedicaRoutes } from '@/apps/educacion-medica/EducacionMedicaRo
 import { ViaticosRoutes } from '@/apps/viaticos/ViaticosRoutes';
 import { SigmaRoutes } from '@/apps/sigma/SigmaRoutes';
 import BaseAppLogin from './BaseAppLogin';
+import { crearLazyDeGrupo } from '@/shared/precarga/precarga';
 
-const Home = lazy(() => import('./Home').then((modulo) => ({ default: modulo.Home })));
-const Profile = lazy(() => import('./Profile').then((modulo) => ({ default: modulo.Profile })));
-const ConfiguracionVariablesPage = lazy(() =>
+// Hub y perfil forman parte del armazón; las pantallas de Configuración, de su app.
+const lazyArmazon = crearLazyDeGrupo('armazon');
+const lazyConfiguracion = crearLazyDeGrupo('configuracion');
+
+const Home = lazyArmazon(() => import('./Home').then((modulo) => ({ default: modulo.Home })));
+const Profile = lazyArmazon(() => import('./Profile').then((modulo) => ({ default: modulo.Profile })));
+const ConfiguracionVariablesPage = lazyConfiguracion(() =>
   import('./configuracion/pages/ConfiguracionVariablesPage').then((modulo) => ({
     default: modulo.ConfiguracionVariablesPage,
   }))
 );
-const PerfilConfig = lazy(() =>
+const PerfilConfig = lazyArmazon(() =>
   import('@/pages/configuracion/PerfilConfig').then((modulo) => ({
     default: modulo.PerfilConfig,
   }))
 );
-const TelemetriaPage = lazy(() =>
+const TelemetriaPage = lazyConfiguracion(() =>
   import('@/apps/telemetria/TelemetriaPage').then((modulo) => ({
     default: modulo.TelemetriaPage,
   })),
 );
-const SqlPage = lazy(() =>
+// El editor SQL (Monaco, ~4.5 MB) nunca se precarga: solo baja al abrirlo.
+const SqlPage = lazySinPrecarga(() =>
   import('@/apps/baseapp/sql/pages/SqlPage').then((modulo) => ({
     default: modulo.SqlPage,
   })),
 );
-const UsuariosList = lazy(() => import('@/pages/admin/Usuarios/UsuariosList'));
+const UsuariosList = lazyConfiguracion(() => import('@/pages/admin/Usuarios/UsuariosList'));
 
 export function BaseAppRoutes() {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
