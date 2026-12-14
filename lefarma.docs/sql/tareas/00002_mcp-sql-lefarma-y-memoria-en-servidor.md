@@ -10,11 +10,11 @@ ADR: `decisiones/00002_mcp-sql-lefarma-y-memoria-en-servidor.md`
 
 ## Fase 0 — API keys personales
 
-- [ ] Script `lefarma.database/sql/0005_*_api_keys_personales.lefarma.sql` con rollback. Lo ejecuta la persona.
-- [ ] Entidad, servicio (crear, listar mías, revocar) y endpoints JWT `api/perfil/api-keys`.
-- [ ] Esquema de autenticación por `X-API-Key` personal junto al JWT (política que elige el esquema por encabezado).
-- [ ] Pantalla «Mis API keys» en Perfil → Configuración: crear con nombre y vigencia, copiar una sola vez, revocar.
-- [ ] Pruebas de integración: llave válida entra con los permisos del usuario, revocada/expirada/usuario inactivo da 401, sin permiso da 403.
+- [x] Script `lefarma.database/configuracion/0009_20261214-1900_configuracion_api-keys-personales.lefarma.sql` con rollback (pendiente de ejecutar por la persona).
+- [x] Entidad `ApiKeyPersonal`, servicio (listar mías, crear, revocar, autenticar con caché de 1 minuto) y endpoints JWT `api/profile/api-keys`. Una API key no puede crear otras (403).
+- [x] Esquema `ApiKeyPersonal` junto al JWT: política `JwtOApiKeyPersonal` que elige por el encabezado `X-API-Key` con prefijo `lfk_`. Las llaves de integración `cfg_` no cambian.
+- [x] Tarjeta «Mis API keys» en Perfil → Configuración: crear con nombre y vigencia (no expira / expira el día), copiar una sola vez, revocar.
+- [ ] Pruebas de integración `Profile/ApiKeysPersonalesTests` (9): 2 pasan (sin llave y llave desconocida → 401); 7 esperan a que el login `coreapi` de `appsettings.Development.json` vuelva a conectar a AsokamDev.
 
 ## Fase 1 — Base y API
 

@@ -25,6 +25,7 @@ import { toast } from 'sonner';
 import { usePageTitle } from '@/hooks/usePageTitle';
 import { toApiError } from '@/utils/errors';
 import { FirmaUploadCard } from '@/components/common/FirmaUploadCard';
+import { MisApiKeysCard } from '@/components/common/MisApiKeysCard';
 
 const perfilSchema = z.object({
   nombreCompleto: z.string().min(3, 'El nombre debe tener al menos 3 caracteres'),
@@ -166,6 +167,7 @@ export function PerfilConfig({ firmaCard }: { firmaCard?: ReactNode }) {
   }
 
   return (
+    <div className="space-y-6">
     <Form {...form}>
       <form onSubmit={form.handleSubmit(handleSave)} className="space-y-6">
 
@@ -344,5 +346,7 @@ export function PerfilConfig({ firmaCard }: { firmaCard?: ReactNode }) {
 
       </form>
     </Form>
+    <MisApiKeysCard />
+    </div>
   );
 }
