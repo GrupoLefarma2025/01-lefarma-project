@@ -1,0 +1,320 @@
+---
+fecha_creacion: 2026-12-14 17:11
+fecha_modificacion: 2026-12-14 17:30
+resumen: Carga progresiva del frontend (login ligero con 3 archivos, precarga en segundo plano del armazón y de las apps permitidas mientras se escribe la contraseña, sin Service Worker por ser HTTP sin TLS), assets precomprimidos con gzip 9 en el build y servidos por un middleware, y pantalla Configuración → Caché de usuarios con limpieza global o por usuario: el servidor numera cada limpieza (época) en config.cache_limpiezas, la avisa por SSE (cache.limpiar) y el navegador borra sus datos temporales, conserva sesión y preferencias, confirma y recarga en el siguiente cambio de pantalla.
+---
+
+# 00003 — Carga progresiva del frontend y limpieza de caché de usuarios
+
+## Status
+
+Proposed
+
+> Decisión propia del módulo Configuración. No cambia los ADR
+> [[00001_esquema-variables-configuracion|00001]] ni
+> [[00002_modulos-variables-configuracion|00002]]: añade una tabla de bitácora
+> (`config.cache_limpiezas`), un permiso y una pantalla.
+
+## Índice
+
+- [[#Status|Status]]
+- [[#Decisión|Decisión]]
+- [[#Fase 1 — Login ligero|Fase 1 — Login ligero]]
+- [[#Fase 2 — Precarga progresiva|Fase 2 — Precarga progresiva]]
+- [[#Fase 3 — Assets precomprimidos|Fase 3 — Assets precomprimidos]]
+- [[#Fase 4 — Época de limpieza en la base|Fase 4 — Época de limpieza]]
+- [[#Fase 5 — API y aviso por SSE|Fase 5 — API y aviso por SSE]]
+- [[#Fase 6 — Limpieza en el navegador|Fase 6 — Limpieza en el navegador]]
+- [[#Fase 7 — Pantalla Caché de usuarios|Fase 7 — Pantalla]]
+- [[#Validación|Validación]]
+- [[#Consequences|Consequences]]
+- [[#Glosario|Glosario]]
+- [[#Anexo — Fuentes|Anexo — Fuentes]]
+
+## Decisión
+
+1. **El login baja solo lo que usa.** El archivo de entrada ya no contiene el
+   armazón (MainLayout, barra lateral, encabezado) ni las rutas de las apps; el
+   login descarga 3 archivos (entrada, `react-vendor` y CSS).
+2. **El resto se descarga mientras la persona escribe.** Desde el login se
+   precarga en segundo plano el armazón y las apps de la última sesión; al
+   entrar, las apps que su perfil le permite ver. Una pantalla a la vez, en
+   tiempo ocioso, con la pestaña visible y sin ahorro de datos.
+3. **La caché es la del navegador, no un Service Worker.** El sitio va por HTTP
+   sin TLS; los assets con hash ya llevan `immutable` por un año, así que lo
+   precargado no se vuelve a pedir y tras publicar solo baja lo que cambió.
+4. **Los assets salen comprimidos del build.** Vite genera `.gz` con gzip nivel 9
+   y un middleware los sirve tal cual cuando el navegador acepta gzip.
+5. **Limpiar caché es una orden numerada del servidor.** Cada limpieza (global o
+   de un usuario) es una fila de `config.cache_limpiezas`; su id es la «época».
+   El servidor la avisa al instante por SSE y la deja persistida para quien no
+   está conectado.
+6. **El navegador borra lo temporal y conserva lo de la persona.** Se borra todo
+   `localStorage` salvo una lista blanca (sesión, tema, preferencias y trabajo
+   local); después confirma al servidor y recarga la versión publicada.
+7. **Nunca a media captura.** La recarga ocurre en el siguiente cambio de
+   pantalla, igual que la recarga por versión nueva que ya existía.
+8. **Permiso propio.** `baseapp.configuracion.limpiar_cache` (tres segmentos)
+   protege la pantalla y los endpoints de administración.
+
+## Fase 1 — Login ligero
+
+**Qué.** `MainLayout` se carga con `lazy()` desde `MainLayoutDiferido.tsx`; los
+árboles de rutas de cada app usan `crearLazyDeGrupo(<app>)`; `manualChunks`
+queda solo con `react-vendor` (React, React DOM y React Router).
+
+**Por qué.** Antes el entry de 611 KB incluía todo el armazón y el `modulepreload`
+de `radix-ui` y `shiki` (resaltado del editor SQL), que el login no usa. Al
+quitar grupos manuales, Rollup reparte las dependencias en los chunks de las
+pantallas que las usan. `react-vendor` se deja fijo porque casi nunca cambia: tras
+una publicación el navegador lo conserva y solo vuelve a bajar el entry y el CSS.
+
+| Build | Archivos en /login | Comprimido como llega al navegador |
+|---|---|---|
+| Antes (producción 14-dic-2026) | 4 | 309 KB (gzip dinámico nivel Fastest) |
+| Después | 3 (entry 124 KB, `react-vendor` 83 KB, CSS 38 KB) | 242 KB (gzip 9), −22 % |
+| Después, segunda visita tras publicar | 2 (entry y CSS) | ≈158 KB |
+
+## Fase 2 — Precarga progresiva
+
+**Qué.** `src/shared/precarga/precarga.ts` registra el importador de cada
+`lazy()` en un grupo (`armazon`, `cxp`, `rh`, `educacion-medica`, `viaticos`,
+`sigma`, `configuracion`). `PrecargaProgresiva.tsx` (solo en producción) encola:
+
+- **Sin sesión**, a los 800 ms: `armazon`, la app de la URL actual y los grupos
+  recordados de la última sesión (`lefarma:precarga-grupos`).
+- **Con sesión**, a los 2.5 s y con permisos cargados: `armazon` y las apps que
+  el perfil puede ver (`checkPermission` con `PERMISO_POR_APP` de
+  `_accesoApps.ts`), la app actual primero; se recuerdan para el próximo login.
+
+La cola procesa un importador a la vez con `requestIdleCallback` (máx. 3 s), se
+pausa con la pestaña oculta y no corre con `saveData` ni en `2g`/`slow-2g`.
+
+**Por qué así.**
+- Un solo registro: el mismo importador que usa la ruta es el que se precarga,
+  así nunca se precarga algo que la ruta no use ni se duplica la descarga.
+- Uno a la vez y en tiempo ocioso para no competir con el login ni con la
+  primera pantalla.
+- El editor SQL (Monaco, 4.5 MB) se declara con el `lazy` de React y **nunca** se
+  precarga.
+- Si una descarga de precarga falla (lo normal es que haya habido despliegue y
+  el chunk viejo ya no exista), la precarga se detiene y **no** recarga a la
+  persona mientras escribe; la detección de versión se encarga después.
+
+**Límite conocido.** `xlsx`, `html2canvas` y `leaflet` son importaciones
+estáticas de pantallas de CxP y Viáticos; al precargar esas pantallas (solo para
+quien tiene permiso) también bajan. Convertirlas en importación al momento de
+exportar es un cambio aparte en ~10 pantallas.
+
+## Fase 3 — Assets precomprimidos
+
+**Qué.** El plugin `precomprimirAssets` de `vite.config.ts` escribe `x.js.gz`
+(gzip nivel 9) junto a cada asset de texto ≥1 KB cuando resulta más chico (258
+archivos). `UseArchivosPrecomprimidos` (`Infrastructure/Middleware/
+ArchivosPrecomprimidos.cs`) reescribe `/assets/x.js` a `/assets/x.js.gz` cuando
+la petición acepta gzip y el `.gz` existe; pone `Content-Encoding: gzip` y
+`Vary: Accept-Encoding`. `ProveedorTiposPrecomprimidos` conserva el tipo del
+original (`text/javascript`, `text/css`).
+
+**Por qué.** Por HTTP sin TLS los navegadores solo anuncian `gzip, deflate`
+(Brotli exige HTTPS), así que el `.gz` es lo que de verdad se usa. Comprimir una
+vez en el build con nivel 9 da archivos más chicos que el nivel Fastest dinámico
+y quita ese trabajo al IIS en cada petición.
+
+**Reglas de seguridad.**
+- El `.gz` no se puede pedir directo (404): son copias internas.
+- `gzip;q=0` gana sobre `*` (RFC 9110 §12.5.3).
+- La existencia se consulta en `WebRootFileProvider`, que no permite salir de
+  `wwwroot` con `..`.
+
+## Fase 4 — Época de limpieza en la base
+
+**Qué.** `config.cache_limpiezas` (script
+`lefarma.database/configuracion/0007_20261214-1711_configuracion_cache-limpiezas.lefarma.sql`):
+
+| Columna | Tipo | Regla |
+|---|---|---|
+| `id_cache_limpieza` | `BIGINT IDENTITY` PK | Es la época |
+| `alcance` | `VARCHAR(10)` | CHECK `global` \| `usuario` |
+| `id_usuario_objetivo` | `INT NULL` | Obligatorio solo si `alcance = 'usuario'` |
+| `motivo` | `NVARCHAR(300) NULL` | Texto libre opcional |
+| `fecha_aplicacion` | `DATETIME2 NULL` | Acuse del navegador; solo alcance usuario |
+| `fecha_creacion` | `DATETIME2` | DEFAULT `SYSUTCDATETIME()` |
+| `id_usuario_creacion` | `INT` | Quién ordenó la limpieza |
+
+Índice filtrado `IX_cache_limpiezas_usuario (id_usuario_objetivo, id_cache_limpieza)`
+para alcance usuario.
+
+**Por qué en base y no solo por SSE.** Las conexiones SSE viven en la memoria del
+proceso de IIS: se pierden si el pool recicla o si el usuario no tiene red. La
+época persistida garantiza que la orden llegue tarde o temprano. Es una bitácora
+de solo inserción (no maestra): sin `activo` ni columnas de modificación.
+
+**Época de un usuario** = máx(última global, última personal). La global se
+guarda 30 s en `IMemoryCache` porque `/api/version` la consulta todo navegador
+abierto cada 5 minutos.
+
+## Fase 5 — API y aviso por SSE
+
+| Método | Ruta | Permiso | Qué hace |
+|---|---|---|---|
+| GET | `/api/version` | anónimo | `{ version, epocaCache }` (época global), `no-store` |
+| POST | `/api/configuracion/cache/sincronizar` | sesión | Recibe `epocaLocal`; marca `fecha_aplicacion` de las limpiezas propias ≤ esa época; devuelve la época vigente de la persona |
+| GET | `/api/configuracion/cache/estado` | `limpiar_cache` | Versión, época global, conexiones activas, usuarios activos con conexión y última limpieza personal |
+| GET | `/api/configuracion/cache/historial?maximo=100` | `limpiar_cache` | Últimas limpiezas (1–500) |
+| POST | `/api/configuracion/cache/limpiar` | `limpiar_cache` | `{ alcance, idUsuario?, motivo? }`: inserta y avisa por SSE |
+
+- Global → `BroadcastAsync("cache.limpiar", { epoca, alcance })` a todas las
+  conexiones.
+- Usuario → `NotifyAsync(idUsuario, …)` a todas sus pestañas y equipos; la
+  respuesta dice si estaba conectado para que la pantalla muestre «Enviada» o
+  «Pendiente: se aplicará al entrar».
+- `sincronizar` sirve a la vez de consulta y de acuse: un solo endpoint para el
+  navegador.
+- Mientras el script 0007 no se aplique, la API tolera la tabla ausente:
+  `/api/version` responde `epocaCache: 0` y `sincronizar` la época global (0).
+- Usuarios: activos de Asokam, sin anónimos ni robots.
+
+## Fase 6 — Limpieza en el navegador
+
+**Qué.** `src/shared/version/limpiezaCache.ts`:
+
+1. La época llega por `/api/version` (sin sesión), por `sincronizar` (con sesión)
+   o por el evento SSE `cache.limpiar` (al instante).
+2. Primera vez en este navegador (sin `lefarma:cache-epoca`): solo se guarda, no
+   hay nada viejo que limpiar.
+3. Si la época del servidor es mayor que la local, queda **pendiente**.
+4. En el siguiente cambio de pantalla (`recargarSiHayVersionNueva`):
+   borra `localStorage` salvo la lista blanca, guarda la época (si no puede
+   guardarla no recarga, para evitar recargas en bucle), envía el acuse con un
+   tope de 1.5 s y recarga.
+
+**Inventario de `localStorage` (14-dic-2026).**
+
+| Clave | Dónde | Se conserva | Por qué |
+|---|---|---|---|
+| `accessToken`, `refreshToken`, `token`, `user` | `authStore`, `apiClient` | Sí | Sesión |
+| `empresa`, `sucursal`, `area` | `authStore` | Sí | Contexto de la sesión |
+| `theme`, `app-theme-preference` | tema general y Sigma | Sí | Preferencia |
+| `config-storage` | `store/configStore.ts` (zustand) | Sí | Preferencias de interfaz |
+| `hub-pinned-apps`, `hub-app-order` | `Home.tsx` | Sí | Orden y fijados del hub |
+| `table-configs`, `configuracion-tabla-servidor-v1` | tablas | Sí | Columnas y filtros elegidos |
+| `bandeja.allowApproveWithoutComment` | bandeja de CxP | Sí | Preferencia |
+| `telemetria:off` | telemetría | Sí | Preferencia |
+| `viaticos.config` | Viáticos | Sí | Configuración local de la persona |
+| `lefarma-sql-editor-v1` | editor SQL | Sí | Trabajo sin guardar |
+| `lefarma:cache-epoca` | limpieza | Sí | Época aplicada |
+| `lefarma.configuracion.v1` | `configuracionStore` | **No** | Copia de variables del servidor; se vuelve a pedir |
+| `lefarma:precarga-grupos` | precarga | **No** | Se recalcula al entrar |
+| `documents` | `apps/sigma/lib/documents.ts` | **No** | Sin uso en el código |
+| Cualquier clave nueva | — | **No** | Temporal por omisión |
+
+`sessionStorage` no se toca: solo guarda marcas anti-bucle de recarga y la
+sesión de visitante de Sigma, y muere al cerrar la pestaña.
+
+**Por qué lista blanca y no lista negra.** Una clave nueva que alguien agregue
+mañana queda como temporal sin tocar este archivo; si guarda algo de la persona,
+se agrega a la lista blanca de forma explícita.
+
+## Fase 7 — Pantalla Caché de usuarios
+
+`/configuracion/cache` (menú Configuración → «Caché de usuarios», protegido con
+`PermissionGuard` y `baseapp.configuracion.limpiar_cache`):
+
+- Tarjetas: versión publicada, última limpieza global (quién y motivo), usuarios
+  conectados ahora y conexiones abiertas.
+- Botón **Limpiar caché de todos** con confirmación y motivo opcional.
+- Pestaña **Usuarios**: buscador (nombre, cuenta, correo), punto de conexión,
+  última limpieza personal con estado *Aplicada* / *Pendiente* y botón
+  **Limpiar caché** por fila.
+- Pestaña **Historial** (se carga al abrirla).
+- Se refresca sola cada 30 s mientras la pestaña está visible.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor A as Administrador
+    participant P as Pantalla Caché
+    participant API as API Lefarma
+    participant BD as config.cache_limpiezas
+    participant N as Navegador del usuario
+    A->>P: Limpiar caché (usuario X)
+    P->>API: POST /configuracion/cache/limpiar
+    API->>BD: INSERT (época = id)
+    API-->>N: SSE cache.limpiar { epoca }
+    API-->>P: Enviada / Pendiente
+    Note over N: época > local → pendiente
+    N->>N: siguiente cambio de pantalla: borra temporales
+    N->>API: POST /sincronizar { epocaLocal }
+    API->>BD: fecha_aplicacion = ahora
+    N->>N: recarga a la versión publicada
+    Note over N,API: Si X no estaba conectado, al entrar<br/>/sincronizar devuelve la época y se aplica igual
+```
+
+## Validación
+
+- Build: `npm run build` (tsc + vite) correcto; `dotnet build` 0 errores.
+- Lint: sin errores nuevos en los archivos del cambio.
+- Navegador (build de producción, API temporal): en `/login` bajan 3 archivos
+  (242 KB) y a los 917 ms empieza la precarga del armazón (48 chunks, 174 KB);
+  sin errores en consola. Con una época pendiente simulada, al cambiar de pantalla
+  recarga, borra la clave temporal, conserva `viaticos.config` y guarda la época.
+- HTTP: con gzip el entry sale de 124 KB (`text/javascript`, `immutable`,
+  `Vary`); sin gzip, el original de 380 KB; `..` y `.gz` directo → 404.
+- Integración: `Lefarma.IntegrationTests/Infraestructura/ArchivosPrecomprimidosTests.cs`
+  (12 casos sobre el pipeline real de `Program.cs`).
+- Pendiente con el script aplicado y el permiso asignado: limpiar global y por
+  usuario de punta a punta (SSE, acuse, «Pendiente» → «Aplicada»).
+
+## Consequences
+
+**Positivas**
+- El login pesa 22 % menos y tras publicar baja ≈158 KB en lugar de todo.
+- Las pantallas que la persona usa ya están en caché cuando hace clic.
+- Tras publicar, administración puede forzar la actualización de todos o de una
+  persona sin pedirle que borre nada.
+- Menos CPU en IIS: los assets no se comprimen en cada petición.
+
+**Negativas**
+- Más tráfico total por sesión: se descargan pantallas que quizá no se abran
+  (incluye `xlsx`, `html2canvas`, `leaflet` para quien tiene CxP o Viáticos).
+- La lista blanca hay que mantenerla cuando se agregue una preferencia nueva en
+  `localStorage`.
+- El build tarda unos segundos más por la compresión nivel 9.
+
+**Neutrales**
+- Al limpiar se pierde el estado temporal (filtros no guardados, copias de
+  datos); se vuelve a pedir al servidor.
+- Si en el futuro el sitio pasa a HTTPS, conviene un ADR nuevo: Brotli
+  precomprimido, `Clear-Site-Data` y, si se justifica, Service Worker.
+
+## Glosario
+
+| Término | Significado |
+|---|---|
+| ADR | *Architecture Decision Record*, registro de decisión de arquitectura |
+| API | *Application Programming Interface*, interfaz de programación |
+| Asset | Archivo estático del frontend (JS, CSS, fuente, imagen) |
+| Chunk | Fragmento de JavaScript que Vite separa para cargarlo por demanda |
+| CSS | *Cascading Style Sheets*, hojas de estilo |
+| Entry | Archivo JavaScript de entrada que carga `index.html` |
+| Época | Número de la última limpieza de caché (id de `config.cache_limpiezas`) |
+| gzip | Formato de compresión que todos los navegadores aceptan por HTTP |
+| HTTP / HTTPS | Protocolo web sin cifrado / con cifrado TLS |
+| IIS | *Internet Information Services*, servidor web de Windows |
+| JS | JavaScript |
+| SSE | *Server-Sent Events*, avisos del servidor al navegador por una conexión abierta |
+| TLS | *Transport Layer Security*, cifrado de la conexión |
+
+## Anexo — Fuentes
+
+Sin fuentes documentales en `referencias/`: es una decisión técnica propia.
+Evidencia usada (interpretación propia, no documentos de negocio):
+
+- Medición de producción `http://200.94.77.190:5074/login` del 14-dic-2026
+  (cabeceras `Content-Encoding`, tamaños de transferencia).
+- Build local de producción comparado antes/después
+  (`vite build`, tamaños gzip por archivo).
+- Código existente reutilizado: `shared/version/deteccionVersion.ts`,
+  `Features/Auth/SseService.cs`, `Program.cs` (caché de `/assets/*` y
+  `UseResponseCompression`).
