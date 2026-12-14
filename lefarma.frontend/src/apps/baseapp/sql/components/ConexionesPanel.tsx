@@ -300,7 +300,7 @@ export function ConexionesPanel({ conexiones, cargando, puedeGestionar, onRecarg
           {conexiones.map((conexion) => (
             <div
               key={conexion.idConexion}
-              className={`rounded-lg border bg-card p-4 ${conexion.activo ? '' : 'opacity-60'}`}
+              className={`rounded-lg border bg-muted/30 p-4 ${conexion.activo ? '' : 'opacity-60'}`}
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">

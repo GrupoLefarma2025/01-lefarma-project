@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { Database, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { Card, CardContent } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { InlineLoader } from '@/components/ui/inline-loader';
 import { usePageTitle } from '@/hooks/usePageTitle';
@@ -42,42 +43,58 @@ export function SqlPage() {
   }, [recargarConexiones]);
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center gap-2">
-        <Database className="h-5 w-5 text-[#eb6c36]" />
-        <div>
-          <h1 className="text-lg font-semibold">SQL</h1>
-          <p className="text-xs text-muted-foreground">
-            Bandeja del agente (los agentes dejan consultas; una persona las ejecuta) y bóveda de conexiones con
-            2 usuarios cifrados.
-          </p>
-        </div>
-        {cargando ? <Loader2 className="ml-auto h-4 w-4 animate-spin text-muted-foreground" /> : null}
-      </div>
+    <Tabs defaultValue="editor" className="space-y-4">
+      <Card>
+        <CardContent className="flex flex-wrap items-center gap-x-4 gap-y-3 p-4">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[#eb6c36]/10">
+              <Database className="h-5 w-5 text-[#eb6c36]" />
+            </div>
+            <div className="min-w-0">
+              <h1 className="text-lg font-semibold leading-tight">SQL</h1>
+              <p className="text-xs text-muted-foreground">
+                Editor, bandeja del agente (los agentes dejan consultas; una persona las ejecuta) y conexiones con
+                2 usuarios cifrados.
+              </p>
+            </div>
+            {cargando ? <Loader2 className="h-4 w-4 shrink-0 animate-spin text-muted-foreground" /> : null}
+          </div>
+          <TabsList>
+            <TabsTrigger value="editor">Editor SQL</TabsTrigger>
+            <TabsTrigger value="bandeja">Bandeja del agente</TabsTrigger>
+            <TabsTrigger value="conexiones">Conexiones y bóveda</TabsTrigger>
+          </TabsList>
+        </CardContent>
+      </Card>
 
-      <Tabs defaultValue="editor">
-        <TabsList>
-          <TabsTrigger value="editor">Editor SQL</TabsTrigger>
-          <TabsTrigger value="bandeja">Bandeja del agente</TabsTrigger>
-          <TabsTrigger value="conexiones">Conexiones y bóveda</TabsTrigger>
-        </TabsList>
-        <TabsContent value="editor" className="pt-3">
-          <Suspense fallback={<InlineLoader message="Cargando editor SQL…" />}>
-            <SqlEditorPanel conexiones={conexiones} puedeGestionar={puedeGestionar} puedeEjecutar={puedeEjecutar} />
-          </Suspense>
-        </TabsContent>
-        <TabsContent value="bandeja" className="pt-3">
-          <BandejaPanel conexiones={conexiones} puedeGestionar={puedeGestionar} puedeEjecutar={puedeEjecutar} />
-        </TabsContent>
-        <TabsContent value="conexiones" className="pt-3">
-          <ConexionesPanel
-            conexiones={conexiones}
-            cargando={cargando}
-            puedeGestionar={puedeGestionar}
-            onRecargar={recargarConexiones}
-          />
-        </TabsContent>
-      </Tabs>
-    </div>
+      <TabsContent value="editor" className="mt-0">
+        <Card>
+          <CardContent className="p-4">
+            <Suspense fallback={<InlineLoader message="Cargando editor SQL…" />}>
+              <SqlEditorPanel conexiones={conexiones} puedeGestionar={puedeGestionar} puedeEjecutar={puedeEjecutar} />
+            </Suspense>
+          </CardContent>
+        </Card>
+      </TabsContent>
+      <TabsContent value="bandeja" className="mt-0">
+        <Card>
+          <CardContent className="p-4">
+            <BandejaPanel conexiones={conexiones} puedeGestionar={puedeGestionar} puedeEjecutar={puedeEjecutar} />
+          </CardContent>
+        </Card>
+      </TabsContent>
+      <TabsContent value="conexiones" className="mt-0">
+        <Card>
+          <CardContent className="p-4">
+            <ConexionesPanel
+              conexiones={conexiones}
+              cargando={cargando}
+              puedeGestionar={puedeGestionar}
+              onRecargar={recargarConexiones}
+            />
+          </CardContent>
+        </Card>
+      </TabsContent>
+    </Tabs>
   );
 }
