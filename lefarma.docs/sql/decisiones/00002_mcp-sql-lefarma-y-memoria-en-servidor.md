@@ -55,6 +55,20 @@ sql-lefarma.exe  ──HTTP + X-API-Key──►  API Lefarma /api/sql-agente/*
 - Autenticación: esquema nuevo junto al JWT. Si la petición trae `X-API-Key` con el prefijo personal, la API valida hash, vigencia y que el usuario siga activo, y arma la identidad del usuario (mismas claims que el login). `PermissionHandler` ya resuelve permisos en vivo por id de usuario, así que la llave sirve en cualquier endpoint con `[HasPermission]` y respeta altas y bajas de permisos sin reemitirse.
 - Las llaves de integración (`cfg_`, Configuración → Integraciones) siguen igual para sistemas externos.
 
+### 3.2 Qué es de cada perfil y qué es general
+
+| Dato | Alcance | Cómo |
+|---|---|---|
+| Bandeja (`sql.consultas` con versiones y mensajes) | Por perfil | Dueño = `id_usuario_creacion` (el de la API key o el de la sesión). Lista, detalle, edición, ejecución y archivo solo sobre lo propio; lo ajeno responde 404. |
+| Consultas aprendidas (`sql.consultas_aprendidas`) | Por perfil | Columna `id_usuario`; la unicidad es `id_usuario + base_datos + hash`. |
+| Bitácora (`sql.bitacora`) | Por perfil | Columna `id_usuario`. |
+| Conocimiento de las bases (`sql.conocimiento` y versiones) | General | Una ficha por objeto para todos; cada versión guarda `id_usuario` de quien la escribió. |
+| Conexiones (archivo cifrado) | General | Igual que hoy: las ve quien tenga `sql.ver`. |
+
+- Nadie ve lo de otro perfil, ni en la pantalla ni en el MCP: no hay permiso de supervisión.
+- Lo migrado del MCP viejo (bandeja, consultas y bitácora) queda a nombre del usuario 6.
+- Las consultas de bandeja ya existentes sin `id_usuario_creacion` (creadas por la llave de integración) quedan sin dueño y no se muestran; el script 0004 las asigna al usuario 6 con rollback.
+
 ## 4. Modelo de datos de la memoria
 
 Script `lefarma.database/sql/0004_*_memoria_sql.lefarma.sql`.
