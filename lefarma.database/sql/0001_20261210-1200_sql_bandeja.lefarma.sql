@@ -1,3 +1,4 @@
+USE Lefarma;
 -- =============================================================================
 -- 0001_20261210-1200_sql_bandeja.lefarma.sql
 --
@@ -210,12 +211,13 @@ BEGIN TRY
         CREATE INDEX IX_sql_consulta_mensajes_consulta_fecha ON sql.consulta_mensajes (id_consulta, fecha_creacion);
 
     IF OBJECT_ID(N'config.modulos', N'U') IS NOT NULL
-        AND NOT EXISTS (SELECT 1 FROM config.modulos WHERE clave = N'sql')
-    BEGIN
-        INSERT INTO config.modulos (clave, nombre, descripcion, color, activo)
-        VALUES (N'sql', N'SQL', N'Módulo SQL: bandeja del agente y bóveda de conexiones.', N'#6366f1', 1);
-        PRINT 'Módulo de configuración sql sembrado.';
-    END
+        EXEC sys.sp_executesql N'
+            IF NOT EXISTS (SELECT 1 FROM config.modulos WHERE clave = N''sql'')
+            BEGIN
+                INSERT INTO config.modulos (clave, nombre, descripcion, color, activo)
+                VALUES (N''sql'', N''SQL'', N''Módulo SQL: bandeja del agente y bóveda de conexiones.'', N''#6366f1'', 1);
+                PRINT ''Módulo de configuración sql sembrado.'';
+            END';
 
     DECLARE @db_actual sysname = DB_NAME();
     DECLARE @db_asokam sysname;
