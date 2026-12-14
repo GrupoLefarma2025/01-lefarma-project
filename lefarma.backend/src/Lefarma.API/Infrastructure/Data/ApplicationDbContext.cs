@@ -59,6 +59,7 @@ public class ApplicationDbContext : DbContext
         public DbSet<ConfigVariable> ConfigVariables { get; set; }
         public DbSet<ConfigVariableBitacora> ConfigVariablesBitacora { get; set; }
         public DbSet<ConfigIntegracion> ConfigIntegraciones { get; set; }
+        public DbSet<ApiKeyPersonal> ApiKeysPersonales { get; set; }
         public DbSet<ConfigModulo> ConfigModulos { get; set; }
         public DbSet<CacheLimpieza> CacheLimpiezas { get; set; }
 

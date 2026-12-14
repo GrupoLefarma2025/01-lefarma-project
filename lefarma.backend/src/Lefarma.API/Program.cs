@@ -442,7 +442,22 @@ builder.Services.AddOptions<TelegramSettings>()
 var jwtSettings = builder.Configuration.GetSection("JwtSettings").Get<JwtSettings>();
 if (jwtSettings is not null && !string.IsNullOrWhiteSpace(jwtSettings.SecretKey))
 {
-    builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    builder.Services.AddAuthentication(options =>
+        {
+            options.DefaultScheme = Lefarma.API.Features.Profile.ApiKeys.ApiKeyPersonalAuthenticationHandler.EsquemaSeleccion;
+            options.DefaultChallengeScheme = Lefarma.API.Features.Profile.ApiKeys.ApiKeyPersonalAuthenticationHandler.EsquemaSeleccion;
+        })
+        .AddPolicyScheme(
+            Lefarma.API.Features.Profile.ApiKeys.ApiKeyPersonalAuthenticationHandler.EsquemaSeleccion,
+            "JWT o API key personal",
+            options => options.ForwardDefaultSelector = context =>
+                Lefarma.API.Features.Profile.ApiKeys.ApiKeyPersonalAuthenticationHandler.ElegirEsquema(
+                    context,
+                    JwtBearerDefaults.AuthenticationScheme))
+        .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions,
+            Lefarma.API.Features.Profile.ApiKeys.ApiKeyPersonalAuthenticationHandler>(
+            Lefarma.API.Features.Profile.ApiKeys.ApiKeyPersonalAuthenticationHandler.Esquema,
+            null)
         .AddJwtBearer(options =>
         {
             options.TokenValidationParameters = new TokenValidationParameters
@@ -485,6 +500,7 @@ builder.Services.AddAuthorization(options =>
 builder.Services.AddSingleton<IAuthorizationPolicyProvider, DynamicPermissionPolicyProvider>();
 
 builder.Services.AddScoped<UserPermissionService>();
+builder.Services.AddScoped<Lefarma.API.Features.Profile.ApiKeys.IApiKeysPersonalesService, Lefarma.API.Features.Profile.ApiKeys.ApiKeysPersonalesService>();
 builder.Services.AddScoped<IAuthorizationHandler, PermissionHandler>();
 builder.Services.AddScoped<IAuthorizationHandler, AnyPermissionHandler>();
 
