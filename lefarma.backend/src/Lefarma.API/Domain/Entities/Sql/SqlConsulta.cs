@@ -80,8 +80,6 @@ public class SqlConsulta
 
     public int? IdUsuarioModificacion { get; set; }
 
-    public SqlConexion? Conexion { get; set; }
-
     public ICollection<SqlConsultaVersion> Versiones { get; set; } = new List<SqlConsultaVersion>();
 
     public ICollection<SqlConsultaMensaje> Mensajes { get; set; } = new List<SqlConsultaMensaje>();

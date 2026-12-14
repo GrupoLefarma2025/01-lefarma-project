@@ -1,9 +1,7 @@
 using ErrorOr;
 using Lefarma.API.Domain.Entities.Sql;
 using Lefarma.API.Features.Sql.DTOs;
-using Lefarma.API.Infrastructure.Data;
 using Lefarma.API.Shared.Errors;
-using Microsoft.EntityFrameworkCore;
 
 namespace Lefarma.API.Features.Sql;
 
@@ -12,47 +10,35 @@ public sealed class SqlConexionesService : ISqlConexionesService
     private static readonly HashSet<string> Ambientes =
         new(StringComparer.OrdinalIgnoreCase) { "Produccion", "Desarrollo", "Pruebas" };
 
-    private readonly ApplicationDbContext _context;
+    private readonly SqlConexionesArchivo _archivo;
     private readonly ISqlBovedaService _boveda;
     private readonly ILogger<SqlConexionesService> _logger;
 
     public SqlConexionesService(
-        ApplicationDbContext context,
+        SqlConexionesArchivo archivo,
         ISqlBovedaService boveda,
         ILogger<SqlConexionesService> logger)
     {
-        _context = context;
+        _archivo = archivo;
         _boveda = boveda;
         _logger = logger;
     }
 
     public async Task<ErrorOr<List<SqlConexionResponse>>> ListarAsync(bool? activo, CancellationToken ct = default)
     {
-        var consulta = _context.SqlConexiones
-            .AsNoTracking()
-            .Include(c => c.Accesos)
-            .AsQueryable();
+        var conexiones = await _archivo.ListarAsync(ct);
 
-        if (activo.HasValue)
-        {
-            consulta = consulta.Where(c => c.Activo == activo.Value);
-        }
-
-        var conexiones = await consulta
+        return conexiones
+            .Where(c => !activo.HasValue || c.Activo == activo.Value)
             .OrderBy(c => c.EsProductivo ? 0 : 1)
-            .ThenBy(c => c.Nombre)
-            .ToListAsync(ct);
-
-        return conexiones.Select(Mapear).ToList();
+            .ThenBy(c => c.Nombre, StringComparer.OrdinalIgnoreCase)
+            .Select(Mapear)
+            .ToList();
     }
 
     public async Task<ErrorOr<SqlConexionResponse>> ObtenerAsync(long id, CancellationToken ct = default)
     {
-        var conexion = await _context.SqlConexiones
-            .AsNoTracking()
-            .Include(c => c.Accesos)
-            .FirstOrDefaultAsync(c => c.IdConexion == id, ct);
-
+        var conexion = await _archivo.ObtenerAsync(id, ct);
         if (conexion is null)
         {
             return CommonErrors.NotFound("SqlConexion", id.ToString());
@@ -61,7 +47,7 @@ public sealed class SqlConexionesService : ISqlConexionesService
         return Mapear(conexion);
     }
 
-    public async Task<ErrorOr<SqlConexionResponse>> CrearAsync(
+    public Task<ErrorOr<SqlConexionResponse>> CrearAsync(
         CrearConexionRequest request,
         int? idUsuario,
         CancellationToken ct = default)
@@ -80,59 +66,45 @@ public sealed class SqlConexionesService : ISqlConexionesService
             out var proyecto);
         if (error is not null)
         {
-            return error.Value;
+            return Task.FromResult<ErrorOr<SqlConexionResponse>>(error.Value);
         }
 
-        if (await _context.SqlConexiones.AnyAsync(c => c.Nombre == nombre, ct))
+        return _archivo.ModificarAsync<SqlConexionResponse>(contenido =>
         {
-            return CommonErrors.AlreadyExists("SqlConexion", "nombre", nombre);
-        }
+            if (NombreOcupado(contenido, nombre, idExcluido: null))
+            {
+                return CommonErrors.AlreadyExists("SqlConexion", "nombre", nombre);
+            }
 
-        var ahora = DateTime.UtcNow;
-        var entidad = new SqlConexion
-        {
-            Nombre = nombre,
-            Servidor = servidor,
-            Puerto = request.Puerto <= 0 ? 1433 : request.Puerto,
-            BaseDatos = baseDatos,
-            Ambiente = ambiente,
-            EsProductivo = request.EsProductivo,
-            Proyecto = proyecto,
-            Activo = true,
-            FechaCreacion = ahora,
-            FechaModificacion = ahora,
-            IdUsuarioCreacion = idUsuario,
-            IdUsuarioModificacion = idUsuario
-        };
+            var ahora = DateTime.UtcNow;
+            var entidad = new SqlConexion
+            {
+                IdConexion = contenido.TomarId(),
+                Nombre = nombre,
+                Servidor = servidor,
+                Puerto = request.Puerto <= 0 ? 1433 : request.Puerto,
+                BaseDatos = baseDatos,
+                Ambiente = ambiente,
+                EsProductivo = request.EsProductivo,
+                Proyecto = proyecto,
+                Activo = true,
+                FechaCreacion = ahora,
+                FechaModificacion = ahora,
+                IdUsuarioCreacion = idUsuario,
+                IdUsuarioModificacion = idUsuario
+            };
+            contenido.Conexiones.Add(entidad);
 
-        _context.SqlConexiones.Add(entidad);
-
-        try
-        {
-            await _context.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateException)
-        {
-            return CommonErrors.AlreadyExists("SqlConexion", "nombre", nombre);
-        }
-
-        return Mapear(entidad);
+            return Mapear(entidad);
+        }, ct);
     }
 
-    public async Task<ErrorOr<SqlConexionResponse>> ActualizarAsync(
+    public Task<ErrorOr<SqlConexionResponse>> ActualizarAsync(
         long id,
         ActualizarConexionRequest request,
         int? idUsuario,
         CancellationToken ct = default)
     {
-        var entidad = await _context.SqlConexiones
-            .Include(c => c.Accesos)
-            .FirstOrDefaultAsync(c => c.IdConexion == id, ct);
-        if (entidad is null)
-        {
-            return CommonErrors.NotFound("SqlConexion", id.ToString());
-        }
-
         var error = ValidarDatos(
             request.Nombre,
             request.Servidor,
@@ -145,53 +117,58 @@ public sealed class SqlConexionesService : ISqlConexionesService
             out var baseDatos,
             out var ambiente,
             out var proyecto);
-        if (error is not null)
+
+        return _archivo.ModificarAsync<SqlConexionResponse>(contenido =>
         {
-            return error.Value;
-        }
+            var entidad = contenido.Conexiones.FirstOrDefault(c => c.IdConexion == id);
+            if (entidad is null)
+            {
+                return CommonErrors.NotFound("SqlConexion", id.ToString());
+            }
 
-        if (await _context.SqlConexiones.AnyAsync(c => c.IdConexion != id && c.Nombre == nombre, ct))
-        {
-            return CommonErrors.AlreadyExists("SqlConexion", "nombre", nombre);
-        }
+            if (error is not null)
+            {
+                return error.Value;
+            }
 
-        entidad.Nombre = nombre;
-        entidad.Servidor = servidor;
-        entidad.Puerto = request.Puerto <= 0 ? 1433 : request.Puerto;
-        entidad.BaseDatos = baseDatos;
-        entidad.Ambiente = ambiente;
-        entidad.EsProductivo = request.EsProductivo;
-        entidad.Proyecto = proyecto;
-        entidad.FechaModificacion = DateTime.UtcNow;
-        entidad.IdUsuarioModificacion = idUsuario;
+            if (NombreOcupado(contenido, nombre, idExcluido: id))
+            {
+                return CommonErrors.AlreadyExists("SqlConexion", "nombre", nombre);
+            }
 
-        await _context.SaveChangesAsync(ct);
+            entidad.Nombre = nombre;
+            entidad.Servidor = servidor;
+            entidad.Puerto = request.Puerto <= 0 ? 1433 : request.Puerto;
+            entidad.BaseDatos = baseDatos;
+            entidad.Ambiente = ambiente;
+            entidad.EsProductivo = request.EsProductivo;
+            entidad.Proyecto = proyecto;
+            entidad.FechaModificacion = DateTime.UtcNow;
+            entidad.IdUsuarioModificacion = idUsuario;
 
-        return Mapear(entidad);
+            return Mapear(entidad);
+        }, ct);
     }
 
-    public async Task<ErrorOr<SqlConexionResponse>> CambiarEstadoAsync(
+    public Task<ErrorOr<SqlConexionResponse>> CambiarEstadoAsync(
         long id,
         bool activo,
         int? idUsuario,
         CancellationToken ct = default)
-    {
-        var entidad = await _context.SqlConexiones
-            .Include(c => c.Accesos)
-            .FirstOrDefaultAsync(c => c.IdConexion == id, ct);
-        if (entidad is null)
+        => _archivo.ModificarAsync<SqlConexionResponse>(contenido =>
         {
-            return CommonErrors.NotFound("SqlConexion", id.ToString());
-        }
+            var entidad = contenido.Conexiones.FirstOrDefault(c => c.IdConexion == id);
+            if (entidad is null)
+            {
+                return CommonErrors.NotFound("SqlConexion", id.ToString());
+            }
 
-        entidad.Activo = activo;
-        entidad.FechaModificacion = DateTime.UtcNow;
-        entidad.IdUsuarioModificacion = idUsuario;
+            entidad.Activo = activo;
+            entidad.FechaModificacion = DateTime.UtcNow;
+            entidad.IdUsuarioModificacion = idUsuario;
 
-        await _context.SaveChangesAsync(ct);
-
-        return Mapear(entidad);
-    }
+            return Mapear(entidad);
+        }, ct);
 
     public async Task<ErrorOr<SqlConexionResponse>> GuardarCredencialAsync(
         long idConexion,
@@ -206,14 +183,6 @@ public sealed class SqlConexionesService : ISqlConexionesService
             return CommonErrors.Validation("tipo", "El tipo de acceso debe ser 'lectura' o 'ejecucion'.");
         }
 
-        var conexion = await _context.SqlConexiones
-            .Include(c => c.Accesos)
-            .FirstOrDefaultAsync(c => c.IdConexion == idConexion, ct);
-        if (conexion is null)
-        {
-            return CommonErrors.NotFound("SqlConexion", idConexion.ToString());
-        }
-
         var usuario = (request.Usuario ?? string.Empty).Trim();
         if (usuario.Length == 0)
         {
@@ -226,52 +195,71 @@ public sealed class SqlConexionesService : ISqlConexionesService
         }
 
         var contrasena = request.Contrasena;
-        var acceso = conexion.Accesos.FirstOrDefault(a => a.Tipo == tipoNormalizado);
-        if (acceso is null && string.IsNullOrEmpty(contrasena))
-        {
-            return CommonErrors.Validation("contrasena", "La contraseña es obligatoria para capturar una credencial nueva.");
-        }
+        var accion = "actualizada";
+        string? nombreConexion = null;
 
-        var ahora = DateTime.UtcNow;
-        if (acceso is null)
+        var resultado = await _archivo.ModificarAsync<SqlConexionResponse>(contenido =>
         {
-            acceso = new SqlAcceso
+            var conexion = contenido.Conexiones.FirstOrDefault(c => c.IdConexion == idConexion);
+            if (conexion is null)
             {
-                IdConexion = idConexion,
-                Tipo = tipoNormalizado,
-                UsuarioCifrado = _boveda.Cifrar(usuario),
-                ContrasenaCifrada = _boveda.Cifrar(contrasena!),
-                FechaCreacion = ahora,
-                FechaModificacion = ahora,
-                IdUsuarioCreacion = idUsuario,
-                IdUsuarioModificacion = idUsuario
-            };
-            conexion.Accesos.Add(acceso);
-        }
-        else
-        {
-            acceso.UsuarioCifrado = _boveda.Cifrar(usuario);
-            if (!string.IsNullOrEmpty(contrasena))
-            {
-                acceso.ContrasenaCifrada = _boveda.Cifrar(contrasena);
+                return CommonErrors.NotFound("SqlConexion", idConexion.ToString());
             }
 
-            acceso.FechaModificacion = ahora;
-            acceso.IdUsuarioModificacion = idUsuario;
+            var acceso = conexion.Accesos.FirstOrDefault(a => a.Tipo == tipoNormalizado);
+            if (acceso is null && string.IsNullOrEmpty(contrasena))
+            {
+                return CommonErrors.Validation("contrasena", "La contraseña es obligatoria para capturar una credencial nueva.");
+            }
+
+            var ahora = DateTime.UtcNow;
+            if (acceso is null)
+            {
+                accion = "capturada";
+                conexion.Accesos.Add(new SqlAcceso
+                {
+                    IdConexion = idConexion,
+                    Tipo = tipoNormalizado,
+                    Usuario = usuario,
+                    Contrasena = contrasena!,
+                    FechaCreacion = ahora,
+                    FechaModificacion = ahora,
+                    IdUsuarioCreacion = idUsuario,
+                    IdUsuarioModificacion = idUsuario
+                });
+            }
+            else
+            {
+                acceso.Usuario = usuario;
+                if (!string.IsNullOrEmpty(contrasena))
+                {
+                    acceso.Contrasena = contrasena;
+                }
+
+                acceso.FechaModificacion = ahora;
+                acceso.IdUsuarioModificacion = idUsuario;
+            }
+
+            conexion.FechaModificacion = ahora;
+            conexion.IdUsuarioModificacion = idUsuario;
+            nombreConexion = conexion.Nombre;
+
+            return Mapear(conexion);
+        }, ct);
+
+        if (!resultado.IsError)
+        {
+            _logger.LogInformation(
+                "Credencial {Tipo} {Accion} para la conexión SQL {Conexion}.",
+                tipoNormalizado,
+                accion,
+                nombreConexion);
         }
 
-        await _context.SaveChangesAsync(ct);
-
-        _logger.LogInformation(
-            "Credencial {Tipo} {Accion} para la conexión SQL {Conexion}.",
-            tipoNormalizado,
-            acceso.FechaCreacion == acceso.FechaModificacion ? "capturada" : "actualizada",
-            conexion.Nombre);
-
-        return Mapear(conexion);
+        return resultado;
     }
 
-    public async Task<ErrorOr<SqlConexionResponse>> EliminarCredencialAsync(
+    public Task<ErrorOr<SqlConexionResponse>> EliminarCredencialAsync(
         long idConexion,
         string tipo,
         int? idUsuario,
@@ -280,28 +268,31 @@ public sealed class SqlConexionesService : ISqlConexionesService
         var tipoNormalizado = NormalizarTipo(tipo);
         if (tipoNormalizado is null)
         {
-            return CommonErrors.Validation("tipo", "El tipo de acceso debe ser 'lectura' o 'ejecucion'.");
+            return Task.FromResult<ErrorOr<SqlConexionResponse>>(
+                CommonErrors.Validation("tipo", "El tipo de acceso debe ser 'lectura' o 'ejecucion'."));
         }
 
-        var conexion = await _context.SqlConexiones
-            .Include(c => c.Accesos)
-            .FirstOrDefaultAsync(c => c.IdConexion == idConexion, ct);
-        if (conexion is null)
+        return _archivo.ModificarAsync<SqlConexionResponse>(contenido =>
         {
-            return CommonErrors.NotFound("SqlConexion", idConexion.ToString());
-        }
+            var conexion = contenido.Conexiones.FirstOrDefault(c => c.IdConexion == idConexion);
+            if (conexion is null)
+            {
+                return CommonErrors.NotFound("SqlConexion", idConexion.ToString());
+            }
 
-        var acceso = conexion.Accesos.FirstOrDefault(a => a.Tipo == tipoNormalizado);
-        if (acceso is not null)
-        {
-            _context.SqlAccesos.Remove(acceso);
-            conexion.FechaModificacion = DateTime.UtcNow;
-            conexion.IdUsuarioModificacion = idUsuario;
-            await _context.SaveChangesAsync(ct);
-        }
+            if (conexion.Accesos.RemoveAll(a => a.Tipo == tipoNormalizado) > 0)
+            {
+                conexion.FechaModificacion = DateTime.UtcNow;
+                conexion.IdUsuarioModificacion = idUsuario;
+            }
 
-        return Mapear(conexion);
+            return Mapear(conexion);
+        }, ct);
     }
+
+    private static bool NombreOcupado(SqlConexionesContenido contenido, string nombre, long? idExcluido)
+        => contenido.Conexiones.Any(c =>
+            c.IdConexion != idExcluido && string.Equals(c.Nombre, nombre, StringComparison.OrdinalIgnoreCase));
 
     private SqlConexionResponse Mapear(SqlConexion conexion)
         => new()
@@ -329,25 +320,11 @@ public sealed class SqlConexionesService : ISqlConexionesService
             return null;
         }
 
-        string? enmascarado;
-        try
-        {
-            enmascarado = _boveda.EnmascararUsuario(_boveda.Descifrar(acceso.UsuarioCifrado));
-        }
-        catch (Exception)
-        {
-            _logger.LogWarning(
-                "No se pudo descifrar el usuario {Tipo} de la conexión {Conexion} para enmascararlo.",
-                tipo,
-                conexion.Nombre);
-            enmascarado = "••••••";
-        }
-
         return new CredencialInfoResponse
         {
             Tipo = tipo,
             TieneCredencial = true,
-            UsuarioEnmascarado = enmascarado
+            UsuarioEnmascarado = _boveda.EnmascararUsuario(acceso.Usuario)
         };
     }
 

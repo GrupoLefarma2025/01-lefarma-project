@@ -26,15 +26,18 @@ public sealed class SqlBandejaService : ISqlBandejaService
         };
 
     private readonly ApplicationDbContext _context;
+    private readonly SqlConexionesArchivo _archivo;
     private readonly ISqlEjecucionService _ejecucion;
     private readonly ILogger<SqlBandejaService> _logger;
 
     public SqlBandejaService(
         ApplicationDbContext context,
+        SqlConexionesArchivo archivo,
         ISqlEjecucionService ejecucion,
         ILogger<SqlBandejaService> logger)
     {
         _context = context;
+        _archivo = archivo;
         _ejecucion = ejecucion;
         _logger = logger;
     }
@@ -160,9 +163,7 @@ public sealed class SqlBandejaService : ISqlBandejaService
             return CommonErrors.Validation("tipoCambio", "El tipo de cambio debe ser datos, esquema, procedimiento, consulta o mixta.");
         }
 
-        var conexion = await _context.SqlConexiones
-            .AsNoTracking()
-            .FirstOrDefaultAsync(c => c.IdConexion == request.IdConexion, ct);
+        var conexion = await _archivo.ObtenerAsync(request.IdConexion, ct);
         if (conexion is null)
         {
             return CommonErrors.NotFound("SqlConexion", request.IdConexion.ToString());

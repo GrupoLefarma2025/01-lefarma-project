@@ -21,17 +21,14 @@ public sealed class SqlExploradorService : ISqlExploradorService
 
     private static readonly TimeSpan VidaCacheCatalogo = TimeSpan.FromMinutes(2);
 
-    private readonly ApplicationDbContext _context;
-    private readonly ISqlBovedaService _boveda;
+    private readonly SqlConexionesArchivo _archivo;
     private readonly ILogger<SqlExploradorService> _logger;
 
     public SqlExploradorService(
-        ApplicationDbContext context,
-        ISqlBovedaService boveda,
+        SqlConexionesArchivo archivo,
         ILogger<SqlExploradorService> logger)
     {
-        _context = context;
-        _boveda = boveda;
+        _archivo = archivo;
         _logger = logger;
     }
 
@@ -1360,9 +1357,7 @@ public sealed class SqlExploradorService : ISqlExploradorService
         string? baseDestino,
         CancellationToken ct)
     {
-        var conexion = await _context.SqlConexiones
-            .AsNoTracking()
-            .FirstOrDefaultAsync(c => c.IdConexion == idConexion, ct);
+        var conexion = await _archivo.ObtenerAsync(idConexion, ct);
         if (conexion is null)
         {
             return CommonErrors.NotFound("SqlConexion", idConexion.ToString());
@@ -1379,9 +1374,7 @@ public sealed class SqlExploradorService : ISqlExploradorService
             return CommonErrors.Validation("baseDatos", "El nombre de la base de datos no es válido.");
         }
 
-        var acceso = await _context.SqlAccesos
-            .AsNoTracking()
-            .FirstOrDefaultAsync(a => a.IdConexion == idConexion && a.Tipo == SqlAcceso.TipoLectura, ct);
+        var acceso = conexion.Accesos.FirstOrDefault(a => a.Tipo == SqlAcceso.TipoLectura);
         if (acceso is null)
         {
             return Error.Failure(
@@ -1389,22 +1382,7 @@ public sealed class SqlExploradorService : ISqlExploradorService
                 "La conexión no tiene credencial de lectura en la bóveda. Captúrala en Configuración → SQL → Conexiones.");
         }
 
-        string usuario;
-        string contrasena;
-        try
-        {
-            usuario = _boveda.Descifrar(acceso.UsuarioCifrado);
-            contrasena = _boveda.Descifrar(acceso.ContrasenaCifrada);
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or FormatException or CryptographicException)
-        {
-            _logger.LogError(ex, "No se pudo descifrar la credencial de lectura de la conexión {IdConexion}.", idConexion);
-            return Error.Failure(
-                "Sql.CredencialIlegible",
-                "La credencial guardada no se puede descifrar. Verifique la clave SqlBoveda__Clave del servidor y recapture la credencial.");
-        }
-
-        return (conexion, ConstruirCadena(conexion.Servidor, conexion.Puerto, destino, usuario, contrasena), destino);
+        return (conexion, ConstruirCadena(conexion.Servidor, conexion.Puerto, destino, acceso.Usuario, acceso.Contrasena), destino);
     }
 
     private static (string Catalogo, string Sql)? ConsultaLista(string ambito, string categoria)

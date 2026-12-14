@@ -17,17 +17,14 @@ public sealed class SqlEjecucionService : ISqlEjecucionService
     private const int TiempoLimiteLoteSegundos = 300;
     private const int MaximoFilas = 1000;
 
-    private readonly ApplicationDbContext _context;
-    private readonly ISqlBovedaService _boveda;
+    private readonly SqlConexionesArchivo _archivo;
     private readonly ILogger<SqlEjecucionService> _logger;
 
     public SqlEjecucionService(
-        ApplicationDbContext context,
-        ISqlBovedaService boveda,
+        SqlConexionesArchivo archivo,
         ILogger<SqlEjecucionService> logger)
     {
-        _context = context;
-        _boveda = boveda;
+        _archivo = archivo;
         _logger = logger;
     }
 
@@ -61,9 +58,7 @@ public sealed class SqlEjecucionService : ISqlEjecucionService
         string sql,
         CancellationToken ct = default)
     {
-        var conexion = await _context.SqlConexiones
-            .AsNoTracking()
-            .FirstOrDefaultAsync(c => c.IdConexion == idConexion, ct);
+        var conexion = await _archivo.ObtenerAsync(idConexion, ct);
         if (conexion is null)
         {
             return CommonErrors.NotFound("SqlConexion", idConexion.ToString());
@@ -90,9 +85,7 @@ public sealed class SqlEjecucionService : ISqlEjecucionService
         string tipoAcceso,
         CancellationToken ct = default)
     {
-        var conexion = await _context.SqlConexiones
-            .AsNoTracking()
-            .FirstOrDefaultAsync(c => c.IdConexion == idConexion, ct);
+        var conexion = await _archivo.ObtenerAsync(idConexion, ct);
         if (conexion is null)
         {
             return CommonErrors.NotFound("SqlConexion", idConexion.ToString());
@@ -174,10 +167,8 @@ public sealed class SqlEjecucionService : ISqlEjecucionService
             return CommonErrors.Validation("sql", errorValidacion);
         }
 
-        var conexion = await _context.SqlConexiones
-            .AsNoTracking()
-            .FirstOrDefaultAsync(c => c.IdConexion == idConexion && c.Activo, ct);
-        if (conexion is null)
+        var conexion = await _archivo.ObtenerAsync(idConexion, ct);
+        if (conexion is null || !conexion.Activo)
         {
             return CommonErrors.NotFound("SqlConexion", idConexion.ToString());
         }
@@ -273,10 +264,8 @@ public sealed class SqlEjecucionService : ISqlEjecucionService
             return respuesta;
         }
 
-        var conexion = await _context.SqlConexiones
-            .AsNoTracking()
-            .FirstOrDefaultAsync(c => c.IdConexion == idConexion && c.Activo, ct);
-        if (conexion is null)
+        var conexion = await _archivo.ObtenerAsync(idConexion, ct);
+        if (conexion is null || !conexion.Activo)
         {
             return CommonErrors.NotFound("SqlConexion", idConexion.ToString());
         }
@@ -392,9 +381,8 @@ public sealed class SqlEjecucionService : ISqlEjecucionService
             return CommonErrors.Validation("tipo", "El tipo de acceso debe ser 'lectura' o 'ejecucion'.");
         }
 
-        var acceso = await _context.SqlAccesos
-            .AsNoTracking()
-            .FirstOrDefaultAsync(a => a.IdConexion == idConexion && a.Tipo == tipo, ct);
+        var conexion = await _archivo.ObtenerAsync(idConexion, ct);
+        var acceso = conexion?.Accesos.FirstOrDefault(a => a.Tipo == tipo);
         if (acceso is null)
         {
             return Error.Failure(
@@ -402,18 +390,7 @@ public sealed class SqlEjecucionService : ISqlEjecucionService
                 $"La conexión no tiene credencial de {tipo} en la bóveda. Captúrala en Configuración → SQL → Conexiones.");
         }
 
-        try
-        {
-            return (_boveda.Descifrar(acceso.UsuarioCifrado), _boveda.Descifrar(acceso.ContrasenaCifrada));
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or FormatException or CryptographicException)
-        {
-            _logger.LogError(ex, "No se pudo descifrar la credencial {Tipo} de la conexión {IdConexion}.", tipo, idConexion);
-
-            return Error.Failure(
-                "Sql.CredencialIlegible",
-                "La credencial guardada no se puede descifrar. Verifique la clave SqlBoveda__Clave del servidor y recapture la credencial.");
-        }
+        return (acceso.Usuario, acceso.Contrasena);
     }
 
     private static string ConstruirCadena(string servidor, int puerto, string baseDatos, string usuario, string contrasena)

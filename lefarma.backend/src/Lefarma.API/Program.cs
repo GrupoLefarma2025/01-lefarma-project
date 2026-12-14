@@ -326,6 +326,7 @@ builder.Services.AddScoped<Lefarma.API.Features.Configuracion.IIntegracionApiKey
                            Lefarma.API.Features.Configuracion.IntegracionApiKeyService>();
 builder.Services.AddScoped<Lefarma.API.Features.Sql.ISqlBovedaService,
                            Lefarma.API.Features.Sql.SqlBovedaService>();
+builder.Services.AddSingleton<Lefarma.API.Features.Sql.SqlConexionesArchivo>();
 builder.Services.AddScoped<Lefarma.API.Features.Sql.ISqlConexionesService,
                            Lefarma.API.Features.Sql.SqlConexionesService>();
 builder.Services.AddScoped<Lefarma.API.Features.Sql.ISqlEjecucionService,

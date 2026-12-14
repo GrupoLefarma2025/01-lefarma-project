@@ -28,7 +28,5 @@ public class SqlConexion
 
     public int? IdUsuarioModificacion { get; set; }
 
-    public ICollection<SqlAcceso> Accesos { get; set; } = new List<SqlAcceso>();
-
-    public ICollection<SqlConsulta> Consultas { get; set; } = new List<SqlConsulta>();
+    public List<SqlAcceso> Accesos { get; set; } = new();
 }

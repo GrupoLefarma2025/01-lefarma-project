@@ -1,13 +1,16 @@
 using FluentAssertions;
 using Lefarma.API.Domain.Entities.Sql;
+using Lefarma.API.Features.Archivos.Settings;
 using Lefarma.API.Features.Sql;
 using Lefarma.API.Features.Sql.DTOs;
 using Lefarma.API.Infrastructure.Data;
+using Lefarma.API.Infrastructure.Files;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace Lefarma.IntegrationTests;
 
@@ -24,7 +27,7 @@ public class SqlBandejaFlowTests
         public IFileProvider ContentRootFileProvider { get; set; } = null!;
     }
 
-    private static (ApplicationDbContext Db, SqlConexionesService Conexiones, SqlBandejaService Bandeja, SqlBovedaService Boveda) BuildServicios()
+    private static (SqlConexionesArchivo Archivo, SqlConexionesService Conexiones, SqlBandejaService Bandeja, SqlBovedaService Boveda) BuildServicios()
     {
         var options = new DbContextOptionsBuilder<ApplicationDbContext>()
             .UseInMemoryDatabase(databaseName: $"sql-bandeja-{Guid.NewGuid():N}")
@@ -40,11 +43,20 @@ public class SqlBandejaFlowTests
             .Build();
         var entorno = new EntornoPrueba();
         var boveda = new SqlBovedaService(configuracion, entorno, NullLogger<SqlBovedaService>.Instance);
-        var conexiones = new SqlConexionesService(db, boveda, NullLogger<SqlConexionesService>.Instance);
-        var ejecucion = new SqlEjecucionService(db, boveda, NullLogger<SqlEjecucionService>.Instance);
-        var bandeja = new SqlBandejaService(db, ejecucion, NullLogger<SqlBandejaService>.Instance);
+        var archivosSettings = Options.Create(new ArchivosSettings
+        {
+            PrivatePath = Path.Combine(Path.GetTempPath(), $"sql-conexiones-{Guid.NewGuid():N}"),
+            EncryptionKey = Convert.ToBase64String(Enumerable.Range(1, 32).Select(i => (byte)i).ToArray())
+        });
+        var archivo = new SqlConexionesArchivo(
+            archivosSettings,
+            entorno,
+            new AesFileCipher(archivosSettings));
+        var conexiones = new SqlConexionesService(archivo, boveda, NullLogger<SqlConexionesService>.Instance);
+        var ejecucion = new SqlEjecucionService(archivo, NullLogger<SqlEjecucionService>.Instance);
+        var bandeja = new SqlBandejaService(db, archivo, ejecucion, NullLogger<SqlBandejaService>.Instance);
 
-        return (db, conexiones, bandeja, boveda);
+        return (archivo, conexiones, bandeja, boveda);
     }
 
     private static async Task<long> CrearConexionAsync(SqlConexionesService conexiones)
@@ -80,7 +92,7 @@ public class SqlBandejaFlowTests
     [Fact]
     public async Task GuardarCredencial_GuardaCifrado_YEnmascaraUsuario()
     {
-        var (db, conexiones, _, _) = BuildServicios();
+        var (archivo, conexiones, _, _) = BuildServicios();
         var idConexion = await CrearConexionAsync(conexiones);
 
         var resultado = await conexiones.GuardarCredencialAsync(idConexion, "lectura", new GuardarCredencialRequest
@@ -95,10 +107,15 @@ public class SqlBandejaFlowTests
         resultado.Value.AccesoLectura.UsuarioEnmascarado.Should().Be("ia***");
         resultado.Value.AccesoEjecucion.Should().BeNull();
 
-        var acceso = await db.SqlAccesos.AsNoTracking().SingleAsync();
+        var acceso = (await archivo.ObtenerAsync(idConexion))!.Accesos.Single();
         acceso.Tipo.Should().Be(SqlAcceso.TipoLectura);
-        acceso.UsuarioCifrado.Should().NotContain("ia_lectura");
-        acceso.ContrasenaCifrada.Should().NotContain("Cl4ve-Super-Secreta-123");
+        acceso.Usuario.Should().Be("ia_lectura");
+
+        var bytesEnDisco = await File.ReadAllBytesAsync(archivo.Ruta);
+        var textoEnDisco = System.Text.Encoding.UTF8.GetString(bytesEnDisco);
+        textoEnDisco.Should().NotContain("ia_lectura");
+        textoEnDisco.Should().NotContain("Cl4ve-Super-Secreta-123");
+        textoEnDisco.Should().NotContain("192.168.4.2");
     }
 
     [Fact]
