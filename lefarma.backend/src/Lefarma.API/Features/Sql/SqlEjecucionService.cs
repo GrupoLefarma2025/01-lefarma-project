@@ -228,6 +228,12 @@ public sealed class SqlEjecucionService : ISqlEjecucionService
                 respuesta.Filas.Add(fila);
             }
 
+            if (respuesta.Truncado)
+            {
+                comando.Cancel();
+            }
+
+            await lector.CloseAsync();
             transaccion.Rollback();
         }
         catch (Exception ex) when (ex is SqlException or InvalidOperationException)
@@ -387,7 +393,7 @@ public sealed class SqlEjecucionService : ISqlEjecucionService
         {
             return Error.Failure(
                 "Sql.SinCredencial",
-                $"La conexión no tiene credencial de {tipo} en la bóveda. Captúrala en Configuración → SQL → Conexiones.");
+                $"La conexión no tiene credencial de {(tipo == SqlAcceso.TipoLectura ? "lectura" : "ejecución")}. Captúrala en Configuración → SQL → Conexiones con el botón «{(tipo == SqlAcceso.TipoLectura ? "Lectura" : "Ejecución")}» de la conexión.");
         }
 
         return (acceso.Usuario, acceso.Contrasena);

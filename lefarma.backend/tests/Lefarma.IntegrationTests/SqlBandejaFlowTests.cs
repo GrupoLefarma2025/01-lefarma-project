@@ -235,7 +235,7 @@ public class SqlBandejaFlowTests
 
         ejecutada.IsError.Should().BeFalse();
         ejecutada.Value.Estado.Should().Be(SqlConsulta.EstadoError);
-        ejecutada.Value.Resultado.Should().Contain("no tiene credencial de ejecucion");
+        ejecutada.Value.Resultado.Should().Contain("no tiene credencial de ejecución");
         ejecutada.Value.Mensajes.Should().Contain(m => m.Autor == "Sistema" && m.Texto.Contains("falló"));
     }
 
