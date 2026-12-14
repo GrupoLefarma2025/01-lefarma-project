@@ -1,4 +1,4 @@
-import { Activity, LayoutDashboard, Settings } from 'lucide-react';
+import { Activity, Database, LayoutDashboard, Settings, Users } from 'lucide-react';
 import type { SidebarMenuItemConfig } from '@/components/layout/sidebar-types';
 
 const inicioItem: SidebarMenuItemConfig = {
@@ -18,9 +18,21 @@ export const configuracionMenuItems: SidebarMenuItemConfig[] = [
     permission: { require: 'configuracion.view' },
   },
   {
+    title: 'Configuración de usuarios',
+    icon: Users,
+    path: '/configuracion/usuarios',
+    permission: { requireAny: ['usuarios.view', 'usuarios.ver_listado'] },
+  },
+  {
     title: 'Telemetría',
     icon: Activity,
     path: '/configuracion/telemetria',
     permission: { require: 'telemetria.ver' },
+  },
+  {
+    title: 'SQL',
+    icon: Database,
+    path: '/configuracion/sql',
+    permission: { require: 'sql.ver' },
   },
 ];

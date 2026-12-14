@@ -12,7 +12,7 @@ public class OrdenCompraPartidaConfiguration : IEntityTypeConfiguration<OrdenCom
             builder.Property(p => p.IdPartida).HasColumnName("id_partida").ValueGeneratedOnAdd();
             builder.Property(p => p.IdOrden).HasColumnName("id_orden");
             builder.Property(p => p.NumeroPartida).HasColumnName("numero_partida");
-            builder.Property(p => p.Descripcion).HasColumnName("descripcion").HasMaxLength(500).IsRequired();
+            builder.Property(p => p.Descripcion).HasColumnName("descripcion").HasColumnType("nvarchar(max)").IsRequired();
             builder.Property(p => p.Cantidad).HasColumnName("cantidad").HasColumnType("decimal(18,2)");
             builder.Property(p => p.IdUnidadMedida).HasColumnName("id_unidad_medida");
             builder.Property(p => p.PrecioUnitario).HasColumnName("precio_unitario").HasColumnType("decimal(18,2)");

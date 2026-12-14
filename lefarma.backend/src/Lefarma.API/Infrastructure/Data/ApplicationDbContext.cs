@@ -61,6 +61,12 @@ public class ApplicationDbContext : DbContext
         public DbSet<ConfigIntegracion> ConfigIntegraciones { get; set; }
         public DbSet<ConfigModulo> ConfigModulos { get; set; }
 
+        public DbSet<Domain.Entities.Sql.SqlConexion> SqlConexiones { get; set; }
+        public DbSet<Domain.Entities.Sql.SqlAcceso> SqlAccesos { get; set; }
+        public DbSet<Domain.Entities.Sql.SqlConsulta> SqlConsultas { get; set; }
+        public DbSet<Domain.Entities.Sql.SqlConsultaVersion> SqlConsultaVersiones { get; set; }
+        public DbSet<Domain.Entities.Sql.SqlConsultaMensaje> SqlConsultaMensajes { get; set; }
+
         public DbSet<LoteTelemetriaProcesado> TelemetriaLotesProcesados { get; set; }
         public DbSet<EventoErrorTelemetria> TelemetriaErrores { get; set; }
         public DbSet<EventoClicTelemetria> TelemetriaClics { get; set; }

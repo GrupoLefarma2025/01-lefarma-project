@@ -1,0 +1,435 @@
+using System.Security.Claims;
+using Lefarma.API.Features.Sql.DTOs;
+using Lefarma.API.Shared.Authorization;
+using Lefarma.API.Shared.Constants;
+using Lefarma.API.Shared.Extensions;
+using Lefarma.API.Shared.Models;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Swashbuckle.AspNetCore.Annotations;
+
+namespace Lefarma.API.Features.Sql;
+
+[ApiController]
+[Route("api/sql")]
+[EndpointGroupName("Sql")]
+[Authorize]
+public class SqlController : ControllerBase
+{
+    private readonly ISqlConexionesService _conexiones;
+    private readonly ISqlBandejaService _bandeja;
+    private readonly ISqlEjecucionService _ejecucion;
+
+    public SqlController(
+        ISqlConexionesService conexiones,
+        ISqlBandejaService bandeja,
+        ISqlEjecucionService ejecucion)
+    {
+        _conexiones = conexiones;
+        _bandeja = bandeja;
+        _ejecucion = ejecucion;
+    }
+
+    [HttpGet("conexiones")]
+    [HasPermission(Permissions.Sql.Ver)]
+    [SwaggerOperation(Summary = "Listar conexiones SQL", Description = "Incluye el estado de las 2 credenciales (lectura y ejecución) sin usuario ni contraseña en claro; solo el usuario enmascarado.")]
+    [SwaggerResponse(200, "Conexiones obtenidas", typeof(ApiResponse<List<SqlConexionResponse>>))]
+    [SwaggerResponse(403, "Sin permiso sql.ver")]
+    public async Task<IActionResult> ListarConexiones([FromQuery] bool? activo, CancellationToken ct)
+    {
+        var result = await _conexiones.ListarAsync(activo, ct);
+
+        return result.ToActionResult(this, data => Ok(new ApiResponse<List<SqlConexionResponse>>
+        {
+            Success = true,
+            Message = "Conexiones SQL obtenidas exitosamente.",
+            Data = data
+        }));
+    }
+
+    [HttpGet("conexiones/{id:long}")]
+    [HasPermission(Permissions.Sql.Ver)]
+    [SwaggerOperation(Summary = "Obtener conexión SQL")]
+    [SwaggerResponse(200, "Conexión obtenida", typeof(ApiResponse<SqlConexionResponse>))]
+    [SwaggerResponse(404, "Conexión no encontrada")]
+    public async Task<IActionResult> ObtenerConexion(long id, CancellationToken ct)
+    {
+        var result = await _conexiones.ObtenerAsync(id, ct);
+
+        return result.ToActionResult(this, data => Ok(new ApiResponse<SqlConexionResponse>
+        {
+            Success = true,
+            Message = "Conexión SQL obtenida exitosamente.",
+            Data = data
+        }));
+    }
+
+    [HttpPost("conexiones")]
+    [HasPermission(Permissions.Sql.Gestionar)]
+    [SwaggerOperation(Summary = "Crear conexión SQL", Description = "Alta el servidor/base/ambiente. Las credenciales se capturan aparte en la bóveda cifrada.")]
+    [SwaggerResponse(200, "Conexión creada", typeof(ApiResponse<SqlConexionResponse>))]
+    [SwaggerResponse(400, "Datos inválidos")]
+    [SwaggerResponse(409, "El nombre ya existe")]
+    public async Task<IActionResult> CrearConexion([FromBody] CrearConexionRequest request, CancellationToken ct)
+    {
+        var result = await _conexiones.CrearAsync(request, ObtenerIdUsuario(), ct);
+
+        return result.ToActionResult(this, data => Ok(new ApiResponse<SqlConexionResponse>
+        {
+            Success = true,
+            Message = "Conexión SQL creada exitosamente.",
+            Data = data
+        }));
+    }
+
+    [HttpPut("conexiones/{id:long}")]
+    [HasPermission(Permissions.Sql.Gestionar)]
+    [SwaggerOperation(Summary = "Actualizar conexión SQL")]
+    [SwaggerResponse(200, "Conexión actualizada", typeof(ApiResponse<SqlConexionResponse>))]
+    [SwaggerResponse(404, "Conexión no encontrada")]
+    public async Task<IActionResult> ActualizarConexion(
+        long id,
+        [FromBody] ActualizarConexionRequest request,
+        CancellationToken ct)
+    {
+        var result = await _conexiones.ActualizarAsync(id, request, ObtenerIdUsuario(), ct);
+
+        return result.ToActionResult(this, data => Ok(new ApiResponse<SqlConexionResponse>
+        {
+            Success = true,
+            Message = "Conexión SQL actualizada exitosamente.",
+            Data = data
+        }));
+    }
+
+    [HttpPost("conexiones/{id:long}/cambiar-estado")]
+    [HasPermission(Permissions.Sql.Gestionar)]
+    [SwaggerOperation(Summary = "Activar o desactivar una conexión SQL")]
+    [SwaggerResponse(200, "Estado actualizado", typeof(ApiResponse<SqlConexionResponse>))]
+    [SwaggerResponse(404, "Conexión no encontrada")]
+    public async Task<IActionResult> CambiarEstadoConexion(
+        long id,
+        [FromBody] CambiarEstadoConexionRequest request,
+        CancellationToken ct)
+    {
+        var result = await _conexiones.CambiarEstadoAsync(id, request.Activo, ObtenerIdUsuario(), ct);
+
+        return result.ToActionResult(this, data => Ok(new ApiResponse<SqlConexionResponse>
+        {
+            Success = true,
+            Message = "Estado de la conexión SQL actualizado exitosamente.",
+            Data = data
+        }));
+    }
+
+    [HttpPut("conexiones/{id:long}/credenciales/{tipo}")]
+    [HasPermission(Permissions.Sql.Gestionar)]
+    [SwaggerOperation(Summary = "Guardar credencial en la bóveda", Description = "Tipo: lectura o ejecucion. Usuario y contraseña se cifran (AES-GCM) antes de guardarse y nunca se devuelven en claro. Si la contraseña viene vacía en una edición, se conserva la guardada.")]
+    [SwaggerResponse(200, "Credencial guardada", typeof(ApiResponse<SqlConexionResponse>))]
+    [SwaggerResponse(400, "Datos inválidos")]
+    [SwaggerResponse(404, "Conexión no encontrada")]
+    public async Task<IActionResult> GuardarCredencial(
+        long id,
+        string tipo,
+        [FromBody] GuardarCredencialRequest request,
+        CancellationToken ct)
+    {
+        var result = await _conexiones.GuardarCredencialAsync(id, tipo, request, ObtenerIdUsuario(), ct);
+
+        return result.ToActionResult(this, data => Ok(new ApiResponse<SqlConexionResponse>
+        {
+            Success = true,
+            Message = "Credencial SQL guardada en la bóveda.",
+            Data = data
+        }));
+    }
+
+    [HttpDelete("conexiones/{id:long}/credenciales/{tipo}")]
+    [HasPermission(Permissions.Sql.Gestionar)]
+    [SwaggerOperation(Summary = "Borrar credencial de la bóveda")]
+    [SwaggerResponse(200, "Credencial borrada", typeof(ApiResponse<SqlConexionResponse>))]
+    [SwaggerResponse(404, "Conexión no encontrada")]
+    public async Task<IActionResult> EliminarCredencial(long id, string tipo, CancellationToken ct)
+    {
+        var result = await _conexiones.EliminarCredencialAsync(id, tipo, ObtenerIdUsuario(), ct);
+
+        return result.ToActionResult(this, data => Ok(new ApiResponse<SqlConexionResponse>
+        {
+            Success = true,
+            Message = "Credencial SQL eliminada de la bóveda.",
+            Data = data
+        }));
+    }
+
+    [HttpPost("conexiones/{id:long}/probar/{tipo}")]
+    [HasPermission(Permissions.Sql.Gestionar)]
+    [SwaggerOperation(Summary = "Probar conexión con una credencial", Description = "Abre la conexión con la credencial indicada (lectura o ejecucion) y ejecuta SELECT 1. Nunca devuelve el usuario ni la contraseña.")]
+    [SwaggerResponse(200, "Resultado de la prueba", typeof(ApiResponse<PruebaConexionResponse>))]
+    public async Task<IActionResult> ProbarConexion(long id, string tipo, CancellationToken ct)
+    {
+        var result = await _ejecucion.ProbarConexionAsync(id, tipo, ct);
+
+        return result.ToActionResult(this, data => Ok(new ApiResponse<PruebaConexionResponse>
+        {
+            Success = true,
+            Message = data.Ok ? "Prueba de conexión correcta." : "La prueba de conexión no se completó.",
+            Data = data
+        }));
+    }
+
+    [HttpPost("conexiones/{id:long}/consultar-lectura")]
+    [HasPermission(Permissions.Sql.Ver)]
+    [SwaggerOperation(Summary = "Consulta de solo lectura", Description = "Ejecuta un SELECT/WITH con la credencial de lectura, en transacción revertida y con tope de filas. Exige propósito.")]
+    [SwaggerResponse(200, "Resultado de la lectura", typeof(ApiResponse<ConsultaLecturaResponse>))]
+    [SwaggerResponse(400, "SQL no es de solo lectura o faltan datos")]
+    public async Task<IActionResult> ConsultarLectura(
+        long id,
+        [FromBody] ConsultaLecturaRequest request,
+        CancellationToken ct)
+    {
+        var result = await _ejecucion.ConsultarLecturaAsync(id, request, ct);
+
+        return result.ToActionResult(this, data => Ok(new ApiResponse<ConsultaLecturaResponse>
+        {
+            Success = true,
+            Message = "Consulta de lectura ejecutada exitosamente.",
+            Data = data
+        }));
+    }
+
+    [HttpGet("bandeja")]
+    [HasPermission(Permissions.Sql.Ver)]
+    [SwaggerOperation(Summary = "Listar la bandeja del agente", Description = "Encabezados sin el SQL completo. Filtros: estado, buscar, proyecto, riesgo, tipoCambio, idConexion, ambiente, soloActualizaciones.")]
+    [SwaggerResponse(200, "Bandeja obtenida", typeof(ApiResponse<List<SqlConsultaResumenResponse>>))]
+    public async Task<IActionResult> ListarBandeja(
+        [FromQuery] string? estado,
+        [FromQuery] string? buscar,
+        [FromQuery] string? proyecto,
+        [FromQuery] string? riesgo,
+        [FromQuery] string? tipoCambio,
+        [FromQuery] long? idConexion,
+        [FromQuery] string? ambiente,
+        [FromQuery] bool soloActualizaciones,
+        CancellationToken ct)
+    {
+        var result = await _bandeja.ListarAsync(new FiltrosBandeja
+        {
+            Estado = estado,
+            Buscar = buscar,
+            Proyecto = proyecto,
+            Riesgo = riesgo,
+            TipoCambio = tipoCambio,
+            IdConexion = idConexion,
+            Ambiente = ambiente,
+            SoloActualizaciones = soloActualizaciones
+        }, ct);
+
+        return result.ToActionResult(this, data => Ok(new ApiResponse<List<SqlConsultaResumenResponse>>
+        {
+            Success = true,
+            Message = "Bandeja del agente obtenida exitosamente.",
+            Data = data
+        }));
+    }
+
+    [HttpGet("bandeja/{id:long}")]
+    [HasPermission(Permissions.Sql.Ver)]
+    [SwaggerOperation(Summary = "Obtener una consulta de la bandeja con SQL, versiones y mensajes")]
+    [SwaggerResponse(200, "Consulta obtenida", typeof(ApiResponse<SqlConsultaDetalleResponse>))]
+    [SwaggerResponse(404, "Consulta no encontrada")]
+    public async Task<IActionResult> ObtenerConsulta(long id, CancellationToken ct)
+    {
+        var result = await _bandeja.ObtenerAsync(id, ct);
+
+        return result.ToActionResult(this, data => Ok(new ApiResponse<SqlConsultaDetalleResponse>
+        {
+            Success = true,
+            Message = "Consulta de la bandeja obtenida exitosamente.",
+            Data = data
+        }));
+    }
+
+    [HttpPost("bandeja")]
+    [HasPermission(Permissions.Sql.Gestionar)]
+    [SwaggerOperation(Summary = "Dejar una consulta en la bandeja (manual)", Description = "Exige rollback o el motivo de no tenerlo. Queda pendiente hasta que una persona con sql.ejecutar la ejecute.")]
+    [SwaggerResponse(200, "Consulta creada en bandeja", typeof(ApiResponse<SqlConsultaDetalleResponse>))]
+    [SwaggerResponse(400, "Datos inválidos")]
+    [SwaggerResponse(409, "Ya existe una consulta pendiente igual")]
+    public async Task<IActionResult> CrearConsulta([FromBody] CrearConsultaRequest request, CancellationToken ct)
+    {
+        var result = await _bandeja.CrearAsync(request, ObtenerAutor(), ObtenerIdUsuario(), ct);
+
+        return result.ToActionResult(this, data => Ok(new ApiResponse<SqlConsultaDetalleResponse>
+        {
+            Success = true,
+            Message = "Consulta creada en la bandeja.",
+            Data = data
+        }));
+    }
+
+    [HttpPut("bandeja/{id:long}/sql")]
+    [HasPermission(Permissions.Sql.Gestionar)]
+    [SwaggerOperation(Summary = "Guardar una versión nueva del SQL", Description = "Solo consultas pendientes. Requiere versionEsperada (control de concurrencia).")]
+    [SwaggerResponse(200, "Versión guardada", typeof(ApiResponse<SqlConsultaDetalleResponse>))]
+    [SwaggerResponse(409, "Conflicto de versión o estado no pendiente")]
+    public async Task<IActionResult> ActualizarSql(
+        long id,
+        [FromBody] ActualizarConsultaSqlRequest request,
+        CancellationToken ct)
+    {
+        var result = await _bandeja.ActualizarSqlAsync(id, request, ObtenerAutor(), ObtenerIdUsuario(), ct);
+
+        return result.ToActionResult(this, data => Ok(new ApiResponse<SqlConsultaDetalleResponse>
+        {
+            Success = true,
+            Message = "Nueva versión del SQL guardada.",
+            Data = data
+        }));
+    }
+
+    [HttpPut("bandeja/{id:long}/rollback")]
+    [HasPermission(Permissions.Sql.Gestionar)]
+    [SwaggerOperation(Summary = "Guardar el rollback o el motivo de no tenerlo")]
+    [SwaggerResponse(200, "Rollback guardado", typeof(ApiResponse<SqlConsultaDetalleResponse>))]
+    public async Task<IActionResult> EstablecerRollback(
+        long id,
+        [FromBody] EstablecerRollbackRequest request,
+        CancellationToken ct)
+    {
+        var result = await _bandeja.EstablecerRollbackAsync(id, request, ObtenerAutor(), ObtenerIdUsuario(), ct);
+
+        return result.ToActionResult(this, data => Ok(new ApiResponse<SqlConsultaDetalleResponse>
+        {
+            Success = true,
+            Message = "Rollback guardado.",
+            Data = data
+        }));
+    }
+
+    [HttpPost("bandeja/{id:long}/restaurar-version/{numero:int}")]
+    [HasPermission(Permissions.Sql.Gestionar)]
+    [SwaggerOperation(Summary = "Restaurar una versión anterior como versión nueva")]
+    [SwaggerResponse(200, "Versión restaurada", typeof(ApiResponse<SqlConsultaDetalleResponse>))]
+    public async Task<IActionResult> RestaurarVersion(
+        long id,
+        int numero,
+        [FromBody] RestaurarVersionRequest request,
+        CancellationToken ct)
+    {
+        var result = await _bandeja.RestaurarVersionAsync(id, numero, request, ObtenerAutor(), ObtenerIdUsuario(), ct);
+
+        return result.ToActionResult(this, data => Ok(new ApiResponse<SqlConsultaDetalleResponse>
+        {
+            Success = true,
+            Message = "Versión restaurada.",
+            Data = data
+        }));
+    }
+
+    [HttpPost("bandeja/{id:long}/mensajes")]
+    [HasPermission(Permissions.Sql.Ver)]
+    [SwaggerOperation(Summary = "Escribir en el hilo de la consulta")]
+    [SwaggerResponse(200, "Mensaje agregado", typeof(ApiResponse<SqlConsultaMensajeResponse>))]
+    public async Task<IActionResult> AgregarMensaje(
+        long id,
+        [FromBody] AgregarMensajeRequest request,
+        CancellationToken ct)
+    {
+        var result = await _bandeja.AgregarMensajeAsync(id, request, ObtenerAutor(), false, ObtenerIdUsuario(), ct);
+
+        return result.ToActionResult(this, data => Ok(new ApiResponse<SqlConsultaMensajeResponse>
+        {
+            Success = true,
+            Message = "Mensaje agregado.",
+            Data = data
+        }));
+    }
+
+    [HttpPost("bandeja/{id:long}/ejecutar")]
+    [HasPermission(Permissions.Sql.Ejecutar)]
+    [SwaggerOperation(Summary = "Ejecutar la consulta de la bandeja", Description = "Solo personas con sql.ejecutar. Usa la credencial de ejecución de la bóveda, descifrada solo en el servidor. El resultado queda registrado en la consulta y en su hilo.")]
+    [SwaggerResponse(200, "Ejecución registrada", typeof(ApiResponse<SqlConsultaDetalleResponse>))]
+    [SwaggerResponse(409, "La consulta no está pendiente ni en error")]
+    public async Task<IActionResult> Ejecutar(long id, CancellationToken ct)
+    {
+        var result = await _bandeja.EjecutarAsync(id, ObtenerAutor(), ObtenerIdUsuario(), ct);
+
+        return result.ToActionResult(this, data => Ok(new ApiResponse<SqlConsultaDetalleResponse>
+        {
+            Success = true,
+            Message = "Ejecución registrada.",
+            Data = data
+        }));
+    }
+
+    [HttpPost("bandeja/{id:long}/ejecutar-rollback")]
+    [HasPermission(Permissions.Sql.Ejecutar)]
+    [SwaggerOperation(Summary = "Ejecutar el rollback de una consulta ya ejecutada")]
+    [SwaggerResponse(200, "Rollback registrado", typeof(ApiResponse<SqlConsultaDetalleResponse>))]
+    public async Task<IActionResult> EjecutarRollback(long id, CancellationToken ct)
+    {
+        var result = await _bandeja.EjecutarRollbackAsync(id, ObtenerAutor(), ObtenerIdUsuario(), ct);
+
+        return result.ToActionResult(this, data => Ok(new ApiResponse<SqlConsultaDetalleResponse>
+        {
+            Success = true,
+            Message = "Rollback registrado.",
+            Data = data
+        }));
+    }
+
+    [HttpPost("bandeja/{id:long}/archivar")]
+    [HasPermission(Permissions.Sql.Gestionar)]
+    [SwaggerOperation(Summary = "Archivar una consulta de la bandeja")]
+    [SwaggerResponse(200, "Consulta archivada", typeof(ApiResponse<SqlConsultaDetalleResponse>))]
+    public async Task<IActionResult> Archivar(
+        long id,
+        [FromBody] ArchivarConsultaRequest? request,
+        CancellationToken ct)
+    {
+        var result = await _bandeja.ArchivarAsync(id, request ?? new ArchivarConsultaRequest(), ObtenerIdUsuario(), ct);
+
+        return result.ToActionResult(this, data => Ok(new ApiResponse<SqlConsultaDetalleResponse>
+        {
+            Success = true,
+            Message = "Consulta archivada.",
+            Data = data
+        }));
+    }
+
+    [HttpPost("bandeja/{id:long}/cancelar")]
+    [HasPermission(Permissions.Sql.Gestionar)]
+    [SwaggerOperation(Summary = "Cancelar una consulta de la bandeja")]
+    [SwaggerResponse(200, "Consulta cancelada", typeof(ApiResponse<SqlConsultaDetalleResponse>))]
+    public async Task<IActionResult> Cancelar(
+        long id,
+        [FromBody] CancelarConsultaRequest request,
+        CancellationToken ct)
+    {
+        var result = await _bandeja.CancelarAsync(id, request, ObtenerIdUsuario(), ct);
+
+        return result.ToActionResult(this, data => Ok(new ApiResponse<SqlConsultaDetalleResponse>
+        {
+            Success = true,
+            Message = "Consulta cancelada.",
+            Data = data
+        }));
+    }
+
+    private int? ObtenerIdUsuario()
+        => int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) && id > 0
+            ? id
+            : null;
+
+    private string ObtenerAutor()
+    {
+        var nombre = User.Identity?.Name;
+        if (!string.IsNullOrWhiteSpace(nombre))
+        {
+            return nombre;
+        }
+
+        var id = ObtenerIdUsuario();
+        return id.HasValue ? $"Usuario {id.Value}" : "Usuario";
+    }
+}

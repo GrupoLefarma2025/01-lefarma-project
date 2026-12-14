@@ -31,6 +31,12 @@ const TelemetriaPage = lazy(() =>
     default: modulo.TelemetriaPage,
   })),
 );
+const SqlPage = lazy(() =>
+  import('@/apps/baseapp/sql/pages/SqlPage').then((modulo) => ({
+    default: modulo.SqlPage,
+  })),
+);
+const UsuariosList = lazy(() => import('@/pages/admin/Usuarios/UsuariosList'));
 
 export function BaseAppRoutes() {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
@@ -88,11 +94,34 @@ export function BaseAppRoutes() {
           }
         />
         <Route
+          path="/configuracion/usuarios"
+          element={
+            <PermissionGuard
+              requireAny={['usuarios.view', 'usuarios.ver_listado']}
+              blockedPath="/hub"
+            >
+              <Suspense fallback={<InlineLoader message="Cargando usuarios…" />}>
+                <UsuariosList pageTitle="Configuración de usuarios" />
+              </Suspense>
+            </PermissionGuard>
+          }
+        />
+        <Route
           path="/configuracion/telemetria"
           element={
             <PermissionGuard require="telemetria.ver" blockedPath="/hub">
               <Suspense fallback={<InlineLoader message="Cargando telemetría…" />}>
                 <TelemetriaPage />
+              </Suspense>
+            </PermissionGuard>
+          }
+        />
+        <Route
+          path="/configuracion/sql"
+          element={
+            <PermissionGuard require="sql.ver" blockedPath="/hub">
+              <Suspense fallback={<InlineLoader message="Cargando SQL…" />}>
+                <SqlPage />
               </Suspense>
             </PermissionGuard>
           }

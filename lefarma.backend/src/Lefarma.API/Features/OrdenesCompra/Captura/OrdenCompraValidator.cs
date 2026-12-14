@@ -25,7 +25,7 @@ public class CreateOrdenCompraRequestValidator : AbstractValidator<CreateOrdenCo
     {
         public CreatePartidaRequestValidator()
         {
-            RuleFor(x => x.Descripcion).NotEmpty().MaximumLength(500);
+            RuleFor(x => x.Descripcion).NotEmpty();
             RuleFor(x => x.Cantidad).GreaterThan(0);
             RuleFor(x => x.PrecioUnitario).GreaterThan(0);
             RuleFor(x => x.IdUnidadMedida).GreaterThan(0);

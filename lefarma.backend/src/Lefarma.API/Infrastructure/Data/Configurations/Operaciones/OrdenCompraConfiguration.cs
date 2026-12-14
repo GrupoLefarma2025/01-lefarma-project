@@ -28,10 +28,10 @@ public class OrdenCompraConfiguration : IEntityTypeConfiguration<OrdenCompra>
             builder.Property(o => o.IdProveedor).HasColumnName("id_proveedor");
             builder.Property(o => o.IdsCuentasBancarias).HasColumnName("ids_cuentas_bancarias").HasColumnType("nvarchar(max)");
             builder.Property(o => o.SinDatosFiscales).HasColumnName("sin_datos_fiscales").HasDefaultValue(false);
-            builder.Property(o => o.NotaFormaPago).HasColumnName("nota_forma_pago").HasMaxLength(500);
-            builder.Property(o => o.NotasGenerales).HasColumnName("notas_generales").HasMaxLength(1000);
-            builder.Property(o => o.FacturarA).HasColumnName("facturar_a").HasMaxLength(800);
-            builder.Property(o => o.DomicilioEntrega).HasColumnName("domicilio_entrega").HasMaxLength(800);
+            builder.Property(o => o.NotaFormaPago).HasColumnName("nota_forma_pago").HasColumnType("nvarchar(max)");
+            builder.Property(o => o.NotasGenerales).HasColumnName("notas_generales").HasColumnType("nvarchar(max)");
+            builder.Property(o => o.FacturarA).HasColumnName("facturar_a").HasColumnType("nvarchar(max)");
+            builder.Property(o => o.DomicilioEntrega).HasColumnName("domicilio_entrega").HasColumnType("nvarchar(max)");
             builder.Property(o => o.IdCentroCosto).HasColumnName("id_centro_costo");
             builder.Property(o => o.IdCuentaContable).HasColumnName("id_cuenta_contable");
             builder.Property(o => o.RequiereComprobacionPago).HasColumnName("requiere_comprobacion_pago").HasDefaultValue(true);

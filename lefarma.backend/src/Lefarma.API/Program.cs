@@ -324,6 +324,16 @@ builder.Services.AddScoped<Lefarma.API.Features.Configuracion.IConfiguracionInte
                            Lefarma.API.Features.Configuracion.ConfiguracionIntegracionesService>();
 builder.Services.AddScoped<Lefarma.API.Features.Configuracion.IIntegracionApiKeyService,
                            Lefarma.API.Features.Configuracion.IntegracionApiKeyService>();
+builder.Services.AddScoped<Lefarma.API.Features.Sql.ISqlBovedaService,
+                           Lefarma.API.Features.Sql.SqlBovedaService>();
+builder.Services.AddScoped<Lefarma.API.Features.Sql.ISqlConexionesService,
+                           Lefarma.API.Features.Sql.SqlConexionesService>();
+builder.Services.AddScoped<Lefarma.API.Features.Sql.ISqlEjecucionService,
+                           Lefarma.API.Features.Sql.SqlEjecucionService>();
+builder.Services.AddScoped<Lefarma.API.Features.Sql.ISqlExploradorService,
+                           Lefarma.API.Features.Sql.SqlExploradorService>();
+builder.Services.AddScoped<Lefarma.API.Features.Sql.ISqlBandejaService,
+                           Lefarma.API.Features.Sql.SqlBandejaService>();
 builder.Services.AddScoped<Lefarma.API.Shared.Consultas.IFuenteConsulta,
                            Lefarma.API.Features.Configuracion.Consultas.ConfigVariablesFuente>();
 builder.Services.AddScoped<Lefarma.API.Shared.Consultas.IFuenteConsulta,

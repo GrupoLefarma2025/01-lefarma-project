@@ -102,7 +102,7 @@ interface Proveedor {
 
 const partidaSchema = z.object({
   idPartida: z.number().optional().nullable(),
-  descripcion: z.string().min(1, 'La descripción es requerida').max(500),
+  descripcion: z.string().min(1, 'La descripción es requerida'),
   cantidad: z.number().positive('Debe ser mayor a 0'),
   idUnidadMedida: z.number().positive('Seleccione una unidad'),
   precioUnitario: z.number().positive('Debe ser mayor a 0'),
@@ -2522,7 +2522,6 @@ if (response.data.success) {
                       <Textarea
                         placeholder="Datos de facturación (nombre, RFC, dirección, etc.)"
                         rows={3}
-                        maxLength={800}
                         {...field}
                       />
                     </FormControl>
@@ -2540,7 +2539,6 @@ if (response.data.success) {
                       <Textarea
                         placeholder="Datos del domicilio de entrega (calle, colonia, ciudad, estado, CP, etc.)"
                         rows={3}
-                        maxLength={800}
                         {...field}
                       />
                     </FormControl>

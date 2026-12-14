@@ -139,4 +139,11 @@ public static class Permissions
         public const string View = "telemetria.ver";
         public const string Manage = "telemetria.administrar";
     }
+
+    public static class Sql
+    {
+        public const string Ver = "sql.ver";
+        public const string Gestionar = "sql.gestionar";
+        public const string Ejecutar = "sql.ejecutar";
+    }
 }

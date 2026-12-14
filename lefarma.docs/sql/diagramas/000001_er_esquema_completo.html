@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>SQL — ER esquema completo (ADR-00001)</title>
+<style>
+  body { font-family: Geist, system-ui, sans-serif; background: #f5f5f5; color: #2d3142; margin: 24px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: #4f5d75; font-size: 13px; margin-bottom: 16px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+  .tabla { background: #fff; border: 1px solid #d8dce6; border-radius: 8px; overflow: hidden; }
+  .tabla h2 { background: #2d3142; color: #fff; font-size: 14px; margin: 0; padding: 8px 12px; font-family: "Geist Mono", monospace; font-weight: 600; }
+  .tabla.accent h2 { background: #eb6c36; }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; }
+  td, th { border-top: 1px solid #eef0f4; padding: 4px 10px; text-align: left; vertical-align: top; }
+  td.col { font-family: "Geist Mono", monospace; white-space: nowrap; }
+  tr.pk td.col::after { content: " PK"; color: #eb6c36; font-size: 10px; }
+  tr.fk td.col::after { content: " FK"; color: #4f5d75; font-size: 10px; }
+  .rel { margin-top: 16px; background: #fff; border: 1px solid #d8dce6; border-radius: 8px; padding: 12px 16px; font-size: 13px; }
+  code { font-family: "Geist Mono", monospace; font-size: 12px; }
+</style>
+</head>
+<body>
+<h1>SQL — Esquema completo</h1>
+<p class="sub">Esquema <code>sql</code> · ADR-00001 · Script <code>lefarma.database/sql/0001_20261210-1200_sql_bandeja.lefarma.sql</code> (no aplicado al 2026-12-10)</p>
+
+<div class="grid">
+  <div class="tabla accent">
+    <h2>sql.conexiones</h2>
+    <table>
+      <tr class="pk"><td class="col">id_conexion</td><td>BIGINT IDENTITY — PK</td></tr>
+      <tr><td class="col">nombre</td><td>NVARCHAR(200) NOT NULL — UNIQUE</td></tr>
+      <tr><td class="col">servidor</td><td>NVARCHAR(255) NOT NULL</td></tr>
+      <tr><td class="col">puerto</td><td>INT NOT NULL DEFAULT 1433 — CHECK 1..65535</td></tr>
+      <tr><td class="col">base_datos</td><td>NVARCHAR(200) NOT NULL</td></tr>
+      <tr><td class="col">ambiente</td><td>NVARCHAR(50) — CHECK Produccion/Desarrollo/Pruebas</td></tr>
+      <tr><td class="col">es_productivo</td><td>BIT NOT NULL DEFAULT 0</td></tr>
+      <tr><td class="col">proyecto</td><td>NVARCHAR(100) NULL</td></tr>
+      <tr><td class="col">activo</td><td>BIT NOT NULL DEFAULT 1</td></tr>
+      <tr><td class="col">fecha_creacion</td><td>DATETIME2(3) DEFAULT SYSUTCDATETIME()</td></tr>
+      <tr><td class="col">fecha_modificacion</td><td>DATETIME2(3)</td></tr>
+      <tr><td class="col">id_usuario_creacion</td><td>INT NULL</td></tr>
+      <tr><td class="col">id_usuario_modificacion</td><td>INT NULL</td></tr>
+    </table>
+  </div>
+
+  <div class="tabla accent">
+    <h2>sql.accesos (bóveda cifrada)</h2>
+    <table>
+      <tr class="pk"><td class="col">id_acceso</td><td>BIGINT IDENTITY — PK</td></tr>
+      <tr class="fk"><td class="col">id_conexion</td><td>BIGINT NOT NULL — FK sql.conexiones (CASCADE)</td></tr>
+      <tr><td class="col">tipo</td><td>NVARCHAR(20) — CHECK lectura/ejecucion · UNIQUE con id_conexion</td></tr>
+      <tr><td class="col">usuario_cifrado</td><td>NVARCHAR(MAX) NOT NULL — AES-GCM v1</td></tr>
+      <tr><td class="col">contrasena_cifrada</td><td>NVARCHAR(MAX) NOT NULL — AES-GCM v1</td></tr>
+      <tr><td class="col">fecha_creacion</td><td>DATETIME2(3)</td></tr>
+      <tr><td class="col">fecha_modificacion</td><td>DATETIME2(3)</td></tr>
+      <tr><td class="col">id_usuario_creacion</td><td>INT NULL</td></tr>
+      <tr><td class="col">id_usuario_modificacion</td><td>INT NULL</td></tr>
+    </table>
+  </div>
+
+  <div class="tabla">
+    <h2>sql.consultas (bandeja)</h2>
+    <table>
+      <tr class="pk"><td class="col">id_consulta</td><td>BIGINT IDENTITY — PK</td></tr>
+      <tr><td class="col">codigo</td><td>NVARCHAR(30) NOT NULL — UNIQUE (Q-yyyyMMdd-HHmmss-xxxx)</td></tr>
+      <tr><td class="col">nombre</td><td>NVARCHAR(200) NOT NULL</td></tr>
+      <tr><td class="col">resumen</td><td>NVARCHAR(500) NULL</td></tr>
+      <tr><td class="col">sql_texto</td><td>NVARCHAR(MAX) NOT NULL</td></tr>
+      <tr><td class="col">rollback_sql</td><td>NVARCHAR(MAX) NULL</td></tr>
+      <tr><td class="col">sin_rollback_motivo</td><td>NVARCHAR(1000) NULL — requerido si no hay rollback</td></tr>
+      <tr class="fk"><td class="col">id_conexion</td><td>BIGINT NOT NULL — FK sql.conexiones (RESTRICT)</td></tr>
+      <tr><td class="col">nombre_conexion</td><td>NVARCHAR(200) — snapshot al crear</td></tr>
+      <tr><td class="col">servidor</td><td>NVARCHAR(255) — snapshot</td></tr>
+      <tr><td class="col">puerto</td><td>INT — snapshot</td></tr>
+      <tr><td class="col">base_datos</td><td>NVARCHAR(200) — snapshot</td></tr>
+      <tr><td class="col">ambiente</td><td>NVARCHAR(50) — snapshot</td></tr>
+      <tr><td class="col">es_productivo</td><td>BIT — snapshot</td></tr>
+      <tr><td class="col">proyecto</td><td>NVARCHAR(100) NULL</td></tr>
+      <tr><td class="col">tipo_cambio</td><td>CHECK datos/esquema/procedimiento/consulta/mixta</td></tr>
+      <tr><td class="col">es_actualizacion</td><td>BIT DEFAULT 0</td></tr>
+      <tr><td class="col">riesgo</td><td>CHECK bajo/medio/alto/critico</td></tr>
+      <tr><td class="col">notas_ejecucion</td><td>NVARCHAR(MAX) NULL</td></tr>
+      <tr><td class="col">parametros_json</td><td>NVARCHAR(MAX) NULL</td></tr>
+      <tr><td class="col">solicitante</td><td>NVARCHAR(200) NULL</td></tr>
+      <tr><td class="col">sesion_id</td><td>NVARCHAR(200) NULL</td></tr>
+      <tr><td class="col">estado</td><td>CHECK pendiente/ejecutada/error/archivada/cancelada</td></tr>
+      <tr><td class="col">resultado</td><td>NVARCHAR(MAX) NULL</td></tr>
+      <tr><td class="col">filas_afectadas</td><td>INT NULL</td></tr>
+      <tr><td class="col">fecha_ejecucion</td><td>DATETIME2(3) NULL</td></tr>
+      <tr><td class="col">id_usuario_ejecucion</td><td>INT NULL</td></tr>
+      <tr><td class="col">motivo_cancelacion</td><td>NVARCHAR(1000) NULL</td></tr>
+      <tr><td class="col">nota_archivo</td><td>NVARCHAR(1000) NULL</td></tr>
+      <tr><td class="col">version</td><td>INT NOT NULL DEFAULT 1 — concurrencia optimista</td></tr>
+      <tr><td class="col">fecha_creacion</td><td>DATETIME2(3)</td></tr>
+      <tr><td class="col">fecha_modificacion</td><td>DATETIME2(3)</td></tr>
+      <tr><td class="col">id_usuario_creacion</td><td>INT NULL</td></tr>
+      <tr><td class="col">id_usuario_modificacion</td><td>INT NULL</td></tr>
+    </table>
+  </div>
+
+  <div class="tabla">
+    <h2>sql.consulta_versiones</h2>
+    <table>
+      <tr class="pk"><td class="col">id_version</td><td>BIGINT IDENTITY — PK</td></tr>
+      <tr class="fk"><td class="col">id_consulta</td><td>BIGINT NOT NULL — FK sql.consultas (CASCADE)</td></tr>
+      <tr><td class="col">numero</td><td>INT NOT NULL — UNIQUE con id_consulta</td></tr>
+      <tr><td class="col">sql_texto</td><td>NVARCHAR(MAX) NOT NULL</td></tr>
+      <tr><td class="col">rollback_sql</td><td>NVARCHAR(MAX) NULL</td></tr>
+      <tr><td class="col">sin_rollback_motivo</td><td>NVARCHAR(1000) NULL</td></tr>
+      <tr><td class="col">mensaje</td><td>NVARCHAR(500) NULL</td></tr>
+      <tr><td class="col">fecha_creacion</td><td>DATETIME2(3)</td></tr>
+      <tr><td class="col">id_usuario</td><td>INT NULL</td></tr>
+    </table>
+  </div>
+
+  <div class="tabla">
+    <h2>sql.consulta_mensajes</h2>
+    <table>
+      <tr class="pk"><td class="col">id_mensaje</td><td>BIGINT IDENTITY — PK</td></tr>
+      <tr class="fk"><td class="col">id_consulta</td><td>BIGINT NOT NULL — FK sql.consultas (CASCADE)</td></tr>
+      <tr><td class="col">texto</td><td>NVARCHAR(MAX) NOT NULL</td></tr>
+      <tr><td class="col">autor</td><td>NVARCHAR(200) NOT NULL</td></tr>
+      <tr><td class="col">es_agente</td><td>BIT DEFAULT 0</td></tr>
+      <tr><td class="col">fecha_creacion</td><td>DATETIME2(3)</td></tr>
+      <tr><td class="col">id_usuario</td><td>INT NULL</td></tr>
+    </table>
+  </div>
+</div>
+
+<div class="rel">
+  <strong>Relaciones</strong>
+  <ul>
+    <li><code>sql.conexiones 1 — N sql.accesos</code> (CASCADE): máximo 2 accesos por conexión, uno por tipo.</li>
+    <li><code>sql.conexiones 1 — N sql.consultas</code> (RESTRICT): una conexión con bandeja no se borra; se desactiva.</li>
+    <li><code>sql.consultas 1 — N sql.consulta_versiones</code> (CASCADE) y <code>1 — N sql.consulta_mensajes</code> (CASCADE).</li>
+    <li>Índices: <code>IX_sql_consultas_estado_fecha</code>, <code>IX_sql_consultas_conexion</code>, <code>IX_sql_consulta_mensajes_consulta_fecha</code>.</li>
+    <li>Semillas del mismo script: módulo de configuración <code>sql</code> en <code>config.modulos</code> y permisos <code>sql.ver</code>, <code>sql.gestionar</code>, <code>sql.ejecutar</code> en la base hermana de permisos (sin asignar a roles).</li>
+  </ul>
+</div>
+</body>
+</html>

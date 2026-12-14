@@ -212,8 +212,14 @@ const usuarioSchema = z.object({
 
 type UsuarioFormValues = z.infer<typeof usuarioSchema>;
 
-export default function UsuariosList() {
-  usePageTitle('Usuarios', 'Gestión de usuarios y detalles de perfil');
+export default function UsuariosList({
+  pageTitle = 'Usuarios',
+  pageSubtitle = 'Gestión de usuarios y detalles de perfil',
+}: {
+  pageTitle?: string;
+  pageSubtitle?: string;
+}) {
+  usePageTitle(pageTitle, pageSubtitle);
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
   const [loading, setLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
