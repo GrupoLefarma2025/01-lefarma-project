@@ -1,0 +1,52 @@
+---
+fecha_creacion: 2026-12-14
+fecha_modificacion: 2026-12-14
+resumen: Tareas del ADR-00002 (MCP sql-lefarma en C#, memoria en servidor y migración de sql-server-local).
+---
+
+# 00002 — MCP sql-lefarma y memoria en el servidor
+
+ADR: `decisiones/00002_mcp-sql-lefarma-y-memoria-en-servidor.md`
+
+## Fase 0 — API keys personales
+
+- [ ] Script `lefarma.database/sql/0005_*_api_keys_personales.lefarma.sql` con rollback. Lo ejecuta la persona.
+- [ ] Entidad, servicio (crear, listar mías, revocar) y endpoints JWT `api/perfil/api-keys`.
+- [ ] Esquema de autenticación por `X-API-Key` personal junto al JWT (política que elige el esquema por encabezado).
+- [ ] Pantalla «Mis API keys» en Perfil → Configuración: crear con nombre y vigencia, copiar una sola vez, revocar.
+- [ ] Pruebas de integración: llave válida entra con los permisos del usuario, revocada/expirada/usuario inactivo da 401, sin permiso da 403.
+
+## Fase 1 — Base y API
+
+- [ ] Script `lefarma.database/sql/0004_*_memoria_sql.lefarma.sql`: `sql.conocimiento`, `sql.conocimiento_versiones`, `sql.consultas_aprendidas`, `sql.bitacora`, con rollback. Lo ejecuta la persona.
+- [ ] Entidades y configuraciones EF de las 4 tablas.
+- [ ] Servicio de memoria: buscar, obtener, registrar (con versión), historial, importar por lotes idempotente.
+- [ ] `api/sql-agente` autenticado con la API key personal y `[HasPermission]` (`sql.ver` para leer, `sql.gestionar` para escribir memoria y bandeja); endpoints `conocimiento/*`, `bitacora`, `bandeja/importar`, `bandeja/{id}/archivar`.
+- [ ] La lectura del agente registra la consulta aprendida.
+- [ ] Pruebas de integración de la memoria (registrar, versionar, importar dos veces sin duplicar).
+
+## Fase 2 — MCP
+
+- [ ] Proyecto `lefarma.mcp/SqlLefarma.Mcp` (.NET 10, `ModelContextProtocol`, `Microsoft.Extensions.Hosting`), cliente HTTP con `SQL_LEFARMA_API_URL` y `SQL_LEFARMA_API_KEY`.
+- [ ] Herramientas de la sección 5 del ADR.
+- [ ] Publicación autocontenida de un archivo.
+
+## Fase 3 — Migración
+
+- [ ] `migrar --ensayo`: paquete y reporte (repetidos fusionados, alias unificados, contradicciones lado a lado).
+- [ ] Revisión de contradicciones por la persona.
+- [ ] `migrar --aplicar` contra pruebas y verificación de conteos.
+
+## Fase 4 — Instrucciones y cambio
+
+- [ ] Sección «MCP sql-lefarma» en `AGENTS.md` y README del MCP con prompt de instalación.
+- [ ] Registrar `sql-lefarma` en OpenCode y Claude Code; desactivar `sql-server-local` cuando la migración esté verificada.
+- [ ] Skill `sql-server-query` apuntando a `sql-lefarma`.
+
+## Requiere a la persona
+
+- Ejecutar los scripts 0004 y 0005 en Lefarma.
+- Autorizar la publicación de la API en pruebas.
+- Dar de alta en Configuración → SQL → Conexiones los servidores que usaba el MCP viejo.
+- Crear su API key personal en Perfil → Configuración y guardarla en `SQL_LEFARMA_API_KEY`.
+- Decidir las contradicciones del reporte.
