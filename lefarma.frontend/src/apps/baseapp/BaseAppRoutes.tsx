@@ -42,6 +42,11 @@ const SqlPage = lazySinPrecarga(() =>
     default: modulo.SqlPage,
   })),
 );
+const SqlTodosPage = lazyConfiguracion(() =>
+  import('@/apps/baseapp/sql/pages/SqlTodosPage').then((modulo) => ({
+    default: modulo.SqlTodosPage,
+  })),
+);
 const UsuariosList = lazyConfiguracion(() => import('@/pages/admin/Usuarios/UsuariosList'));
 const CachePage = lazyConfiguracion(() =>
   import('./configuracion/pages/CachePage').then((modulo) => ({ default: modulo.CachePage })),
@@ -141,6 +146,16 @@ export function BaseAppRoutes() {
             <PermissionGuard require="sql.ver" blockedPath="/hub">
               <Suspense fallback={<InlineLoader message="Cargando SQL…" />}>
                 <SqlPage />
+              </Suspense>
+            </PermissionGuard>
+          }
+        />
+        <Route
+          path="/configuracion/sql/todos"
+          element={
+            <PermissionGuard require="sql.ver_todas" blockedPath="/configuracion/sql">
+              <Suspense fallback={<InlineLoader message="Cargando SQL de todos…" />}>
+                <SqlTodosPage />
               </Suspense>
             </PermissionGuard>
           }

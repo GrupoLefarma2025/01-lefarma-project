@@ -1,4 +1,4 @@
-import { Activity, Database, HardDriveDownload, LayoutDashboard, Settings, Users } from 'lucide-react';
+import { Activity, Database, DatabaseZap, HardDriveDownload, LayoutDashboard, Settings, Users } from 'lucide-react';
 import type { SidebarMenuItemConfig } from '@/components/layout/sidebar-types';
 
 const inicioItem: SidebarMenuItemConfig = {
@@ -40,5 +40,11 @@ export const configuracionMenuItems: SidebarMenuItemConfig[] = [
     icon: Database,
     path: '/configuracion/sql',
     permission: { require: 'sql.ver' },
+  },
+  {
+    title: 'SQL · todos',
+    icon: DatabaseZap,
+    path: '/configuracion/sql/todos',
+    permission: { require: 'sql.ver_todas' },
   },
 ];

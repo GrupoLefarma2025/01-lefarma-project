@@ -1,6 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
-import { Database, Loader2 } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Database, Eye, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { InlineLoader } from '@/components/ui/inline-loader';
@@ -8,6 +10,8 @@ import { usePageTitle } from '@/hooks/usePageTitle';
 import { checkPermission, usePermissionVersion } from '@/utils/permissions';
 import { BandejaPanel } from '../components/BandejaPanel';
 import { ConexionesPanel } from '../components/ConexionesPanel';
+import { ConocimientoPanel } from '../components/ConocimientoPanel';
+import { HistorialPanel } from '../components/HistorialPanel';
 import { listarConexiones, mensajeErrorSql } from '../services/sqlApi';
 import type { SqlConexion } from '../types';
 
@@ -23,6 +27,7 @@ export function SqlPage() {
 
   const puedeGestionar = checkPermission({ require: 'sql.gestionar' });
   const puedeEjecutar = checkPermission({ require: 'sql.ejecutar' });
+  const puedeVerTodas = checkPermission({ require: 'sql.ver_todas' });
 
   const [conexiones, setConexiones] = useState<SqlConexion[]>([]);
   const [cargando, setCargando] = useState(true);
@@ -62,8 +67,17 @@ export function SqlPage() {
           <TabsList>
             <TabsTrigger value="editor">Editor SQL</TabsTrigger>
             <TabsTrigger value="bandeja">Bandeja del agente</TabsTrigger>
+            <TabsTrigger value="historial">Mi historial</TabsTrigger>
+            <TabsTrigger value="conocimiento">Conocimiento</TabsTrigger>
             <TabsTrigger value="conexiones">Conexiones y bóveda</TabsTrigger>
           </TabsList>
+          {puedeVerTodas ? (
+            <Button asChild variant="outline" size="sm">
+              <Link to="/configuracion/sql/todos">
+                <Eye className="mr-1 h-4 w-4" /> Ver lo de todos
+              </Link>
+            </Button>
+          ) : null}
         </CardContent>
       </Card>
 
@@ -80,6 +94,20 @@ export function SqlPage() {
         <Card>
           <CardContent className="p-4">
             <BandejaPanel conexiones={conexiones} puedeGestionar={puedeGestionar} puedeEjecutar={puedeEjecutar} />
+          </CardContent>
+        </Card>
+      </TabsContent>
+      <TabsContent value="historial" className="mt-0">
+        <Card>
+          <CardContent className="p-4">
+            <HistorialPanel />
+          </CardContent>
+        </Card>
+      </TabsContent>
+      <TabsContent value="conocimiento" className="mt-0">
+        <Card>
+          <CardContent className="p-4">
+            <ConocimientoPanel />
           </CardContent>
         </Card>
       </TabsContent>

@@ -12,11 +12,16 @@ import type {
   ExploradorLista,
   ExploradorServidor,
   PruebaConexion,
+  SqlBitacoraEvento,
   SqlConexion,
   SqlConexionPayload,
+  SqlConocimiento,
+  SqlConocimientoResumen,
+  SqlConsultaAprendida,
   SqlConsultaDetalle,
   SqlConsultaMensaje,
   SqlConsultaResumen,
+  SqlUsuarioConDatos,
   TipoAccesoSql,
   ValidarSintaxisResultado,
 } from '../types';
@@ -322,5 +327,81 @@ export async function cancelarConsulta(id: number, motivo: string): Promise<SqlC
     { motivo },
     { timeout: TIMEOUT_MS },
   );
+  return desenvuelve(respuesta);
+}
+
+export interface FuenteMemoriaSql {
+  todos?: boolean;
+  idUsuario?: number | null;
+}
+
+function paramsMemoria(buscar: string, fuente: FuenteMemoriaSql): Record<string, string> {
+  const params: Record<string, string> = {};
+  if (buscar.trim()) params.buscar = buscar.trim();
+  if (fuente.todos && fuente.idUsuario) params.idUsuario = String(fuente.idUsuario);
+  return params;
+}
+
+export async function listarConsultasAprendidas(
+  buscar: string,
+  fuente: FuenteMemoriaSql = {},
+): Promise<SqlConsultaAprendida[]> {
+  const ruta = fuente.todos ? `${BASE}/todos/consultas-aprendidas` : `${BASE}/consultas-aprendidas`;
+  const respuesta = await apiClient.get<ApiResponse<SqlConsultaAprendida[]>>(ruta, {
+    params: paramsMemoria(buscar, fuente),
+    timeout: TIMEOUT_MS,
+  });
+  return desenvuelve(respuesta) ?? [];
+}
+
+export async function listarBitacora(buscar: string, fuente: FuenteMemoriaSql = {}): Promise<SqlBitacoraEvento[]> {
+  const ruta = fuente.todos ? `${BASE}/todos/bitacora` : `${BASE}/bitacora`;
+  const respuesta = await apiClient.get<ApiResponse<SqlBitacoraEvento[]>>(ruta, {
+    params: paramsMemoria(buscar, fuente),
+    timeout: TIMEOUT_MS,
+  });
+  return desenvuelve(respuesta) ?? [];
+}
+
+export async function buscarConocimiento(q: string, baseDatos: string): Promise<SqlConocimientoResumen[]> {
+  const params: Record<string, string> = {};
+  if (q.trim()) params.q = q.trim();
+  if (baseDatos.trim()) params.baseDatos = baseDatos.trim();
+  const respuesta = await apiClient.get<ApiResponse<SqlConocimientoResumen[]>>(`${BASE}/conocimiento`, {
+    params,
+    timeout: TIMEOUT_MS,
+  });
+  return desenvuelve(respuesta) ?? [];
+}
+
+export async function obtenerConocimiento(id: number): Promise<SqlConocimiento> {
+  const respuesta = await apiClient.get<ApiResponse<SqlConocimiento>>(`${BASE}/conocimiento/${id}`, {
+    timeout: TIMEOUT_MS,
+  });
+  return desenvuelve(respuesta);
+}
+
+export async function listarUsuariosSql(): Promise<SqlUsuarioConDatos[]> {
+  const respuesta = await apiClient.get<ApiResponse<SqlUsuarioConDatos[]>>(`${BASE}/todos/usuarios`, {
+    timeout: TIMEOUT_MS,
+  });
+  return desenvuelve(respuesta) ?? [];
+}
+
+export async function listarBandejaTodos(idUsuario: number | null, buscar: string): Promise<SqlConsultaResumen[]> {
+  const params: Record<string, string> = {};
+  if (idUsuario) params.idUsuario = String(idUsuario);
+  if (buscar.trim()) params.buscar = buscar.trim();
+  const respuesta = await apiClient.get<ApiResponse<SqlConsultaResumen[]>>(`${BASE}/todos/bandeja`, {
+    params,
+    timeout: TIMEOUT_MS,
+  });
+  return desenvuelve(respuesta) ?? [];
+}
+
+export async function obtenerConsultaTodos(id: number): Promise<SqlConsultaDetalle> {
+  const respuesta = await apiClient.get<ApiResponse<SqlConsultaDetalle>>(`${BASE}/todos/bandeja/${id}`, {
+    timeout: TIMEOUT_MS,
+  });
   return desenvuelve(respuesta);
 }

@@ -60,6 +60,7 @@ export interface SqlConsultaResumen {
   fechaCreacion: string;
   fechaModificacion: string;
   fechaEjecucion: string | null;
+  idUsuarioCreacion: number | null;
 }
 
 export interface SqlConsultaVersion {
@@ -138,6 +139,7 @@ export interface ConsultaLecturaResultado {
   filas: Array<Record<string, unknown>>;
   totalFilas: number;
   truncado: boolean;
+  baseDatos?: string | null;
 }
 
 export interface ExploradorBase {
@@ -223,4 +225,78 @@ export interface DetalleExploradorParams {
   esquema?: string;
   nombre?: string;
   objectId?: number | null;
+}
+
+export interface SqlConsultaAprendida {
+  idConsultaAprendida: number;
+  idUsuario: number;
+  baseDatos: string;
+  titulo: string;
+  proposito: string | null;
+  sqlTexto: string;
+  tablas: string | null;
+  etiquetas: string | null;
+  usos: number;
+  ultimasFilas: number | null;
+  ultimoResultado: string | null;
+  origen: string;
+  fechaPrimerUso: string;
+  fechaUltimoUso: string;
+}
+
+export interface SqlBitacoraEvento {
+  idBitacora: number;
+  idUsuario: number;
+  tipo: string;
+  baseDatos: string | null;
+  objeto: string | null;
+  referencia: string | null;
+  titulo: string;
+  contenido: string;
+  fechaEvento: string;
+}
+
+export interface SqlConocimientoResumen {
+  idConocimiento: number;
+  tipo: string;
+  baseDatos: string;
+  esquema: string;
+  objeto: string;
+  titulo: string;
+  extracto: string;
+  version: number;
+  fechaModificacion: string;
+}
+
+export interface SqlConocimientoVersion {
+  numero: number;
+  titulo: string;
+  contenido: string;
+  origen: string;
+  nota: string | null;
+  fechaCreacion: string;
+  idUsuario: number | null;
+}
+
+export interface SqlConocimiento {
+  idConocimiento: number;
+  tipo: string;
+  baseDatos: string;
+  esquema: string;
+  objeto: string;
+  titulo: string;
+  contenido: string;
+  version: number;
+  fechaCreacion: string;
+  fechaModificacion: string;
+  idUsuarioModificacion: number | null;
+  versiones: SqlConocimientoVersion[];
+}
+
+export interface SqlUsuarioConDatos {
+  idUsuario: number;
+  nombre: string;
+  bandeja: number;
+  consultas: number;
+  bitacora: number;
 }
