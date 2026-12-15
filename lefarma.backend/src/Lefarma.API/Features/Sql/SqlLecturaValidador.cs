@@ -7,8 +7,9 @@ public static partial class SqlLecturaValidador
     private static readonly string[] PalabrasProhibidas =
     [
         "INSERT", "UPDATE", "DELETE", "MERGE", "EXEC", "EXECUTE", "CREATE", "ALTER", "DROP",
-        "TRUNCATE", "GRANT", "REVOKE", "INTO", "OPENROWSET", "OPENDATASOURCE", "OPENQUERY",
-        "BULK", "BACKUP", "RESTORE", "SHUTDOWN", "KILL", "DBCC", "RECONFIGURE", "USE"
+        "TRUNCATE", "GRANT", "REVOKE", "DENY", "INTO", "OPENROWSET", "OPENDATASOURCE", "OPENQUERY",
+        "BULK", "BACKUP", "RESTORE", "SHUTDOWN", "KILL", "DBCC", "RECONFIGURE", "USE",
+        "UPDATETEXT", "WRITETEXT", "ENABLE", "DISABLE", "SETUSER", "CHECKPOINT"
     ];
 
     public static string? Validar(string? sql)
@@ -45,7 +46,7 @@ public static partial class SqlLecturaValidador
                     return "La consulta de lectura no admite SELECT INTO.";
                 }
 
-                return $"La consulta de lectura no admite la palabra {palabra}.";
+                return $"La consulta de lectura no admite la palabra {palabra}. Las modificaciones van por la bandeja.";
             }
         }
 
