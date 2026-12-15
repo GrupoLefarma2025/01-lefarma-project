@@ -20,6 +20,12 @@ public sealed class SincronizarCacheResponse
 {
     /// <summary>Época vigente para el usuario: la mayor entre la global y la suya.</summary>
     public long Epoca { get; set; }
+
+    /// <summary>
+    /// La época local del navegador es mayor que cualquier limpieza registrada (tabla
+    /// recreada o base restaurada): debe olvidarla y volver a empezar desde Epoca.
+    /// </summary>
+    public bool Reiniciar { get; set; }
 }
 
 public sealed class LimpiezaCacheResponse

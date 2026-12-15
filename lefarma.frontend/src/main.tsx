@@ -1,3 +1,5 @@
+// Primero: aplica una limpieza de caché pendiente antes de que los stores lean localStorage.
+import './shared/version/limpiezaAlArrancar'
 import { createRoot } from 'react-dom/client'
 import './index_ordenes.css'
 import './index_rh.css'

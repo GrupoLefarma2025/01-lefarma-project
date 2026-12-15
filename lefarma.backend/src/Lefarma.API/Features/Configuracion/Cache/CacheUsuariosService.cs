@@ -102,6 +102,17 @@ public sealed class CacheUsuariosService : ICacheUsuariosService
                 .Where(c => c.Alcance == CacheLimpieza.AlcanceUsuario && c.IdUsuarioObjetivo == idUsuario)
                 .MaxAsync(c => (long?)c.IdCacheLimpieza, ct) ?? 0;
 
+            // Una época local mayor que cualquier limpieza registrada no salió de esta
+            // tabla (se recreó o se restauró la base): no confirma nada y el navegador
+            // vuelve a empezar desde la época vigente.
+            var ultima = await _context.CacheLimpiezas
+                .AsNoTracking()
+                .MaxAsync(c => (long?)c.IdCacheLimpieza, ct) ?? 0;
+            if (epocaLocal > ultima)
+            {
+                return new SincronizarCacheResponse { Epoca = Math.Max(global, personal), Reiniciar = true };
+            }
+
             // El navegador ya aplicó todo hasta su época local: sus limpiezas personales
             // hasta ahí quedan confirmadas (acuse).
             if (epocaLocal is > 0)

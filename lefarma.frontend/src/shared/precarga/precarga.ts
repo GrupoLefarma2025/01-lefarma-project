@@ -35,6 +35,13 @@ function registrar(grupo: GrupoPrecarga, importador: Importador) {
 }
 
 /**
+ * Se dispara cuando no se pudo descargar una pantalla que abrió la persona.
+ * `vite:preloadError` no distingue si el fallo fue de la precarga o de la
+ * persona; este evento sí, porque solo lo lanza el `lazy` de la ruta.
+ */
+export const EVENTO_PANTALLA_NO_CARGO = 'lefarma:pantalla-no-cargo';
+
+/**
  * Devuelve un `lazy` que además registra la pantalla en el grupo indicado. En
  * un archivo de rutas basta con `const lazy = crearLazyDeGrupo('cxp');`.
  * Las pantallas muy pesadas de uso raro (p. ej. el editor SQL) se declaran con
@@ -43,7 +50,12 @@ function registrar(grupo: GrupoPrecarga, importador: Importador) {
 export function crearLazyDeGrupo(grupo: GrupoPrecarga): typeof lazy {
   return ((importador: Parameters<typeof lazy>[0]) => {
     registrar(grupo, importador);
-    return lazy(importador);
+    return lazy(() =>
+      importador().catch((error: unknown) => {
+        window.dispatchEvent(new Event(EVENTO_PANTALLA_NO_CARGO));
+        throw error;
+      }),
+    );
   }) as typeof lazy;
 }
 

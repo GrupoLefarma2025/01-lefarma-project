@@ -1,4 +1,4 @@
-import { hayPrecargaEnCurso } from '@/shared/precarga/precarga';
+import { EVENTO_PANTALLA_NO_CARGO, hayPrecargaEnCurso } from '@/shared/precarga/precarga';
 import {
   aplicarLimpiezaPendiente,
   hayLimpiezaPendiente,
@@ -13,13 +13,23 @@ const INTERVALO_REVISION_MS = 5 * 60_000;
 
 let versionNueva: string | null = null;
 
+// Hasta la primera tecla o clic la persona no ha capturado nada: recargar es seguro.
+let huboInteraccion = false;
+for (const tipo of ['keydown', 'pointerdown'] as const) {
+  window.addEventListener(
+    tipo,
+    () => {
+      huboInteraccion = true;
+    },
+    { capture: true, once: true, passive: true },
+  );
+}
+
 /** Se llama en cada cambio de pantalla: es el momento seguro para recargar. */
 export function recargarSiHayVersionNueva() {
-  if (hayLimpiezaPendiente()) {
-    // La limpieza también trae la versión publicada al recargar.
-    void aplicarLimpiezaPendiente().then((recargar) => {
-      if (recargar) window.location.reload();
-    });
+  // La limpieza también trae la versión publicada al recargar.
+  if (hayLimpiezaPendiente() && aplicarLimpiezaPendiente()) {
+    window.location.reload();
     return;
   }
 
@@ -28,25 +38,43 @@ export function recargarSiHayVersionNueva() {
   window.location.reload();
 }
 
+/**
+ * Al arrancar, si la persona aún no toca nada, aplica de una vez lo pendiente:
+ * así una limpieza llega aunque un dato dañado impida navegar.
+ */
+export function recargarSiNoHayInteraccion() {
+  if (!huboInteraccion) recargarSiHayVersionNueva();
+}
+
 async function revisarVersion() {
   try {
     const respuesta = await fetch(`${import.meta.env.VITE_API_URL}/version`, { cache: 'no-store' });
-    if (!respuesta.ok) return;
-    const { version, epocaCache } = (await respuesta.json()) as {
-      version?: string;
-      epocaCache?: number;
-    };
-    recibirEpocaDelServidor(epocaCache);
-    if (
-      version &&
-      version !== import.meta.env.VITE_APP_VERSION &&
-      sessionStorage.getItem(CLAVE_VERSION) !== version
-    ) {
-      versionNueva = version;
+    if (respuesta.ok) {
+      const { version, epocaCache } = (await respuesta.json()) as {
+        version?: string;
+        epocaCache?: number;
+      };
+      recibirEpocaDelServidor(epocaCache);
+      if (
+        version &&
+        version !== import.meta.env.VITE_APP_VERSION &&
+        sessionStorage.getItem(CLAVE_VERSION) !== version
+      ) {
+        versionNueva = version;
+      }
     }
   } catch {}
 
+  // Aunque /api/version falle, con sesión la época se pide aparte.
   await sincronizarEpocaConServidor();
+}
+
+function recargarPorArchivoPerdido(evento?: Event) {
+  const ultima = Number(sessionStorage.getItem(CLAVE_CHUNK) ?? 0);
+  if (Date.now() - ultima < ESPERA_ENTRE_RECARGAS_MS) return;
+  sessionStorage.setItem(CLAVE_CHUNK, String(Date.now()));
+  evento?.preventDefault();
+  window.location.reload();
 }
 
 export function iniciarDeteccionDeVersion() {
@@ -54,19 +82,16 @@ export function iniciarDeteccionDeVersion() {
 
   window.addEventListener('vite:preloadError', (evento) => {
     // Si falló una descarga de la precarga en segundo plano, la precarga se detiene
-    // sola; no se recarga a la persona mientras escribe.
+    // sola; no se recarga a la persona mientras escribe. Si en ese momento también
+    // falla la pantalla que abrió la persona, lo avisa EVENTO_PANTALLA_NO_CARGO.
     if (hayPrecargaEnCurso()) return;
-
-    const ultima = Number(sessionStorage.getItem(CLAVE_CHUNK) ?? 0);
-    if (Date.now() - ultima < ESPERA_ENTRE_RECARGAS_MS) return;
-    sessionStorage.setItem(CLAVE_CHUNK, String(Date.now()));
-    evento.preventDefault();
-    window.location.reload();
+    recargarPorArchivoPerdido(evento);
   });
+  window.addEventListener(EVENTO_PANTALLA_NO_CARGO, () => recargarPorArchivoPerdido());
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') void revisarVersion();
   });
   window.setInterval(() => void revisarVersion(), INTERVALO_REVISION_MS);
-  void revisarVersion();
+  void revisarVersion().then(recargarSiNoHayInteraccion);
 }

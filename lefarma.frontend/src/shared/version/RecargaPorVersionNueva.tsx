@@ -3,7 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { sseService } from '@/services/sseService';
 import { useAuthStore } from '@/shared/auth/authStore';
 import type { SseCacheLimpiarEvent } from '@/types/sse.types';
-import { recargarSiHayVersionNueva } from './deteccionVersion';
+import { recargarSiHayVersionNueva, recargarSiNoHayInteraccion } from './deteccionVersion';
 import { recibirEpocaDelServidor, sincronizarEpocaConServidor } from './limpiezaCache';
 
 export function RecargaPorVersionNueva() {
@@ -23,9 +23,11 @@ export function RecargaPorVersionNueva() {
     [],
   );
 
-  // Al entrar: recoge una limpieza personal que se ordenó mientras no estaba conectado.
+  // Al entrar: recoge una limpieza personal que se ordenó mientras no estaba
+  // conectado y confirma las que este navegador ya aplicó. Si la página acaba de
+  // abrir y la persona no ha tocado nada, la aplica de una vez.
   useEffect(() => {
-    if (autenticado) void sincronizarEpocaConServidor();
+    if (autenticado) void sincronizarEpocaConServidor().then(recargarSiNoHayInteraccion);
   }, [autenticado]);
 
   return null;
