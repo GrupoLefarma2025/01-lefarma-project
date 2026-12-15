@@ -242,6 +242,7 @@ public class SqlAgenteController : ControllerBase
             ErrorType.NotFound => NotFound(new { error = error.Description }),
             ErrorType.Validation => BadRequest(new { error = error.Description }),
             ErrorType.Conflict => Conflict(new { error = error.Description }),
+            ErrorType.Failure => UnprocessableEntity(new { error = error.Description }),
             _ => StatusCode(StatusCodes.Status500InternalServerError, new { error = "No se pudo completar la operación." })
         };
     }
