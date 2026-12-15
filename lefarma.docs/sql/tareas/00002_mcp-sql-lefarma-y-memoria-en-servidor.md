@@ -18,14 +18,15 @@ ADR: `decisiones/00002_mcp-sql-lefarma-y-memoria-en-servidor.md`
 
 ## Fase 1 — Base y API
 
-- [ ] Script `lefarma.database/sql/0004_*_memoria_sql.lefarma.sql`: `sql.conocimiento`, `sql.conocimiento_versiones`, `sql.consultas_aprendidas`, `sql.bitacora`, con rollback. Lo ejecuta la persona.
-- [ ] Entidades y configuraciones EF de las 4 tablas.
-- [ ] Servicio de memoria: buscar, obtener, registrar (con versión), historial, importar por lotes idempotente.
-- [ ] `api/sql-agente` autenticado con la API key personal y `[HasPermission]` (`sql.ver` para leer, `sql.gestionar` para escribir memoria y bandeja); endpoints `conocimiento/*`, `bitacora`, `bandeja/importar`, `bandeja/{id}/archivar`.
-- [ ] La lectura del agente registra la consulta aprendida.
-- [ ] Filtro por perfil en bandeja, consultas aprendidas y bitácora (pantalla y API de agente); el conocimiento queda general con autor por versión.
-- [ ] Permiso `sql.ver_todas` (asignado al usuario 6 en el script 0004), endpoints de supervisión de solo lectura y pantalla `/configuracion/sql/todos` con filtro por usuario.
-- [ ] Pruebas de integración de la memoria (registrar, versionar, importar dos veces sin duplicar).
+- [x] Script `lefarma.database/sql/0004_20261214-2000_sql_memoria-por-perfil.lefarma.sql`: `sql.conocimiento`, `sql.conocimiento_versiones`, `sql.consultas_aprendidas`, `sql.bitacora` y asignación de la bandeja sin dueño al usuario 6, con rollback. Lo ejecuta la persona.
+- [x] Entidades y configuraciones EF de las 4 tablas.
+- [x] `SqlMemoriaService`: buscar, obtener (por id u objeto), registrar con versión, consultas aprendidas, historial e importación por lotes idempotente (máx. 500 por lote; conocimiento por clave + hash, consultas por usuario + base + hash del SQL normalizado, historial por usuario + hash, bandeja por código).
+- [x] `api/sql-agente` con `[Authorize]` (API key personal) y `[HasPermission]` (`sql.ver` para leer, `sql.gestionar` para conocimiento, bandeja e importaciones); endpoints `yo`, `conocimiento`, `conocimiento/{id}`, `conocimiento/objeto`, `consultas-aprendidas`, `bitacora`, `memoria/importar`, `bandeja/importar`, `bandeja/{id}/archivar`. Ya no acepta llaves de integración `cfg_`.
+- [x] Cada lectura (pantalla o agente) registra la consulta aprendida y un evento `lectura` en el historial del usuario.
+- [x] Filtro por perfil en bandeja (listar, ver, editar, rollback, mensajes, ejecutar, archivar, cancelar), consultas aprendidas e historial; el conocimiento queda general con autor por versión.
+- [x] Permiso `sql.ver_todas` (script `sql/0005_20261214-2005_permiso_sql_ver_todas_usuario_6.asokam.sql`, solo al usuario 6), `SqlSupervisionController` (`api/sql/todos/*`, solo lectura) y pantalla `/configuracion/sql/todos` con filtro por usuario, enlazada desde SQL y el menú.
+- [x] Pestañas «Mi historial» y «Conocimiento» en Configuración → SQL.
+- [x] Pruebas de integración `SqlMemoriaPerfilTests` (7) y `SqlBandejaFlowTests` (13) en verde: aislamiento por perfil, duplicado pendiente por perfil, lecturas aprendidas, versiones del conocimiento, importar dos veces sin duplicar, bandeja importada con estado y supervisión.
 
 ## Fase 2 — MCP
 
@@ -47,7 +48,7 @@ ADR: `decisiones/00002_mcp-sql-lefarma-y-memoria-en-servidor.md`
 
 ## Requiere a la persona
 
-- Ejecutar los scripts 0004 y 0005 en Lefarma.
+- Ejecutar `configuracion/0009` y `sql/0004` en Lefarma, y `sql/0005` en Asokam.
 - Autorizar la publicación de la API en pruebas.
 - Dar de alta en Configuración → SQL → Conexiones los servidores que usaba el MCP viejo.
 - Crear su API key personal en Perfil → Configuración y guardarla en `SQL_LEFARMA_API_KEY`.

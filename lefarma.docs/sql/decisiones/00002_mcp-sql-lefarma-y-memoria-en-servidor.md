@@ -66,13 +66,13 @@ sql-lefarma.exe  ──HTTP + X-API-Key──►  API Lefarma /api/sql-agente/*
 | Conexiones (archivo cifrado) | General | Igual que hoy: las ve quien tenga `sql.ver`. |
 
 - Configuración → SQL y el MCP muestran solo lo propio, aunque el usuario tenga el permiso de supervisión.
-- Supervisión aparte: pantalla nueva **Configuración → SQL → Todos los perfiles** (`/configuracion/sql/todos`), solo de consulta, con bandeja, consultas aprendidas e historial de todos y filtro por usuario. Requiere el permiso nuevo `sql.ver_todas`, que el script 0004 crea y asigna directo al usuario 6.
+- Supervisión aparte: pantalla nueva **Configuración → SQL → Todos los perfiles** (`/configuracion/sql/todos`), solo de consulta, con bandeja, consultas aprendidas e historial de todos y filtro por usuario. Requiere el permiso nuevo `sql.ver_todas`, que el script `sql/0005` (Asokam) crea y asigna directo al usuario 6.
 - Lo migrado del MCP viejo (bandeja, consultas y bitácora) queda a nombre del usuario 6.
 - Las consultas de bandeja ya existentes sin `id_usuario_creacion` (creadas por la llave de integración) quedan sin dueño y no se muestran; el script 0004 las asigna al usuario 6 con rollback.
 
 ## 4. Modelo de datos de la memoria
 
-Script `lefarma.database/sql/0004_*_memoria_sql.lefarma.sql`.
+Script `lefarma.database/sql/0004_20261214-2000_sql_memoria-por-perfil.lefarma.sql`.
 
 | Tabla | Para qué | Unicidad |
 |---|---|---|
