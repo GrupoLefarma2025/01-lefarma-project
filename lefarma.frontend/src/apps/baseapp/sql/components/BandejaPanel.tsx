@@ -742,7 +742,7 @@ export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar }: Band
               <div>
                 <p className="text-sm font-semibold">Preguntar al agente</p>
                 <p className="text-xs text-muted-foreground">
-                  El hilo queda en la consulta. El agente que la creó (o cualquiera con API key sql.bandeja) responde por la API.
+                  El hilo queda en la consulta. El agente que la creó responde por la API con tu API key personal (MCP sql-lefarma).
                 </p>
                 <div className="mt-2 max-h-64 space-y-2 overflow-y-auto rounded-md border p-3">
                   {detalle.mensajes.length === 0 ? (
