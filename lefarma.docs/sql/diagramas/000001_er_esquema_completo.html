@@ -10,7 +10,7 @@
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
   .tabla { background: #fff; border: 1px solid #d8dce6; border-radius: 8px; overflow: hidden; }
   .tabla h2 { background: #2d3142; color: #fff; font-size: 14px; margin: 0; padding: 8px 12px; font-family: "Geist Mono", monospace; font-weight: 600; }
-  .tabla.accent h2 { background: #eb6c36; }
+  .tabla.accent h2 { box-shadow: inset 4px 0 0 #eb6c36; }
   table { border-collapse: collapse; width: 100%; font-size: 12px; }
   td, th { border-top: 1px solid #eef0f4; padding: 4px 10px; text-align: left; vertical-align: top; }
   td.col { font-family: "Geist Mono", monospace; white-space: nowrap; }
@@ -126,7 +126,7 @@
       <tr><td class="col">id_usuario</td><td>INT NULL</td></tr>
     </table>
   </div>
-  <div class="tabla accent">
+  <div class="tabla">
     <h2>sql.conocimiento (general)</h2>
     <table>
       <tr class="pk"><td class="col">id_conocimiento</td><td>BIGINT IDENTITY — PK</td></tr>
@@ -162,7 +162,7 @@
     </table>
   </div>
 
-  <div class="tabla accent">
+  <div class="tabla">
     <h2>sql.conocimiento_relaciones (ADR-00003)</h2>
     <table>
       <tr class="pk"><td class="col">id_relacion</td><td>BIGINT IDENTITY — PK</td></tr>
