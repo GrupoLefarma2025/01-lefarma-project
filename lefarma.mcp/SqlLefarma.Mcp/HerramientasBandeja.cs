@@ -119,7 +119,7 @@ public sealed partial class HerramientasBandeja(ApiLefarma api)
     [McpServerTool(Name = "sql_queue_get", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Lee una consulta de tu bandeja: estado, resultado si ya se ejecutó, versiones y el hilo de mensajes con la persona. El SQL solo viene con include_sql=true.")]
     public async Task<string> Obtener(
-        [Description("Id o código (Q-…) de la consulta.")] string id,
+        [Description("Id o código (p. ej. 15122026-001) de la consulta.")] string id,
         [Description("Incluye el SQL y el rollback de la consulta y de cada versión.")] bool include_sql = false,
         CancellationToken ct = default)
     {
@@ -130,7 +130,7 @@ public sealed partial class HerramientasBandeja(ApiLefarma api)
     [McpServerTool(Name = "sql_queue_update", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
     [Description("Guarda una versión nueva del SQL de una consulta PENDIENTE de tu bandeja; la anterior queda en el historial. Si no mandas rollback se conserva el actual. No ejecuta nada.")]
     public async Task<string> Actualizar(
-        [Description("Id o código (Q-…) de la consulta.")] string id,
+        [Description("Id o código (p. ej. 15122026-001) de la consulta.")] string id,
         [Description("SQL completo nuevo; empieza con USE <base>;.")] string sql,
         [Description("Qué cambió y por qué (queda en la versión).")] string? message = null,
         [Description("Rollback nuevo; empieza con USE <base>;.")] string? rollback_sql = null,
@@ -160,7 +160,7 @@ public sealed partial class HerramientasBandeja(ApiLefarma api)
     [McpServerTool(Name = "sql_queue_set_rollback", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
     [Description("Pone o reemplaza el rollback de una consulta PENDIENTE sin tocar su SQL (o registra por qué no hay rollback). Crea una versión nueva. No ejecuta nada.")]
     public async Task<string> EstablecerRollback(
-        [Description("Id o código (Q-…) de la consulta.")] string id,
+        [Description("Id o código (p. ej. 15122026-001) de la consulta.")] string id,
         [Description("SQL que restaura el estado anterior; empieza con USE <base>;.")] string? rollback_sql = null,
         [Description("Por qué no hay rollback, si de verdad no aplica.")] string? no_rollback_reason = null,
         [Description("Qué cambió (queda en la versión).")] string? message = null,
@@ -187,7 +187,7 @@ public sealed partial class HerramientasBandeja(ApiLefarma api)
     [McpServerTool(Name = "sql_queue_message", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
     [Description("Responde en el hilo de una consulta de tu bandeja; la persona lo ve en la pantalla junto a la consulta.")]
     public async Task<string> Mensaje(
-        [Description("Id o código (Q-…) de la consulta.")] string id,
+        [Description("Id o código (p. ej. 15122026-001) de la consulta.")] string id,
         [Description("Texto del mensaje.")] string text,
         CancellationToken ct = default)
         => ApiLefarma.Json(await api.PostAsync($"bandeja/{await api.ResolverConsultaAsync(id, ct)}/mensajes", new { texto = text }, ct));
@@ -195,7 +195,7 @@ public sealed partial class HerramientasBandeja(ApiLefarma api)
     [McpServerTool(Name = "sql_queue_archive", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
     [Description("Archiva una consulta de tu bandeja: una pendiente que ya no se necesita o una ejecutada cuyo resultado ya revisaste. No ejecuta nada.")]
     public async Task<string> Archivar(
-        [Description("Id o código (Q-…) de la consulta.")] string id,
+        [Description("Id o código (p. ej. 15122026-001) de la consulta.")] string id,
         [Description("Nota de archivo (opcional).")] string? note = null,
         CancellationToken ct = default)
     {

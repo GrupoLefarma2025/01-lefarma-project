@@ -617,7 +617,7 @@ export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar }: Band
                   <BadgeAmbiente ambiente={item.ambiente} esProductivo={item.esProductivo} />
                   <BadgeRiesgo riesgo={item.riesgo} />
                   <Badge variant="outline" className="whitespace-nowrap">
-                    {etiquetaTipoCambio(item.tipoCambio)}
+                    {item.baseDatos}
                   </Badge>
                   {item.esActualizacion ? (
                     <Badge variant="outline" className="whitespace-nowrap">

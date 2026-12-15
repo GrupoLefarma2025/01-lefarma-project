@@ -3,6 +3,7 @@ using Lefarma.API.Domain.Entities.Sql;
 using Lefarma.API.Features.Sql.DTOs;
 using Lefarma.API.Infrastructure.Data;
 using Lefarma.API.Shared.Errors;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace Lefarma.API.Features.Sql;
@@ -24,6 +25,8 @@ public sealed class SqlBandejaService : ISqlBandejaService
             SqlConsulta.EstadoArchivada,
             SqlConsulta.EstadoCancelada
         };
+
+    private const int MaximoIntentosCodigo = 5;
 
     private readonly ApplicationDbContext _context;
     private readonly SqlConexionesArchivo _archivo;
@@ -202,7 +205,6 @@ public sealed class SqlBandejaService : ISqlBandejaService
         var ahora = DateTime.UtcNow;
         var entidad = new SqlConsulta
         {
-            Codigo = await GenerarCodigoAsync(ct),
             Nombre = nombre,
             Resumen = resumen,
             SqlTexto = sql,
@@ -234,7 +236,7 @@ public sealed class SqlBandejaService : ISqlBandejaService
         };
 
         _context.SqlConsultas.Add(entidad);
-        await _context.SaveChangesAsync(ct);
+        await GuardarConCodigoDelDiaAsync(entidad, ct);
 
         entidad.Versiones.Add(new SqlConsultaVersion
         {
@@ -640,20 +642,37 @@ public sealed class SqlBandejaService : ISqlBandejaService
         });
     }
 
-    private async Task<string> GenerarCodigoAsync(CancellationToken ct)
+    private async Task GuardarConCodigoDelDiaAsync(SqlConsulta entidad, CancellationToken ct)
     {
-        for (var intento = 0; intento < 5; intento++)
+        for (var intento = 1; ; intento++)
         {
-            var ahora = DateTime.UtcNow;
-            var sufijo = Guid.NewGuid().ToString("N")[..4];
-            var codigo = $"Q-{ahora:yyyyMMdd-HHmmss}-{sufijo}";
-            if (!await _context.SqlConsultas.AnyAsync(s => s.Codigo == codigo, ct))
+            entidad.Codigo = await SiguienteCodigoDelDiaAsync(entidad.FechaCreacion, ct);
+            try
             {
-                return codigo;
+                await _context.SaveChangesAsync(ct);
+                return;
+            }
+            catch (DbUpdateException ex) when (
+                intento < MaximoIntentosCodigo && ex.InnerException is SqlException { Number: 2601 or 2627 })
+            {
             }
         }
+    }
 
-        return $"Q-{DateTime.UtcNow:yyyyMMddHHmmssfff}";
+    private async Task<string> SiguienteCodigoDelDiaAsync(DateTime fechaUtc, CancellationToken ct)
+    {
+        var prefijo = $"{fechaUtc.ToLocalTime():ddMMyyyy}-";
+        var codigos = await _context.SqlConsultas
+            .AsNoTracking()
+            .Where(s => s.Codigo.StartsWith(prefijo))
+            .Select(s => s.Codigo)
+            .ToListAsync(ct);
+        var ultimo = codigos
+            .Select(c => int.TryParse(c.AsSpan(prefijo.Length), out var numero) ? numero : 0)
+            .DefaultIfEmpty(0)
+            .Max();
+
+        return $"{prefijo}{ultimo + 1:D3}";
     }
 
     private async Task<SqlConsultaDetalleResponse?> RecargarDetalleAsync(long id, CancellationToken ct)

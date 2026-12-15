@@ -91,7 +91,7 @@ public sealed class ApiLefarma
 
         if (texto.Length == 0)
         {
-            throw new McpException("Indica la consulta de la bandeja por id o por código (Q-…).");
+            throw new McpException("Indica la consulta de la bandeja por id o por código (p. ej. 15122026-001).");
         }
 
         var lista = (await GetAsync(Ruta("bandeja", ("buscar", texto)), ct))?.AsArray().OfType<JsonObject>() ?? [];

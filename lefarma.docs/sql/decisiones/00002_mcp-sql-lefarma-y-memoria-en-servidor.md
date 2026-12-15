@@ -85,7 +85,7 @@ La API también registra en `sql.consultas_aprendidas` cada lectura que haga el 
 
 ## 5. Herramientas del MCP
 
-Se conservan los nombres para que las skills y los agentes no cambien de hábito. La conexión se indica por id o por nombre (`connection`) y la consulta de bandeja por id o por código `Q-…`:
+Se conservan los nombres para que las skills y los agentes no cambien de hábito. La conexión se indica por id o por nombre (`connection`) y la consulta de bandeja por id o por código (`ddMMaaaa-NNN`, consecutivo por día, p. ej. `15122026-001`):
 
 | Herramienta | Endpoint |
 |---|---|
