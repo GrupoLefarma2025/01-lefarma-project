@@ -1,0 +1,20 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "geist",
+        "createdAt": "2026-12-15T22:11:48.103Z",
+        "reason": "AGENTS.md (diagram skin): fonts Geist / Geist Mono / Instrument Serif son el estándar del proyecto"
+      },
+      {
+        "rule": "overused-font",
+        "value": "geist mono",
+        "createdAt": "2026-12-15T22:11:48.222Z",
+        "reason": "AGENTS.md (diagram skin): fonts Geist / Geist Mono / Instrument Serif son el estándar del proyecto"
+      }
+    ]
+  }
+}
