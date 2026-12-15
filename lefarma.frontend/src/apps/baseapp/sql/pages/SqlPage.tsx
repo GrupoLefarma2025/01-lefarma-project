@@ -69,7 +69,7 @@ export function SqlPage() {
             <TabsTrigger value="bandeja">Bandeja del agente</TabsTrigger>
             <TabsTrigger value="historial">Mi historial</TabsTrigger>
             <TabsTrigger value="conocimiento">Conocimiento</TabsTrigger>
-            <TabsTrigger value="conexiones">Conexiones y bóveda</TabsTrigger>
+            {puedeVerTodas ? <TabsTrigger value="conexiones">Conexiones y bóveda</TabsTrigger> : null}
           </TabsList>
           {puedeVerTodas ? (
             <Button asChild variant="outline" size="sm">
@@ -111,18 +111,20 @@ export function SqlPage() {
           </CardContent>
         </Card>
       </TabsContent>
-      <TabsContent value="conexiones" className="mt-0">
-        <Card>
-          <CardContent className="p-4">
-            <ConexionesPanel
-              conexiones={conexiones}
-              cargando={cargando}
-              puedeGestionar={puedeGestionar}
-              onRecargar={recargarConexiones}
-            />
-          </CardContent>
-        </Card>
-      </TabsContent>
+      {puedeVerTodas ? (
+        <TabsContent value="conexiones" className="mt-0">
+          <Card>
+            <CardContent className="p-4">
+              <ConexionesPanel
+                conexiones={conexiones}
+                cargando={cargando}
+                puedeGestionar={puedeGestionar}
+                onRecargar={recargarConexiones}
+              />
+            </CardContent>
+          </Card>
+        </TabsContent>
+      ) : null}
     </Tabs>
   );
 }

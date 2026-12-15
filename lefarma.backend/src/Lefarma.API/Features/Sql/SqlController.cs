@@ -68,7 +68,7 @@ public class SqlController : ControllerBase
     }
 
     [HttpPost("conexiones")]
-    [HasPermission(Permissions.Sql.Gestionar)]
+    [HasPermission(Permissions.Sql.VerTodas)]
     [SwaggerOperation(Summary = "Crear conexión SQL", Description = "Alta el servidor/base/ambiente. Las credenciales se capturan aparte en la bóveda cifrada.")]
     [SwaggerResponse(200, "Conexión creada", typeof(ApiResponse<SqlConexionResponse>))]
     [SwaggerResponse(400, "Datos inválidos")]
@@ -86,7 +86,7 @@ public class SqlController : ControllerBase
     }
 
     [HttpPut("conexiones/{id:long}")]
-    [HasPermission(Permissions.Sql.Gestionar)]
+    [HasPermission(Permissions.Sql.VerTodas)]
     [SwaggerOperation(Summary = "Actualizar conexión SQL")]
     [SwaggerResponse(200, "Conexión actualizada", typeof(ApiResponse<SqlConexionResponse>))]
     [SwaggerResponse(404, "Conexión no encontrada")]
@@ -106,7 +106,7 @@ public class SqlController : ControllerBase
     }
 
     [HttpPost("conexiones/{id:long}/cambiar-estado")]
-    [HasPermission(Permissions.Sql.Gestionar)]
+    [HasPermission(Permissions.Sql.VerTodas)]
     [SwaggerOperation(Summary = "Activar o desactivar una conexión SQL")]
     [SwaggerResponse(200, "Estado actualizado", typeof(ApiResponse<SqlConexionResponse>))]
     [SwaggerResponse(404, "Conexión no encontrada")]
@@ -126,7 +126,7 @@ public class SqlController : ControllerBase
     }
 
     [HttpPut("conexiones/{id:long}/credenciales/{tipo}")]
-    [HasPermission(Permissions.Sql.Gestionar)]
+    [HasPermission(Permissions.Sql.VerTodas)]
     [SwaggerOperation(Summary = "Guardar credencial en la bóveda", Description = "Tipo: lectura o ejecucion. Usuario y contraseña se cifran (AES-GCM) antes de guardarse y nunca se devuelven en claro. Si la contraseña viene vacía en una edición, se conserva la guardada.")]
     [SwaggerResponse(200, "Credencial guardada", typeof(ApiResponse<SqlConexionResponse>))]
     [SwaggerResponse(400, "Datos inválidos")]
@@ -148,7 +148,7 @@ public class SqlController : ControllerBase
     }
 
     [HttpDelete("conexiones/{id:long}/credenciales/{tipo}")]
-    [HasPermission(Permissions.Sql.Gestionar)]
+    [HasPermission(Permissions.Sql.VerTodas)]
     [SwaggerOperation(Summary = "Borrar credencial de la bóveda")]
     [SwaggerResponse(200, "Credencial borrada", typeof(ApiResponse<SqlConexionResponse>))]
     [SwaggerResponse(404, "Conexión no encontrada")]
@@ -165,7 +165,7 @@ public class SqlController : ControllerBase
     }
 
     [HttpPost("conexiones/{id:long}/probar/{tipo}")]
-    [HasPermission(Permissions.Sql.Gestionar)]
+    [HasPermission(Permissions.Sql.VerTodas)]
     [SwaggerOperation(Summary = "Probar conexión con una credencial", Description = "Abre la conexión con la credencial indicada (lectura o ejecucion) y ejecuta SELECT 1. Nunca devuelve el usuario ni la contraseña.")]
     [SwaggerResponse(200, "Resultado de la prueba", typeof(ApiResponse<PruebaConexionResponse>))]
     public async Task<IActionResult> ProbarConexion(long id, string tipo, CancellationToken ct)
