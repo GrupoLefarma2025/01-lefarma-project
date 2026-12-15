@@ -4,6 +4,11 @@ using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Protocol;
 using SqlLefarma.Mcp;
 
+if (args.Length > 0 && args[0].Equals("migrar", StringComparison.OrdinalIgnoreCase))
+{
+    return await Migracion.EjecutarAsync(args[1..]);
+}
+
 var builder = Host.CreateApplicationBuilder(args);
 builder.Logging.ClearProviders();
 builder.Logging.AddConsole(opciones => opciones.LogToStandardErrorThreshold = LogLevel.Trace);
@@ -24,3 +29,4 @@ builder.Services
     .WithToolsFromAssembly();
 
 await builder.Build().RunAsync();
+return 0;
