@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Copy, KeyRound, Loader2, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { API } from '@/shared/api/apiClient';
@@ -74,6 +74,7 @@ export function MisApiKeysCard() {
   const [fechaExpiracion, setFechaExpiracion] = useState('');
   const [llaveNueva, setLlaveNueva] = useState<ApiKeyPersonalCreada | null>(null);
   const [copiada, setCopiada] = useState(false);
+  const campoLlave = useRef<HTMLInputElement>(null);
   const [porRevocar, setPorRevocar] = useState<ApiKeyPersonal | null>(null);
   const [revocando, setRevocando] = useState(false);
   const [manana] = useState(() => new Date(Date.now() + 86_400_000).toISOString().slice(0, 10));
@@ -137,11 +138,24 @@ export function MisApiKeysCard() {
 
   const copiar = async () => {
     if (!llaveNueva) return;
-    try {
-      await navigator.clipboard.writeText(llaveNueva.llave);
+    let copiadaAhora = false;
+    if (window.isSecureContext && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(llaveNueva.llave);
+        copiadaAhora = true;
+      } catch {
+        copiadaAhora = false;
+      }
+    }
+    if (!copiadaAhora && campoLlave.current) {
+      campoLlave.current.focus();
+      campoLlave.current.select();
+      copiadaAhora = document.execCommand('copy');
+    }
+    if (copiadaAhora) {
       setCopiada(true);
       toast.success('API key copiada.');
-    } catch {
+    } else {
       toast.error('No se pudo copiar; selecciónala y cópiala manualmente.');
     }
   };
@@ -231,7 +245,7 @@ export function MisApiKeysCard() {
             <div className="space-y-2">
               <Label>API key</Label>
               <div className="flex gap-2">
-                <Input readOnly value={llaveNueva.llave} className="font-mono text-xs" onFocus={(e) => e.currentTarget.select()} />
+                <Input ref={campoLlave} readOnly value={llaveNueva.llave} className="font-mono text-xs" onFocus={(e) => e.currentTarget.select()} />
                 <Button type="button" variant="outline" onClick={() => void copiar()}>
                   {copiada ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
                 </Button>
