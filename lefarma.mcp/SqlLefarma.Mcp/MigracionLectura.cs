@@ -1140,7 +1140,7 @@ public sealed partial class MigracionLectura(string origen, string cola)
             Ambiente = produccion ? "Produccion" : "Desarrollo",
             EsProductivo = produccion,
             Proyecto = Texto(item, "project"),
-            TipoCambio = Texto(item, "changeType"),
+            TipoCambio = TipoCambio(Texto(item, "changeType")),
             EsActualizacion = item["isUpdate"] is JsonValue actualizacion && actualizacion.TryGetValue<bool>(out var esActualizacion) && esActualizacion,
             Riesgo = (Texto(item, "risk") ?? string.Empty).ToLowerInvariant() switch
             {
@@ -1164,6 +1164,23 @@ public sealed partial class MigracionLectura(string origen, string cola)
             Versiones = versiones,
             Mensajes = mensajes
         };
+    }
+
+    private string TipoCambio(string? original)
+    {
+        var tipo = (original ?? string.Empty).Trim().ToLowerInvariant();
+        var mapeado = tipo switch
+        {
+            "datos" or "esquema" or "procedimiento" or "consulta" or "mixta" => tipo,
+            "" or "actualizacion" => "datos",
+            _ => "mixta"
+        };
+        if (mapeado != tipo)
+        {
+            Contar($"reorganizacion.bandeja.tipo_de_cambio.{(tipo.Length == 0 ? "vacio" : tipo)}_a_{mapeado}");
+        }
+
+        return mapeado;
     }
 
     private static string? NuloSiVacio(string? texto)
