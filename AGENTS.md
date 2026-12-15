@@ -179,7 +179,7 @@ Para leer bases de Grupo Lefarma y proponer cambios usa el MCP `sql-lefarma` (c�
 - Habla solo con `api/sql-agente` usando la API key personal (`SQL_LEFARMA_API_KEY`, se crea en Perfil → Configuración). Actúa con los permisos de su dueño: `sql.ver` para leer y `sql.gestionar` para la bandeja y el conocimiento.
 - **Solo lectura.** `sql_query` acepta un SELECT o WITH y corre con la credencial de solo lectura. Si el SQL modifica algo, el MCP devuelve error sin tocar la base. No intentes rodearlo por otra vía.
 - **Toda modificación va al buzón** con `sql_queue_add`: empieza con `USE <base>;`, es idempotente (NOT EXISTS), trae el SELECT de ensayo y rollback. Una persona la ejecuta en Configuración → SQL.
-- Antes de tocar la base viva busca con `sql_search_knowledge`. Lo que descubras de una tabla, rutina o proceso guárdalo con `sql_record_knowledge`: ese conocimiento es general. La bandeja, las consultas aprendidas y el historial son del perfil de la llave.
+- Antes de tocar la base viva busca con `sql_search_knowledge` y, si ya tienes un SQL, con `sql_search_queries` (`sql`) para reutilizar uno parecido. Lo que descubras de una tabla, rutina o proceso guárdalo con `sql_record_knowledge` (un hallazgo suelto, con tipo `nota`) y enlázalo con `sql_link_knowledge`; ese conocimiento es general. La bandeja, las consultas aprendidas y el historial son del perfil de la llave.
 - Artricenter_Produccion y Artricenter_ProduccionDev están en compatibility_level 100: sin `CREATE OR ALTER` ni `STRING_AGG`; usa `TRY_CAST`.
 
 ## Architecture & Conventions
