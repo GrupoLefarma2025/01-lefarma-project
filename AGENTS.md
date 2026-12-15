@@ -133,6 +133,7 @@ Only facts that change how you work. If a line is obvious from file names, it do
 │   └── tests/                # Lefarma.IntegrationTests (único proyecto de tests)
 ├── lefarma.frontend/         # React 19 + Vite + TypeScript SPA
 ├── lefarma.database/         # Manual SQL Server migration scripts (no EF migrations)
+├── lefarma.mcp/              # MCP sql-lefarma (C#, stdio): habla solo con api/sql-agente
 └── lefarma.docs/             # Project docs, specs, plans, reports
 ```
 

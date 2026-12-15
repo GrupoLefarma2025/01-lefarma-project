@@ -1,6 +1,6 @@
 ---
 fecha_creacion: 2026-12-14
-fecha_modificacion: 2026-12-14
+fecha_modificacion: 2026-12-15
 resumen: Tareas del ADR-00002 (MCP sql-lefarma en C#, memoria en servidor y migración de sql-server-local).
 ---
 
@@ -30,9 +30,12 @@ ADR: `decisiones/00002_mcp-sql-lefarma-y-memoria-en-servidor.md`
 
 ## Fase 2 — MCP
 
-- [ ] Proyecto `lefarma.mcp/SqlLefarma.Mcp` (.NET 10, `ModelContextProtocol`, `Microsoft.Extensions.Hosting`), cliente HTTP con `SQL_LEFARMA_API_URL` y `SQL_LEFARMA_API_KEY`.
-- [ ] Herramientas de la sección 5 del ADR.
-- [ ] Publicación autocontenida de un archivo.
+- [x] Proyecto `lefarma.mcp/SqlLefarma.Mcp` (.NET 10, `ModelContextProtocol` 2.4.1, `Microsoft.Extensions.Hosting`, stdio, logs a stderr). Ejecutable `sql-lefarma`. Lee `SQL_LEFARMA_API_URL` (por defecto pruebas `http://192.168.4.2:5073`; acepta la URL con o sin `/api`) y `SQL_LEFARMA_API_KEY`, del proceso o, en Windows, de las variables del usuario. Manda `X-API-Key` y el cuerpo JSON completo con `Content-Length`.
+- [x] 14 herramientas: `sql_list_environments` (perfil + conexiones, sin credenciales), `sql_query`, `sql_describe_table` (columnas, PK, FK, default e índices con filas desde `sys.*` + ficha), `sql_search_knowledge` (fichas + consultas aprendidas), `sql_get_knowledge`, `sql_record_knowledge`, `sql_recent_history` y `sql_queue_add/list/get/update/set_rollback/message/archive`. La conexión va por id o nombre y la consulta de bandeja por id o código `Q-…`. Instrucciones del servidor con el orden de trabajo y las reglas.
+- [x] Reglas propias del MCP: el SQL y el rollback de la bandeja empiezan con `USE <base>;`; el propósito de una lectura tiene al menos 5 caracteres; `max_rows` de 1 a 1000 (tope de la API); `risk` acepta `low/medium/high`; `expected_version` se toma de la versión vigente si se omite. Los errores de la API llegan al agente con su texto (401 llave, 403 permiso, ruta inexistente o respuesta que no es JSON).
+- [x] Publicación autocontenida de un archivo: `dotnet publish -c Release -o <carpeta>` deja `sql-lefarma.exe` (win-x64, ~73 MB, sin runtime instalado).
+- [x] Verificado por stdio: `initialize`, `tools/list` con las 14 herramientas y llamadas a todas contra una API local imitada que registró rutas y cuerpos (coinciden con los DTO de `api/sql-agente`); errores reales contra pruebas 1.31.0-rc.2 (llave inválida → 401 con texto; ruta nueva aún no publicada → aviso de versión).
+- [ ] Prueba de punta a punta contra pruebas con una API key real: espera la publicación y los scripts `configuracion/0009`, `sql/0004` y `sql/0005`.
 
 ## Fase 3 — Migración
 

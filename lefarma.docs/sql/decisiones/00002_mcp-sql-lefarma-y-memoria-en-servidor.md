@@ -1,6 +1,6 @@
 ---
 fecha_creacion: 2026-12-14
-fecha_modificacion: 2026-12-14
+fecha_modificacion: 2026-12-15
 resumen: MCP sql-lefarma en C# que sustituye a sql-server-local; habla solo con la API de Lefarma (pruebas 5073), guarda la memoria en la base Lefarma y migra, reorganizada y sin repetidos, todo lo aprendido por el MCP anterior.
 ---
 
@@ -85,17 +85,20 @@ La API también registra en `sql.consultas_aprendidas` cada lectura que haga el 
 
 ## 5. Herramientas del MCP
 
-Se conservan los nombres para que las skills y los agentes no cambien de hábito:
+Se conservan los nombres para que las skills y los agentes no cambien de hábito. La conexión se indica por id o por nombre (`connection`) y la consulta de bandeja por id o por código `Q-…`:
 
 | Herramienta | Endpoint |
 |---|---|
-| `sql_list_environments` | `GET conexiones` |
-| `sql_search_knowledge` | `GET conocimiento/buscar` |
-| `sql_describe_table` | lectura de `INFORMATION_SCHEMA`/`sys.*` + ficha de conocimiento |
+| `sql_list_environments` | `GET yo` + `GET conexiones` |
+| `sql_search_knowledge` | `GET conocimiento?q=` + `GET consultas-aprendidas?buscar=` |
+| `sql_get_knowledge` | `GET conocimiento/{id}` (ficha completa con versiones) |
+| `sql_describe_table` | dos lecturas de `sys.*` (columnas e índices) por `consultar-lectura` + `GET conocimiento/objeto` |
 | `sql_query` | `POST conexiones/{id}/consultar-lectura` (registra la consulta aprendida) |
 | `sql_record_knowledge` | `POST conocimiento` |
 | `sql_recent_history` | `GET bitacora` |
 | `sql_queue_add/list/get/update/set_rollback/message/archive` | `bandeja/*` |
+
+El MCP exige que el SQL y el rollback de la bandeja empiecen con `USE <base>;`: las conexiones ya no fijan una base.
 
 `sql_change` (aplicar/revertir directo) desaparece: toda escritura va a la Bandeja y la ejecuta una persona.
 
