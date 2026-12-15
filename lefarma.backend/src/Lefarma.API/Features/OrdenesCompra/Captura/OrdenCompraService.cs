@@ -427,12 +427,16 @@ namespace Lefarma.API.Features.OrdenesCompra.Captura
 
             var pasoObjetivo = pasos.FirstOrDefault(p => p.Participantes.Any(pt => pt.Activo && (pt.IdUsuario != null || pt.IdRol != null)));
             if (pasoObjetivo is null) return null;
+            if (!EsPasoAprobacion(pasoObjetivo.NombrePaso)) return null;
 
             return pasoObjetivo.Participantes
                 .Where(p => p.Activo)
                 .OrderByDescending(p => p.IdUsuario != null)
                 .FirstOrDefault();
         }
+
+        private static bool EsPasoAprobacion(string? nombrePaso) =>
+            (nombrePaso ?? string.Empty).Trim().ToLowerInvariant().Contains("aprobaci");
 
         private async Task<Dictionary<int, SegundoAutorizadorInfo>> ResolverSegundosAutorizadoresAsync(List<OrdenCompra> items, Dictionary<int, UsuarioInfo> usuariosInfo, CancellationToken ct)
         {
