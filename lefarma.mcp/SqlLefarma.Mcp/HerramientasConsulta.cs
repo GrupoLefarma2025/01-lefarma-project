@@ -36,7 +36,7 @@ public sealed class HerramientasConsulta(ApiLefarma api)
     }
 
     [McpServerTool(Name = "sql_query", ReadOnly = true, Idempotent = false, OpenWorld = true)]
-    [Description("Consulta de solo lectura en la base viva: un solo SELECT o WITH, sin USE ni SELECT INTO. Corre con la credencial de lectura de la conexión, dentro de una transacción que se revierte y con tope de filas. Queda guardada en tus consultas aprendidas y en tu historial. Para modificar datos usa sql_queue_add.")]
+    [Description("Consulta de solo lectura en la base viva: un solo SELECT o WITH, sin USE ni SELECT INTO. Corre con la credencial de solo lectura de la conexión, dentro de una transacción que se revierte y con tope de filas. Queda guardada en tus consultas aprendidas y en tu historial. Prohibido modificar: si el SQL trae INSERT, UPDATE, DELETE, MERGE, DDL, EXEC u otra escritura, devuelve error sin tocar la base; toda modificación pasa por el buzón con sql_queue_add.")]
     public async Task<string> Consultar(
         [Description("Conexión: id o nombre exacto (sql_list_environments).")] string connection,
         [Description("Base de datos donde corre la consulta.")] string database,
@@ -46,6 +46,7 @@ public sealed class HerramientasConsulta(ApiLefarma api)
         [Description("Máximo de filas, de 1 a 1000.")] int max_rows = 200,
         CancellationToken ct = default)
     {
+        SoloLectura.Exigir(query);
         if ((purpose ?? string.Empty).Trim().Length < 5)
         {
             throw new McpException("El propósito debe decir, en al menos 5 caracteres, qué se busca y para qué.");
