@@ -125,6 +125,23 @@ public class SqlController : ControllerBase
         }));
     }
 
+    [HttpDelete("conexiones/{id:long}")]
+    [HasPermission(Permissions.Sql.VerTodas)]
+    [SwaggerOperation(Summary = "Eliminar conexión SQL", Description = "Borra la conexión y sus 2 credenciales de la bóveda. Las consultas de la bandeja conservan su historial, pero las pendientes de esta conexión ya no se podrán ejecutar.")]
+    [SwaggerResponse(200, "Conexión eliminada", typeof(ApiResponse<object>))]
+    [SwaggerResponse(404, "Conexión no encontrada")]
+    public async Task<IActionResult> EliminarConexion(long id, CancellationToken ct)
+    {
+        var result = await _conexiones.EliminarAsync(id, ObtenerIdUsuario(), ct);
+
+        return result.ToActionResult(this, _ => Ok(new ApiResponse<object>
+        {
+            Success = true,
+            Message = "Conexión SQL eliminada exitosamente.",
+            Data = null
+        }));
+    }
+
     [HttpPut("conexiones/{id:long}/credenciales/{tipo}")]
     [HasPermission(Permissions.Sql.VerTodas)]
     [SwaggerOperation(Summary = "Guardar credencial en la bóveda", Description = "Tipo: lectura o ejecucion. Usuario y contraseña se cifran (AES-GCM) antes de guardarse y nunca se devuelven en claro. Si la contraseña viene vacía en una edición, se conserva la guardada.")]

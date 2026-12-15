@@ -40,6 +40,14 @@ export function BadgeEstado({ estado }: { estado: string }) {
   );
 }
 
+export function BadgeVersion({ version }: { version: number }) {
+  return (
+    <Badge variant="outline" className="whitespace-nowrap font-mono text-[10px] font-semibold">
+      v{version}
+    </Badge>
+  );
+}
+
 const ETIQUETAS_RIESGO: Record<string, string> = {
   bajo: 'Bajo',
   medio: 'Medio',

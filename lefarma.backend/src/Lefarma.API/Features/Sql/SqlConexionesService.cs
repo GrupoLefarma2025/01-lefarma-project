@@ -172,6 +172,36 @@ public sealed class SqlConexionesService : ISqlConexionesService
             return Mapear(entidad);
         }, ct);
 
+    public async Task<ErrorOr<bool>> EliminarAsync(
+        long id,
+        int? idUsuario,
+        CancellationToken ct = default)
+    {
+        string? nombre = null;
+        var resultado = await _archivo.ModificarAsync<bool>(contenido =>
+        {
+            var entidad = contenido.Conexiones.FirstOrDefault(c => c.IdConexion == id);
+            if (entidad is null)
+            {
+                return CommonErrors.NotFound("SqlConexion", id.ToString());
+            }
+
+            nombre = entidad.Nombre;
+            contenido.Conexiones.Remove(entidad);
+            return true;
+        }, ct);
+
+        if (!resultado.IsError)
+        {
+            _logger.LogInformation(
+                "Conexión SQL {Conexion} eliminada por el usuario {IdUsuario}.",
+                nombre,
+                idUsuario);
+        }
+
+        return resultado;
+    }
+
     public async Task<ErrorOr<SqlConexionResponse>> GuardarCredencialAsync(
         long idConexion,
         string tipo,

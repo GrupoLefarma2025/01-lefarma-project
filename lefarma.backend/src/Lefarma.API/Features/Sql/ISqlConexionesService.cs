@@ -26,6 +26,11 @@ public interface ISqlConexionesService
         int? idUsuario,
         CancellationToken ct = default);
 
+    Task<ErrorOr<bool>> EliminarAsync(
+        long id,
+        int? idUsuario,
+        CancellationToken ct = default);
+
     Task<ErrorOr<SqlConexionResponse>> GuardarCredencialAsync(
         long idConexion,
         string tipo,

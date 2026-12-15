@@ -23,6 +23,7 @@ import {
   actualizarConexion,
   cambiarEstadoConexion,
   crearConexion,
+  eliminarConexion,
   eliminarCredencial,
   guardarCredencial,
   mensajeErrorSql,
@@ -112,6 +113,8 @@ export function ConexionesPanel({ conexiones, cargando, puedeGestionar, onRecarg
   const [contrasenaCred, setContrasenaCred] = useState('');
   const [guardandoCred, setGuardandoCred] = useState(false);
   const [confirmarBorrarCred, setConfirmarBorrarCred] = useState(false);
+  const [conexionAEliminar, setConexionAEliminar] = useState<SqlConexion | null>(null);
+  const [eliminando, setEliminando] = useState(false);
   const [probando, setProbando] = useState<string | null>(null);
 
   useEffect(() => {
@@ -270,6 +273,21 @@ export function ConexionesPanel({ conexiones, cargando, puedeGestionar, onRecarg
     }
   };
 
+  const eliminarLaConexion = async () => {
+    if (!conexionAEliminar || eliminando) return;
+    setEliminando(true);
+    try {
+      await eliminarConexion(conexionAEliminar.idConexion);
+      toast.success('Conexión eliminada con sus credenciales.');
+      setConexionAEliminar(null);
+      await onRecargar();
+    } catch (error) {
+      toast.error(mensajeErrorSql(error));
+    } finally {
+      setEliminando(false);
+    }
+  };
+
   const accesoCredencial = credencial ? accesoDe(credencial.conexion, credencial.tipo) : null;
 
   return (
@@ -372,6 +390,14 @@ export function ConexionesPanel({ conexiones, cargando, puedeGestionar, onRecarg
                   </Button>
                   <Button variant="ghost" size="sm" onClick={() => void cambiarEstado(conexion)}>
                     {conexion.activo ? 'Desactivar' : 'Activar'}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    onClick={() => setConexionAEliminar(conexion)}
+                  >
+                    <Trash2 className="mr-1 h-3 w-3" /> Eliminar
                   </Button>
                 </div>
               ) : null}
@@ -566,6 +592,37 @@ export function ConexionesPanel({ conexiones, cargando, puedeGestionar, onRecarg
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
             <AlertDialogAction onClick={() => void borrarLaCredencial()}>Sí, borrar</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={conexionAEliminar !== null}
+        onOpenChange={(open) => {
+          if (!open && !eliminando) setConexionAEliminar(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Eliminar la conexión {conexionAEliminar?.nombre}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Se borra la conexión y sus 2 credenciales cifradas de la bóveda. Las consultas de la bandeja conservan su
+              historial, pero las pendientes de esta conexión ya no se podrán ejecutar. Esta acción no se puede deshacer.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={eliminando}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={eliminando}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={(e) => {
+                e.preventDefault();
+                void eliminarLaConexion();
+              }}
+            >
+              {eliminando ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null}
+              Sí, eliminar
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

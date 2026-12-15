@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Archive, Ban, Copy, FileEdit, Loader2, Play, Plus, RotateCcw, Send } from 'lucide-react';
+import { AlertCircle, Archive, Ban, CheckCircle2, Copy, FileEdit, Loader2, Pencil, Play, Plus, RotateCcw, Send } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   AlertDialog,
@@ -36,8 +36,11 @@ import {
   restaurarVersion,
 } from '../services/sqlApi';
 import type { SqlConexion, SqlConsultaDetalle, SqlConsultaResumen } from '../types';
-import { BadgeAmbiente, BadgeEstado, BadgeRiesgo, etiquetaTipoCambio, formatearFecha } from './sqlUi';
+import { BadgeAmbiente, BadgeEstado, BadgeRiesgo, BadgeVersion, etiquetaTipoCambio, formatearFecha } from './sqlUi';
 import { claveDia, etiquetaDia, fechaDeApi } from './sqlFechas';
+import { moverComentariosAlFinal } from './sqlTsql';
+
+type VistaDetalle = 'sql' | 'resultado' | 'mensajes' | 'versiones';
 
 const SIN_FILTRO = '__todos__';
 const PESTANAS = [
@@ -70,6 +73,7 @@ interface BandejaPanelProps {
   conexiones: SqlConexion[];
   puedeGestionar: boolean;
   puedeEjecutar: boolean;
+  onAbrirEnEditor: (detalle: SqlConsultaDetalle) => void;
 }
 
 interface Confirmacion {
@@ -97,14 +101,14 @@ function BloqueCodigo({ titulo, texto }: { titulo: string; texto: string }) {
           <Copy className="mr-1 h-3 w-3" /> Copiar
         </Button>
       </div>
-      <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words bg-background p-3 font-mono text-xs leading-relaxed">
+      <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words bg-background p-2 font-mono text-[11px] leading-relaxed">
         {texto}
       </pre>
     </div>
   );
 }
 
-export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar }: BandejaPanelProps) {
+export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar, onAbrirEnEditor }: BandejaPanelProps) {
   const [items, setItems] = useState<SqlConsultaResumen[]>([]);
   const [cargando, setCargando] = useState(true);
   const [errorLista, setErrorLista] = useState<string | null>(null);
@@ -123,6 +127,7 @@ export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar }: Band
 
   const [detalle, setDetalle] = useState<SqlConsultaDetalle | null>(null);
   const [cargandoDetalle, setCargandoDetalle] = useState(false);
+  const [vistaDetalle, setVistaDetalle] = useState<VistaDetalle>('sql');
   const [mensajeTexto, setMensajeTexto] = useState('');
   const [enviandoMensaje, setEnviandoMensaje] = useState(false);
 
@@ -254,6 +259,7 @@ export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar }: Band
   }, []);
 
   const seleccionar = (item: SqlConsultaResumen) => {
+    setVistaDetalle('sql');
     void cargarDetalle(item.idConsulta);
   };
 
@@ -280,21 +286,24 @@ export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar }: Band
   const confirmarEjecutar = () => {
     if (!detalle) return;
     const actual = detalle;
+    const requiereAviso = actual.riesgo !== 'bajo';
     setConfirmacion({
       titulo: 'Ejecutar esta consulta',
-      descripcion:
-        `${actual.codigo} · ${actual.nombre}\n` +
-        `Contra ${actual.nombreConexion} (${actual.baseDatos}), ambiente ${actual.ambiente}, riesgo ${actual.riesgo}. ` +
-        (actual.esProductivo
-          ? 'OJO: es una base PRODUCTIVA. La credencial de ejecución de la bóveda se usará tal cual, sin red de seguridad. '
-          : 'Se ejecutará con la credencial de ejecución de la bóveda. ') +
-        'El resultado queda registrado en la consulta y en su hilo.' +
-        (actual.notasEjecucion ? `\n\nNotas antes de ejecutar:\n${actual.notasEjecucion}` : ''),
+      descripcion: requiereAviso
+        ? `${actual.codigo} · ${actual.nombre}\n` +
+          `Contra ${actual.nombreConexion} (${actual.baseDatos}), ambiente ${actual.ambiente}, riesgo ${actual.riesgo}. ` +
+          (actual.esProductivo
+            ? 'OJO: es una base PRODUCTIVA. La credencial de ejecución de la bóveda se usará tal cual, sin red de seguridad. '
+            : 'Se ejecutará con la credencial de ejecución de la bóveda. ') +
+          'El resultado queda registrado en la consulta y en su hilo.' +
+          (actual.notasEjecucion ? `\n\nNotas antes de ejecutar:\n${actual.notasEjecucion}` : '')
+        : `${actual.codigo} · ${actual.nombre}\nSe ejecutará en ${actual.nombreConexion} (${actual.baseDatos}).`,
       textoConfirmar: 'Sí, ejecutar',
       peligro: actual.esProductivo,
       accion: async () => {
         const resultado = await ejecutarConsulta(actual.idConsulta);
         setDetalle(resultado);
+        setVistaDetalle('resultado');
         await cargarLista();
         if (resultado.estado === 'ejecutada') {
           toast.success(`Consulta ejecutada. ${resultado.resultado ?? ''}`);
@@ -318,6 +327,7 @@ export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar }: Band
       accion: async () => {
         const resultado = await ejecutarRollback(actual.idConsulta);
         setDetalle(resultado);
+        setVistaDetalle('resultado');
         await cargarLista();
         toast.success('Rollback registrado en la consulta.');
       },
@@ -369,6 +379,7 @@ export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar }: Band
         versionEsperada: detalle.version,
       });
       setDetalle(resultado);
+      setVistaDetalle('sql');
       setEditorOpen(false);
       await cargarLista();
       toast.success(`Versión ${resultado.version} guardada.`);
@@ -394,6 +405,7 @@ export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar }: Band
         versionEsperada: detalle.version,
       });
       setDetalle(resultado);
+      setVistaDetalle('sql');
       setRollbackOpen(false);
       await cargarLista();
       toast.success('Rollback guardado.');
@@ -493,6 +505,7 @@ export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar }: Band
       });
       setNuevaOpen(false);
       setDetalle(creada);
+      setVistaDetalle('sql');
       setPestana('pendiente');
       await cargarLista();
       toast.success(`Consulta ${creada.codigo} dejada en la bandeja.`);
@@ -528,17 +541,22 @@ export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar }: Band
       type="button"
       onClick={() => seleccionar(item)}
       className={cn(
-        'w-full rounded-md border p-3 text-left transition-colors hover:bg-muted/50',
+        'w-full rounded-md border p-2 text-left transition-colors hover:bg-muted/50',
         detalle?.idConsulta === item.idConsulta ? 'border-primary bg-primary/5 ring-1 ring-primary' : 'bg-card',
       )}
     >
-      <span className="block font-mono text-[10px] text-muted-foreground">{item.codigo}</span>
+      <span className="flex items-center justify-between gap-1">
+        <span className="truncate font-mono text-[10px] text-muted-foreground">{item.codigo}</span>
+        <span className="flex shrink-0 items-center gap-1">
+          <BadgeVersion version={item.version} />
+          {conEstado ? <BadgeEstado estado={item.estado} /> : null}
+        </span>
+      </span>
       <span className="mt-0.5 block truncate text-sm font-semibold">{item.nombre}</span>
       {item.resumen ? (
-        <span className="mt-1 line-clamp-2 block text-xs text-muted-foreground">{item.resumen}</span>
+        <span className="mt-0.5 line-clamp-1 block text-[11px] text-muted-foreground">{item.resumen}</span>
       ) : null}
-      <span className="mt-2 flex flex-wrap items-center gap-1">
-        {conEstado ? <BadgeEstado estado={item.estado} /> : null}
+      <span className="mt-1.5 flex flex-wrap items-center gap-1">
         <BadgeAmbiente ambiente={item.ambiente} esProductivo={item.esProductivo} />
         <BadgeRiesgo riesgo={item.riesgo} />
         <Badge variant="outline" className="whitespace-nowrap">
@@ -549,51 +567,59 @@ export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar }: Band
             {item.proyecto}
           </Badge>
         ) : null}
-        <span className="text-[11px] text-muted-foreground">{formatearFecha(item.fechaModificacion)}</span>
+        <span className="ml-auto text-[10px] text-muted-foreground">{formatearFecha(item.fechaModificacion)}</span>
       </span>
     </button>
   );
 
+  const vistasDetalle: Array<{ clave: VistaDetalle; etiqueta: string; contador?: number }> = [
+    { clave: 'sql', etiqueta: 'SQL' },
+    { clave: 'resultado', etiqueta: 'Resultado' },
+    { clave: 'mensajes', etiqueta: 'Mensajes', contador: detalle?.mensajes.length },
+    { clave: 'versiones', etiqueta: 'Versiones', contador: detalle?.versiones.length },
+  ];
+
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
+    <div className="flex h-[calc(100dvh-240px)] min-h-[540px] flex-col gap-2 overflow-hidden">
+      <div className="flex flex-wrap items-center gap-1.5">
         <div className="flex flex-wrap gap-1">
           {PESTANAS.map((tab) => (
             <Button
               key={tab.clave}
               type="button"
               size="sm"
+              className="h-7 px-2 text-xs"
               variant={pestana === tab.clave ? 'default' : 'outline'}
               onClick={() => setPestana(tab.clave)}
             >
               {tab.etiqueta}
-              <Badge variant="secondary" className="ml-1">
+              <Badge variant="secondary" className="ml-1 h-4 px-1 text-[10px]">
                 {conteos.get(tab.clave) ?? 0}
               </Badge>
             </Button>
           ))}
         </div>
         <span className="flex-1" />
-        <Button type="button" variant="outline" size="sm" onClick={() => void cargarLista()} disabled={cargando}>
+        <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={() => void cargarLista()} disabled={cargando}>
           {cargando ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : null}
           Actualizar
         </Button>
         {puedeGestionar ? (
-          <Button size="sm" onClick={abrirNueva}>
+          <Button size="sm" className="h-7 px-2 text-xs" onClick={abrirNueva}>
             <Plus className="mr-1 h-3 w-3" /> Nueva consulta
           </Button>
         ) : null}
       </div>
 
-      <div className="grid gap-2 rounded-md border p-3 sm:grid-cols-3 xl:grid-cols-6">
+      <div className="flex flex-wrap items-center gap-1.5 rounded-md border px-2 py-1.5">
         <Input
           value={buscarInput}
           onChange={(e) => setBuscarInput(e.target.value)}
           placeholder="Buscar por nombre, código o resumen…"
-          className="sm:col-span-3 xl:col-span-2"
+          className="h-8 w-[220px] text-xs"
         />
         <Select value={proyecto} onValueChange={setProyecto}>
-          <SelectTrigger>
+          <SelectTrigger className="h-8 w-[140px] text-xs">
             <SelectValue placeholder="Proyecto" />
           </SelectTrigger>
           <SelectContent>
@@ -606,7 +632,7 @@ export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar }: Band
           </SelectContent>
         </Select>
         <Select value={riesgo} onValueChange={setRiesgo}>
-          <SelectTrigger>
+          <SelectTrigger className="h-8 w-[120px] text-xs">
             <SelectValue placeholder="Riesgo" />
           </SelectTrigger>
           <SelectContent>
@@ -618,7 +644,7 @@ export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar }: Band
           </SelectContent>
         </Select>
         <Select value={tipoCambio} onValueChange={setTipoCambio}>
-          <SelectTrigger>
+          <SelectTrigger className="h-8 w-[130px] text-xs">
             <SelectValue placeholder="Tipo de cambio" />
           </SelectTrigger>
           <SelectContent>
@@ -631,7 +657,7 @@ export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar }: Band
           </SelectContent>
         </Select>
         <Select value={idConexionFiltro} onValueChange={setIdConexionFiltro}>
-          <SelectTrigger>
+          <SelectTrigger className="h-8 w-[130px] text-xs">
             <SelectValue placeholder="Base / conexión" />
           </SelectTrigger>
           <SelectContent>
@@ -644,7 +670,7 @@ export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar }: Band
           </SelectContent>
         </Select>
         <Select value={ambiente} onValueChange={setAmbiente}>
-          <SelectTrigger>
+          <SelectTrigger className="h-8 w-[130px] text-xs">
             <SelectValue placeholder="Entorno" />
           </SelectTrigger>
           <SelectContent>
@@ -654,14 +680,14 @@ export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar }: Band
             <SelectItem value="Pruebas">Pruebas</SelectItem>
           </SelectContent>
         </Select>
-        <label className="flex items-center gap-2 text-sm">
+        <label className="flex items-center gap-1.5 text-xs">
           <Checkbox checked={soloActualizaciones} onCheckedChange={(v) => setSoloActualizaciones(v === true)} />
           Solo actualizaciones
         </label>
       </div>
 
       {pestana === 'todos' ? (
-        <div className="flex flex-wrap items-center gap-2 rounded-md border p-3">
+        <div className="flex flex-wrap items-center gap-1.5 rounded-md border px-2 py-1.5">
           {RANGOS.map((rango) => {
             const rDesde = diaRelativo(rango.desde);
             const rHasta = diaRelativo(rango.hasta);
@@ -670,6 +696,7 @@ export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar }: Band
                 key={rango.etiqueta}
                 type="button"
                 size="sm"
+                className="h-7 px-2 text-xs"
                 variant={desde === rDesde && hasta === rHasta ? 'default' : 'outline'}
                 onClick={() => {
                   setDesde(rDesde);
@@ -683,6 +710,7 @@ export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar }: Band
           <Button
             type="button"
             size="sm"
+            className="h-7 px-2 text-xs"
             variant={!desde && !hasta ? 'default' : 'outline'}
             onClick={() => {
               setDesde('');
@@ -692,53 +720,55 @@ export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar }: Band
             Todo
           </Button>
           <span className="flex-1" />
-          <div className="flex items-center gap-2 text-sm">
+          <div className="flex items-center gap-1.5 text-xs">
             <span className="text-muted-foreground">Desde</span>
-            <DatePicker value={desde || null} onChange={(v) => setDesde(v ?? '')} placeholder="Sin límite" className="w-48" />
+            <DatePicker value={desde || null} onChange={(v) => setDesde(v ?? '')} placeholder="Sin límite" className="h-8 w-40" />
             <span className="text-muted-foreground">hasta</span>
-            <DatePicker value={hasta || null} onChange={(v) => setHasta(v ?? '')} placeholder="Sin límite" className="w-48" />
+            <DatePicker value={hasta || null} onChange={(v) => setHasta(v ?? '')} placeholder="Sin límite" className="h-8 w-40" />
           </div>
         </div>
       ) : null}
 
       {errorLista ? (
-        <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-1.5 text-xs text-destructive">
           {errorLista}
         </p>
       ) : null}
 
-      <div className="grid items-start gap-3 lg:grid-cols-[380px_minmax(0,1fr)]">
-        <div className="max-h-[72vh] space-y-2 overflow-y-auto pr-1">
-          {cargando ? (
-            <div className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" /> Cargando bandeja…
-            </div>
-          ) : visibles.length === 0 ? (
-            <p className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
-              {pestana === 'pendiente'
-                ? 'No hay consultas pendientes con los filtros actuales.'
-                : pestana === 'todos'
-                  ? 'No hay consultas en esos días con los filtros actuales.'
-                  : 'Hoy no hay consultas en este estado. Las de días anteriores están en Todos.'}
-            </p>
-          ) : pestana === 'todos' ? (
-            gruposPorDia.map(([dia, delDia]) => (
-              <div key={dia} className="space-y-2">
-                <p className="sticky top-0 z-10 bg-background/95 py-1 text-xs font-semibold capitalize text-muted-foreground">
-                  {dia === hoy ? 'Hoy · ' : ''}
-                  {etiquetaDia(dia)} · {delDia.length}
-                </p>
-                {delDia.map((item) => tarjeta(item, true))}
+      <div className="grid min-h-0 flex-1 items-stretch gap-2 lg:grid-cols-[340px_minmax(0,1fr)]">
+        <div className="min-h-0 overflow-y-auto rounded-md border bg-muted/20 p-1.5">
+          <div className="space-y-1.5">
+            {cargando ? (
+              <div className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
+                <Loader2 className="h-4 w-4 animate-spin" /> Cargando bandeja…
               </div>
-            ))
-          ) : (
-            visibles.map((item) => tarjeta(item, false))
-          )}
+            ) : visibles.length === 0 ? (
+              <p className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
+                {pestana === 'pendiente'
+                  ? 'No hay consultas pendientes con los filtros actuales.'
+                  : pestana === 'todos'
+                    ? 'No hay consultas en esos días con los filtros actuales.'
+                    : 'Hoy no hay consultas en este estado. Las de días anteriores están en Todos.'}
+              </p>
+            ) : pestana === 'todos' ? (
+              gruposPorDia.map(([dia, delDia]) => (
+                <div key={dia} className="space-y-1.5">
+                  <p className="sticky top-0 z-10 bg-muted/95 px-1 py-1 text-[11px] font-semibold capitalize text-muted-foreground backdrop-blur">
+                    {dia === hoy ? 'Hoy · ' : ''}
+                    {etiquetaDia(dia)} · {delDia.length}
+                  </p>
+                  {delDia.map((item) => tarjeta(item, true))}
+                </div>
+              ))
+            ) : (
+              visibles.map((item) => tarjeta(item, false))
+            )}
+          </div>
         </div>
 
-        <div className="min-w-0 rounded-lg border bg-card p-4">
+        <div className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border bg-card">
           {cargandoDetalle ? (
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <div className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" /> Cargando consulta…
             </div>
           ) : !detalle ? (
@@ -746,151 +776,234 @@ export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar }: Band
               Selecciona una consulta de la lista para ver su SQL, su rollback, su resultado y su hilo.
             </p>
           ) : (
-            <div className="space-y-4">
-              <div className="flex flex-wrap gap-2 border-b pb-3 empty:hidden">
+            <div className="flex min-h-0 flex-1 flex-col">
+              <div className="flex shrink-0 flex-wrap gap-1 border-b px-2.5 py-1.5 empty:hidden">
                 {puedeEjecutar && (detalle.estado === 'pendiente' || detalle.estado === 'error') ? (
-                  <Button onClick={confirmarEjecutar}>
-                    <Play className="mr-1 h-4 w-4" /> Ejecutar
+                  <Button size="sm" className="h-7 px-2 text-xs" onClick={confirmarEjecutar}>
+                    <Play className="mr-1 h-3.5 w-3.5" /> Ejecutar
                   </Button>
                 ) : null}
                 {puedeEjecutar && detalle.estado === 'ejecutada' && detalle.rollbackSql ? (
-                  <Button variant="outline" onClick={confirmarRollback}>
-                    <RotateCcw className="mr-1 h-4 w-4" /> Ejecutar rollback
+                  <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={confirmarRollback}>
+                    <RotateCcw className="mr-1 h-3.5 w-3.5" /> Ejecutar rollback
                   </Button>
                 ) : null}
+                <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => onAbrirEnEditor(detalle)}>
+                  <FileEdit className="mr-1 h-3.5 w-3.5" /> Abrir en editor
+                </Button>
                 {puedeGestionar && detalle.estado === 'pendiente' ? (
                   <>
-                    <Button variant="outline" onClick={() => setEditorOpen(true)}>
-                      <FileEdit className="mr-1 h-4 w-4" /> Abrir en editor
+                    <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => setEditorOpen(true)}>
+                      <Pencil className="mr-1 h-3.5 w-3.5" /> Nueva versión
                     </Button>
-                    <Button variant="outline" onClick={() => setRollbackOpen(true)}>
-                      <RotateCcw className="mr-1 h-4 w-4" /> Rollback
+                    <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => setRollbackOpen(true)}>
+                      <RotateCcw className="mr-1 h-3.5 w-3.5" /> Rollback
                     </Button>
                   </>
                 ) : null}
                 {puedeGestionar && detalle.estado !== 'archivada' && detalle.estado !== 'cancelada' ? (
                   <>
-                    <Button variant="outline" onClick={() => setArchivarOpen(true)}>
-                      <Archive className="mr-1 h-4 w-4" /> Archivar
+                    <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => setArchivarOpen(true)}>
+                      <Archive className="mr-1 h-3.5 w-3.5" /> Archivar
                     </Button>
-                    <Button variant="outline" onClick={() => setCancelarOpen(true)}>
-                      <Ban className="mr-1 h-4 w-4" /> Cancelar consulta
+                    <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => setCancelarOpen(true)}>
+                      <Ban className="mr-1 h-3.5 w-3.5" /> Cancelar consulta
                     </Button>
                   </>
                 ) : null}
               </div>
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-xs text-muted-foreground">{detalle.codigo}</span>
+
+              <div className="shrink-0 px-2.5 pt-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-mono text-[11px] text-muted-foreground">{detalle.codigo}</span>
                   <BadgeEstado estado={detalle.estado} />
+                  <BadgeVersion version={detalle.version} />
                   <BadgeAmbiente ambiente={detalle.ambiente} esProductivo={detalle.esProductivo} />
                   <BadgeRiesgo riesgo={detalle.riesgo} />
                   <Badge variant="outline">{etiquetaTipoCambio(detalle.tipoCambio)}</Badge>
                   <Badge variant="outline">{detalle.baseDatos}</Badge>
                   {detalle.proyecto ? <Badge variant="outline">{detalle.proyecto}</Badge> : null}
                 </div>
-                <h2 className="mt-2 text-base font-semibold">{detalle.nombre}</h2>
-                {detalle.resumen ? <p className="mt-1 text-sm text-muted-foreground">{detalle.resumen}</p> : null}
-                <dl className="mt-3 grid gap-x-4 gap-y-1 text-xs sm:grid-cols-2 xl:grid-cols-4">
-                  <div><dt className="text-muted-foreground">Conexión</dt><dd className="font-medium">{detalle.nombreConexion}</dd></div>
-                  <div><dt className="text-muted-foreground">Servidor</dt><dd className="font-medium">{detalle.servidor}:{detalle.puerto}</dd></div>
-                  <div><dt className="text-muted-foreground">Base</dt><dd className="font-medium">{detalle.baseDatos}</dd></div>
-                  <div><dt className="text-muted-foreground">Ambiente</dt><dd className="font-medium">{detalle.ambiente}{detalle.esProductivo ? ' (PRODUCTIVO)' : ''}</dd></div>
-                  <div><dt className="text-muted-foreground">Solicitante</dt><dd className="font-medium">{detalle.solicitante ?? '—'}</dd></div>
-                  <div><dt className="text-muted-foreground">Sesión</dt><dd className="font-medium">{detalle.sesionId ?? '—'}</dd></div>
-                  <div><dt className="text-muted-foreground">Versión actual</dt><dd className="font-medium">v{detalle.version}</dd></div>
-                  <div><dt className="text-muted-foreground">Creada</dt><dd className="font-medium">{formatearFecha(detalle.fechaCreacion)}</dd></div>
-                  <div><dt className="text-muted-foreground">Modificada</dt><dd className="font-medium">{formatearFecha(detalle.fechaModificacion)}</dd></div>
-                  <div><dt className="text-muted-foreground">Ejecutada</dt><dd className="font-medium">{formatearFecha(detalle.fechaEjecucion)}</dd></div>
-                </dl>
-              </div>
-
-              {detalle.motivoCancelacion ? (
-                <p className="rounded-md bg-muted px-3 py-2 text-sm"><strong>Cancelada:</strong> {detalle.motivoCancelacion}</p>
-              ) : null}
-              {detalle.notaArchivo ? (
-                <p className="rounded-md bg-muted px-3 py-2 text-sm"><strong>Archivo:</strong> {detalle.notaArchivo}</p>
-              ) : null}
-
-              <BloqueCodigo titulo="SQL (versión actual)" texto={detalle.sql} />
-
-              {detalle.rollbackSql ? (
-                <BloqueCodigo titulo="Rollback" texto={detalle.rollbackSql} />
-              ) : (
-                <p className="rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground">
-                  <strong>Sin rollback:</strong> {detalle.sinRollbackMotivo ?? '—'}
-                </p>
-              )}
-
-              {detalle.resultado ? (
-                <div className="rounded-md border px-3 py-2">
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                    Resultado{detalle.filasAfectadas != null ? ` · ${detalle.filasAfectadas} filas afectadas` : ''}
-                  </p>
-                  <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-xs">{detalle.resultado}</pre>
-                </div>
-              ) : null}
-
-              <div>
-                <p className="text-sm font-semibold">Preguntar al agente</p>
-                <p className="text-xs text-muted-foreground">
-                  El hilo queda en la consulta. El agente que la creó responde por la API con tu API key personal (MCP sql-lefarma).
-                </p>
-                <div className="mt-2 max-h-64 space-y-2 overflow-y-auto rounded-md border p-3">
-                  {detalle.mensajes.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">Todavía no hay mensajes.</p>
-                  ) : (
-                    detalle.mensajes.map((mensaje) => (
-                      <div key={mensaje.idMensaje} className="text-sm">
-                        <span className="font-medium">{mensaje.autor}</span>
-                        {mensaje.esAgente ? (
-                          <Badge variant="outline" className="ml-2 text-[10px]">Agente</Badge>
-                        ) : null}
-                        <span className="ml-2 text-[11px] text-muted-foreground">{formatearFecha(mensaje.fechaCreacion)}</span>
-                        <p className="whitespace-pre-wrap">{mensaje.texto}</p>
-                      </div>
-                    ))
-                  )}
-                </div>
-                {puedeEscribirHilo ? (
-                  <div className="mt-2 flex gap-2">
-                    <Input
-                      value={mensajeTexto}
-                      onChange={(e) => setMensajeTexto(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && !e.shiftKey) {
-                          e.preventDefault();
-                          void enviarMensaje();
-                        }
-                      }}
-                      placeholder="Escribe qué necesitas: una explicación, un cambio en el SQL, el rollback…"
-                    />
-                    <Button onClick={() => void enviarMensaje()} disabled={enviandoMensaje || !mensajeTexto.trim()}>
-                      {enviandoMensaje ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Send className="mr-1 h-4 w-4" />}
-                      Enviar
-                    </Button>
+                <h2 className="mt-1.5 text-base font-semibold leading-tight">{detalle.nombre}</h2>
+                {detalle.resumen ? <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{detalle.resumen}</p> : null}
+                <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-4 xl:grid-cols-5">
+                  <div className="min-w-0"><dt className="text-[10px] uppercase tracking-wide text-muted-foreground">Conexión</dt><dd className="truncate font-medium">{detalle.nombreConexion}</dd></div>
+                  <div className="min-w-0"><dt className="text-[10px] uppercase tracking-wide text-muted-foreground">Servidor</dt><dd className="truncate font-medium">{detalle.servidor}:{detalle.puerto}</dd></div>
+                  <div className="min-w-0"><dt className="text-[10px] uppercase tracking-wide text-muted-foreground">Base</dt><dd className="truncate font-medium">{detalle.baseDatos}</dd></div>
+                  <div className="min-w-0"><dt className="text-[10px] uppercase tracking-wide text-muted-foreground">Ambiente</dt><dd className="truncate font-medium">{detalle.ambiente}{detalle.esProductivo ? ' (PRODUCTIVO)' : ''}</dd></div>
+                  <div className="min-w-0"><dt className="text-[10px] uppercase tracking-wide text-muted-foreground">Solicitante</dt><dd className="truncate font-medium">{detalle.solicitante ?? '—'}</dd></div>
+                  <div className="min-w-0">
+                    <dt className="text-[10px] uppercase tracking-wide text-muted-foreground">Sesión</dt>
+                    <dd className="truncate font-medium">
+                      {detalle.sesionId ? (
+                        <span className="inline-block max-w-full truncate rounded border bg-muted/50 px-1.5 py-0.5 font-mono text-[10px]" title={detalle.sesionId}>
+                          {detalle.sesionId}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">Sin sesión</span>
+                      )}
+                    </dd>
                   </div>
+                  <div className="min-w-0"><dt className="text-[10px] uppercase tracking-wide text-muted-foreground">Creada</dt><dd className="truncate font-medium">{formatearFecha(detalle.fechaCreacion)}</dd></div>
+                  <div className="min-w-0"><dt className="text-[10px] uppercase tracking-wide text-muted-foreground">Modificada</dt><dd className="truncate font-medium">{formatearFecha(detalle.fechaModificacion)}</dd></div>
+                  <div className="min-w-0">
+                    <dt className="text-[10px] uppercase tracking-wide text-muted-foreground">Ejecutada</dt>
+                    <dd className="truncate font-medium">
+                      {detalle.fechaEjecucion ? (
+                        <span
+                          className={cn(
+                            'inline-flex max-w-full items-center gap-1 rounded border px-1.5 py-0.5 text-[11px]',
+                            detalle.estado === 'ejecutada'
+                              ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                              : 'border-destructive/40 bg-destructive/10 text-destructive',
+                          )}
+                        >
+                          {detalle.estado === 'ejecutada' ? (
+                            <CheckCircle2 className="h-3 w-3 shrink-0" />
+                          ) : (
+                            <AlertCircle className="h-3 w-3 shrink-0" />
+                          )}
+                          <span className="truncate">{formatearFecha(detalle.fechaEjecucion)}</span>
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">Sin ejecutar</span>
+                      )}
+                    </dd>
+                  </div>
+                </dl>
+                {detalle.motivoCancelacion ? (
+                  <p className="mt-2 rounded-md bg-muted px-2 py-1 text-xs"><strong>Cancelada:</strong> {detalle.motivoCancelacion}</p>
+                ) : null}
+                {detalle.notaArchivo ? (
+                  <p className="mt-2 rounded-md bg-muted px-2 py-1 text-xs"><strong>Archivo:</strong> {detalle.notaArchivo}</p>
                 ) : null}
               </div>
 
-              <div>
-                <p className="text-sm font-semibold">Versiones</p>
-                <div className="mt-2 space-y-1">
-                  {detalle.versiones.map((version) => (
-                    <div key={version.numero} className="flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-xs">
-                      <span className="font-mono font-semibold">v{version.numero}</span>
-                      {version.numero === detalle.version ? (
-                        <Badge variant="secondary" className="text-[10px]">Actual</Badge>
-                      ) : null}
-                      <span className="flex-1 text-muted-foreground">{version.mensaje ?? '—'} · {formatearFecha(version.fechaCreacion)}</span>
-                      {puedeGestionar && detalle.estado === 'pendiente' && version.numero !== detalle.version ? (
-                        <Button type="button" variant="outline" size="sm" className="h-7" onClick={() => confirmarRestaurar(version.numero)}>
-                          Restaurar
-                        </Button>
-                      ) : null}
+              <div className="mt-1.5 flex shrink-0 items-center gap-0.5 border-b px-2.5">
+                {vistasDetalle.map((vista) => (
+                  <button
+                    key={vista.clave}
+                    type="button"
+                    className={cn(
+                      'flex items-center gap-1 border-b-2 px-2 py-1.5 text-xs font-medium transition-colors',
+                      vistaDetalle === vista.clave
+                        ? 'border-primary text-foreground'
+                        : 'border-transparent text-muted-foreground hover:text-foreground',
+                    )}
+                    onClick={() => setVistaDetalle(vista.clave)}
+                  >
+                    {vista.etiqueta}
+                    {vista.contador !== undefined ? (
+                      <Badge variant="secondary" className="h-4 px-1 text-[10px]">
+                        {vista.contador}
+                      </Badge>
+                    ) : null}
+                  </button>
+                ))}
+              </div>
+
+              <div className="min-h-0 flex-1 overflow-hidden">
+                {vistaDetalle === 'sql' ? (
+                  <div className="h-full space-y-2 overflow-y-auto p-2.5">
+                    <BloqueCodigo titulo="SQL (versión actual)" texto={moverComentariosAlFinal(detalle.sql)} />
+                    {detalle.rollbackSql ? (
+                      <BloqueCodigo titulo="Rollback" texto={detalle.rollbackSql} />
+                    ) : (
+                      <p className="rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground">
+                        <strong>Sin rollback:</strong> {detalle.sinRollbackMotivo ?? '—'}
+                      </p>
+                    )}
+                  </div>
+                ) : null}
+
+                {vistaDetalle === 'resultado' ? (
+                  <div className="flex h-full flex-col p-2.5">
+                    {!detalle.resultado ? (
+                      <p className="p-6 text-center text-sm text-muted-foreground">
+                        Aún no hay resultado. Cuando la persona ejecute la consulta, aquí aparecen el mensaje y las filas afectadas.
+                      </p>
+                    ) : (
+                      <div className="flex min-h-0 flex-1 flex-col rounded-md border px-3 py-2">
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                          Resultado{detalle.filasAfectadas != null ? ` · ${detalle.filasAfectadas} filas afectadas` : ''}
+                        </p>
+                        <pre
+                          className={cn(
+                            'mt-1 min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words font-mono text-xs',
+                            detalle.estado === 'error' && 'text-destructive',
+                          )}
+                        >
+                          {detalle.resultado}
+                        </pre>
+                      </div>
+                    )}
+                  </div>
+                ) : null}
+
+                {vistaDetalle === 'mensajes' ? (
+                  <div className="flex h-full min-h-0 flex-col">
+                    <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-2.5">
+                      <p className="text-xs text-muted-foreground">
+                        El hilo queda en la consulta. El agente que la creó responde por la API con tu API key personal (MCP sql-lefarma).
+                      </p>
+                      {detalle.mensajes.length === 0 ? (
+                        <p className="rounded-md border border-dashed p-4 text-center text-sm text-muted-foreground">
+                          Todavía no hay mensajes.
+                        </p>
+                      ) : (
+                        detalle.mensajes.map((mensaje) => (
+                          <div key={mensaje.idMensaje} className="text-sm">
+                            <span className="font-medium">{mensaje.autor}</span>
+                            {mensaje.esAgente ? (
+                              <Badge variant="outline" className="ml-2 text-[10px]">Agente</Badge>
+                            ) : null}
+                            <span className="ml-2 text-[11px] text-muted-foreground">{formatearFecha(mensaje.fechaCreacion)}</span>
+                            <p className="whitespace-pre-wrap">{mensaje.texto}</p>
+                          </div>
+                        ))
+                      )}
                     </div>
-                  ))}
-                </div>
+                    {puedeEscribirHilo ? (
+                      <div className="flex shrink-0 gap-2 border-t p-2">
+                        <Input
+                          className="h-8 text-xs"
+                          value={mensajeTexto}
+                          onChange={(e) => setMensajeTexto(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && !e.shiftKey) {
+                              e.preventDefault();
+                              void enviarMensaje();
+                            }
+                          }}
+                          placeholder="Escribe qué necesitas: una explicación, un cambio en el SQL, el rollback…"
+                        />
+                        <Button size="sm" className="h-8 px-2 text-xs" onClick={() => void enviarMensaje()} disabled={enviandoMensaje || !mensajeTexto.trim()}>
+                          {enviandoMensaje ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Send className="mr-1 h-3.5 w-3.5" />}
+                          Enviar
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {vistaDetalle === 'versiones' ? (
+                  <div className="h-full space-y-1 overflow-y-auto p-2.5">
+                    {detalle.versiones.map((version) => (
+                      <div key={version.numero} className="flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs">
+                        <BadgeVersion version={version.numero} />
+                        {version.numero === detalle.version ? (
+                          <Badge variant="secondary" className="text-[10px]">Actual</Badge>
+                        ) : null}
+                        <span className="flex-1 text-muted-foreground">{version.mensaje ?? '—'} · {formatearFecha(version.fechaCreacion)}</span>
+                        {puedeGestionar && detalle.estado === 'pendiente' && version.numero !== detalle.version ? (
+                          <Button type="button" variant="outline" size="sm" className="h-7" onClick={() => confirmarRestaurar(version.numero)}>
+                            Restaurar
+                          </Button>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
               </div>
             </div>
           )}

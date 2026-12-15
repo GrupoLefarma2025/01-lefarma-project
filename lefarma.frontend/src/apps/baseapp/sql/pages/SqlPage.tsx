@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Database, Eye, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -14,7 +14,8 @@ import { ConexionesPanel } from '../components/ConexionesPanel';
 import { ConocimientoPanel } from '../components/ConocimientoPanel';
 import { HistorialPanel } from '../components/HistorialPanel';
 import { listarConexiones, mensajeErrorSql } from '../services/sqlApi';
-import type { SqlConexion } from '../types';
+import type { SqlConexion, SqlConsultaDetalle } from '../types';
+import type { SolicitudAperturaEditor } from '../components/SqlEditorPanel';
 
 const SqlEditorPanel = lazy(() =>
   import('../components/SqlEditorPanel').then((modulo) => ({
@@ -32,6 +33,9 @@ export function SqlPage() {
 
   const [conexiones, setConexiones] = useState<SqlConexion[]>([]);
   const [cargando, setCargando] = useState(true);
+  const [pestanaActiva, setPestanaActiva] = useState('editor');
+  const [solicitudEditor, setSolicitudEditor] = useState<SolicitudAperturaEditor | null>(null);
+  const secuenciaApertura = useRef(0);
 
   const recargarConexiones = useCallback(async () => {
     setCargando(true);
@@ -48,8 +52,23 @@ export function SqlPage() {
     void recargarConexiones();
   }, [recargarConexiones]);
 
+  const abrirEnEditor = useCallback((detalle: SqlConsultaDetalle) => {
+    setSolicitudEditor({
+      id: (secuenciaApertura.current += 1),
+      sql: detalle.sql,
+      titulo: detalle.nombre || detalle.codigo,
+      idConexion: detalle.idConexion,
+      baseDatos: detalle.baseDatos,
+    });
+    setPestanaActiva('editor');
+  }, []);
+
+  const atenderSolicitudEditor = useCallback(() => {
+    setSolicitudEditor(null);
+  }, []);
+
   return (
-    <Tabs defaultValue="editor" className="space-y-4">
+    <Tabs value={pestanaActiva} onValueChange={setPestanaActiva} className="space-y-4">
       <Card>
         <CardContent className="flex flex-wrap items-center gap-x-4 gap-y-3 p-4">
           <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -87,7 +106,13 @@ export function SqlPage() {
         <Card>
           <CardContent className="p-4">
             <Suspense fallback={<InlineLoader message="Cargando editor SQL…" />}>
-              <SqlEditorPanel conexiones={conexiones} puedeGestionar={puedeGestionar} puedeEjecutar={puedeEjecutar} />
+              <SqlEditorPanel
+                conexiones={conexiones}
+                puedeGestionar={puedeGestionar}
+                puedeEjecutar={puedeEjecutar}
+                solicitudApertura={solicitudEditor}
+                onAperturaAtendida={atenderSolicitudEditor}
+              />
             </Suspense>
           </CardContent>
         </Card>
@@ -95,7 +120,12 @@ export function SqlPage() {
       <TabsContent value="bandeja" className="mt-0">
         <Card>
           <CardContent className="p-4">
-            <BandejaPanel conexiones={conexiones} puedeGestionar={puedeGestionar} puedeEjecutar={puedeEjecutar} />
+            <BandejaPanel
+              conexiones={conexiones}
+              puedeGestionar={puedeGestionar}
+              puedeEjecutar={puedeEjecutar}
+              onAbrirEnEditor={abrirEnEditor}
+            />
           </CardContent>
         </Card>
       </TabsContent>

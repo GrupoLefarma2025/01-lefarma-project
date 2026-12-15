@@ -75,10 +75,20 @@ interface ResultadoEditor {
   aviso: string | null;
 }
 
+export interface SolicitudAperturaEditor {
+  id: number;
+  sql: string;
+  titulo: string;
+  idConexion: number;
+  baseDatos: string;
+}
+
 interface SqlEditorPanelProps {
   conexiones: SqlConexion[];
   puedeGestionar: boolean;
   puedeEjecutar: boolean;
+  solicitudApertura?: SolicitudAperturaEditor | null;
+  onAperturaAtendida?: () => void;
 }
 
 function nuevoId(): string {
@@ -100,30 +110,52 @@ function valorCelda(valor: unknown): string {
   return String(valor);
 }
 
-export function SqlEditorPanel({ conexiones, puedeGestionar, puedeEjecutar }: SqlEditorPanelProps) {
-  const [idConexionSel, setIdConexionSel] = useState<number | null>(null);
-  const [baseSel, setBaseSel] = useState<string | null>(null);
+export function SqlEditorPanel({
+  conexiones,
+  puedeGestionar,
+  puedeEjecutar,
+  solicitudApertura = null,
+  onAperturaAtendida,
+}: SqlEditorPanelProps) {
+  const aperturaConexion = solicitudApertura && conexiones.some((conexion) => conexion.idConexion === solicitudApertura.idConexion)
+    ? solicitudApertura
+    : null;
+  const [idConexionSel, setIdConexionSel] = useState<number | null>(aperturaConexion?.idConexion ?? null);
+  const [baseSel, setBaseSel] = useState<string | null>(aperturaConexion?.baseDatos ?? null);
   const [servidorEstado, setServidorEstado] = useState<{ idConexion: number; datos: ExploradorServidor | null } | null>(null);
   const [catalogoEstado, setCatalogoEstado] = useState<{ clave: string; datos: CatalogoSql | null } | null>(null);
   const servidor = servidorEstado && servidorEstado.idConexion === idConexionSel ? servidorEstado.datos : null;
   const claveCatalogo = idConexionSel !== null && baseSel ? `${idConexionSel}|${baseSel}` : '';
   const catalogo = catalogoEstado && claveCatalogo.length > 0 && catalogoEstado.clave === claveCatalogo ? catalogoEstado.datos : null;
   const cargandoCatalogo = claveCatalogo.length > 0 && (!catalogoEstado || catalogoEstado.clave !== claveCatalogo);
-  const [pestanas, setPestanas] = useState<PestanaSql[]>(() => {
+  const [inicialPestanas] = useState<{ pestanas: PestanaSql[]; activaId: string }>(() => {
+    let guardadas: PestanaSql[] = [];
     try {
       const crudo = localStorage.getItem(CLAVE_PERSISTENCIA);
       if (crudo) {
         const datos = JSON.parse(crudo) as { pestanas?: PestanaSql[] };
         if (datos.pestanas && datos.pestanas.length > 0) {
-          return datos.pestanas.map((p) => ({ ...p, sql: p.sql.replace(AYUDA_ANTERIOR, '') }));
+          guardadas = datos.pestanas.map((p) => ({ ...p, sql: p.sql.replace(AYUDA_ANTERIOR, '') }));
         }
       }
     } catch {
       // sin persistencia previa
     }
-    return [{ id: nuevoId(), titulo: 'Consulta 1', sql: PLANTILLA_INICIAL }];
+    if (guardadas.length === 0) {
+      guardadas = [{ id: nuevoId(), titulo: 'Consulta 1', sql: PLANTILLA_INICIAL }];
+    }
+    if (solicitudApertura) {
+      const pestana: PestanaSql = {
+        id: nuevoId(),
+        titulo: solicitudApertura.titulo.trim() || 'Consulta de bandeja',
+        sql: solicitudApertura.sql,
+      };
+      return { pestanas: [...guardadas, pestana], activaId: pestana.id };
+    }
+    return { pestanas: guardadas, activaId: guardadas[0]?.id ?? '' };
   });
-  const [activaId, setActivaId] = useState<string>(() => pestanas[0]?.id ?? '');
+  const [pestanas, setPestanas] = useState<PestanaSql[]>(inicialPestanas.pestanas);
+  const [activaId, setActivaId] = useState<string>(inicialPestanas.activaId);
   const [resultado, setResultado] = useState<ResultadoEditor | null>(null);
   const [ejecutando, setEjecutando] = useState(false);
   const [maxFilas, setMaxFilas] = useState('100');
@@ -171,16 +203,24 @@ export function SqlEditorPanel({ conexiones, puedeGestionar, puedeEjecutar }: Sq
   const [conexionesPrevias, setConexionesPrevias] = useState<SqlConexion[]>(conexiones);
   if (conexiones !== conexionesPrevias) {
     setConexionesPrevias(conexiones);
-    if (idConexionSel === null) {
+    const seleccionVigente = idConexionSel !== null && conexiones.some((conexion) => conexion.idConexion === idConexionSel);
+    if (!seleccionVigente) {
       const inicial = conexiones.find((conexion) => conexion.activo && conexion.accesoLectura?.tieneCredencial)
         ?? conexiones.find((conexion) => conexion.activo)
         ?? conexiones[0];
       if (inicial) {
         setIdConexionSel(inicial.idConexion);
         setBaseSel(inicial.baseDatos);
+      } else {
+        setIdConexionSel(null);
+        setBaseSel(null);
       }
     }
   }
+
+  useEffect(() => {
+    if (solicitudApertura) onAperturaAtendida?.();
+  }, [solicitudApertura, onAperturaAtendida]);
 
   useEffect(() => {
     const temporizador = setTimeout(() => {

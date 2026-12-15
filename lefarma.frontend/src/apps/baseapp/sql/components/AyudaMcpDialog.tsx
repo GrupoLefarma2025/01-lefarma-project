@@ -31,7 +31,7 @@ function promptInstalacion(url: string): string {
 4. Si la variable de usuario SQL_LEFARMA_API_KEY no existe, pídeme que la cree yo con
    setx SQL_LEFARMA_API_KEY "lfk_..." (la API key sale de Lefarma → Perfil → Configuración → Mis API keys). No me pidas la llave en el chat.
 5. Reinicia o reconecta el MCP y comprueba con sql_list_environments que responde mi usuario y las conexiones.
-6. Lee las instrucciones del servidor: solo lectura; toda modificación va a la bandeja con sql_queue_add.`;
+6. Lee las instrucciones del servidor: solo lectura; toda modificación va a la bandeja con sql_queue_add; sql_queue_get muestra estado, resultado, versiones y mensajes; sql_queue_update crea una versión nueva (v+1) para iterar.`;
 }
 
 export function AyudaMcpDialog() {

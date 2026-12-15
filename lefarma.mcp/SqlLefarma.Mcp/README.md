@@ -91,7 +91,7 @@ Instala el MCP sql-lefarma de Grupo Lefarma en este equipo:
 4. Si la variable de usuario SQL_LEFARMA_API_KEY no existe, pídeme que la cree yo con
    setx SQL_LEFARMA_API_KEY "lfk_..." (la API key sale de Lefarma → Perfil → Configuración → Mis API keys). No me pidas la llave en el chat.
 5. Reinicia o reconecta el MCP y comprueba con sql_list_environments que responde mi usuario y las conexiones.
-6. Lee las instrucciones del servidor: solo lectura; toda modificación va a la bandeja con sql_queue_add.
+6. Lee las instrucciones del servidor: solo lectura; toda modificación va a la bandeja con sql_queue_add; sql_queue_get muestra estado, resultado, versiones y mensajes; sql_queue_update crea una versión nueva (v+1) para iterar.
 ```
 
 ## Herramientas
@@ -109,9 +109,10 @@ Instala el MCP sql-lefarma de Grupo Lefarma en este equipo:
 | `sql_record_knowledge` | Guarda lo descubierto de una tabla, rutina, job o tema. |
 | `sql_recent_history` | Tu historial: lecturas, resultados, snapshots, cambios; buscable por palabras. |
 | `sql_queue_add` | Deja una modificación en el buzón (empieza con `USE <base>;`, idempotente, con rollback). |
-| `sql_queue_list`, `sql_queue_get` | Revisa tu bandeja. |
-| `sql_queue_update`, `sql_queue_set_rollback` | Corrige una consulta pendiente o su rollback (control de versión). |
-| `sql_queue_message` | Deja un mensaje en una consulta. |
+| `sql_queue_list` | Lista tu bandeja con estado y versión por consulta. |
+| `sql_queue_get` | Lee estado, resultado, versiones y el hilo de mensajes (SQL con `include_sql=true`). |
+| `sql_queue_update`, `sql_queue_set_rollback` | Iteran una consulta pendiente o su rollback: cada edición crea una versión nueva (v+1). |
+| `sql_queue_message` | Responde en el hilo de una consulta. |
 | `sql_queue_archive` | Archiva una consulta ya revisada. |
 
 ## Migrar la memoria de sql-server-local

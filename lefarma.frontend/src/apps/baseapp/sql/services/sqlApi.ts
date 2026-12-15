@@ -86,6 +86,13 @@ export async function actualizarConexion(id: number, payload: SqlConexionPayload
   return desenvuelve(respuesta);
 }
 
+export async function eliminarConexion(id: number): Promise<void> {
+  const respuesta = await apiClient.delete<ApiResponse<null>>(`${BASE}/conexiones/${id}`, {
+    timeout: TIMEOUT_MS,
+  });
+  desenvuelve(respuesta);
+}
+
 export async function cambiarEstadoConexion(id: number, activo: boolean): Promise<SqlConexion> {
   const respuesta = await apiClient.post<ApiResponse<SqlConexion>>(
     `${BASE}/conexiones/${id}/cambiar-estado`,

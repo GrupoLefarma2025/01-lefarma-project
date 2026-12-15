@@ -521,6 +521,38 @@ export function quitarLineasGo(sql: string): string {
   return sql.replace(/^[ \t]*GO[ \t]*\r?$/gim, '');
 }
 
+export function moverComentariosAlFinal(sql: string): string {
+  const comentarios: string[] = [];
+  let indice = 0;
+  while (indice < sql.length) {
+    const caracter = sql[indice];
+    if (/\s/.test(caracter)) {
+      indice += 1;
+      continue;
+    }
+    if (caracter === '-' && sql[indice + 1] === '-') {
+      const finLinea = sql.indexOf('\n', indice);
+      const fin = finLinea === -1 ? sql.length : finLinea + 1;
+      comentarios.push(sql.slice(indice, fin).trimEnd());
+      indice = fin;
+      continue;
+    }
+    if (caracter === '/' && sql[indice + 1] === '*') {
+      const finBloque = sql.indexOf('*/', indice + 2);
+      const fin = finBloque === -1 ? sql.length : finBloque + 2;
+      comentarios.push(sql.slice(indice, fin));
+      indice = fin;
+      continue;
+    }
+    break;
+  }
+
+  if (comentarios.length === 0) return sql;
+  const cuerpo = sql.slice(indice).trim();
+  if (!cuerpo) return sql;
+  return `${cuerpo}\n\n${comentarios.join('\n')}`;
+}
+
 export function sentenciaConCursor(sql: string, posicion: number): string {
   const sentencias = dividirSentencias(sql);
   if (sentencias.length <= 1) return sql.trim();
