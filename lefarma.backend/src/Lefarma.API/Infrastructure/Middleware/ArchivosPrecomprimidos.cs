@@ -19,10 +19,18 @@ public static class ArchivosPrecomprimidos
         {
             var ruta = context.Request.Path.Value;
 
-            if (ruta is null || !ruta.StartsWith(PrefijoAssets, StringComparison.OrdinalIgnoreCase))
+            if (ruta is null || !ruta.TrimStart('/').StartsWith(PrefijoAssets[1..], StringComparison.OrdinalIgnoreCase))
             {
                 await next();
                 return;
+            }
+
+            // "//assets/x" llega a los mismos archivos que "/assets/x": se normaliza para
+            // que las reglas de abajo no se puedan saltar.
+            if (!ruta.StartsWith(PrefijoAssets, StringComparison.OrdinalIgnoreCase))
+            {
+                ruta = "/" + ruta.TrimStart('/');
+                context.Request.Path = ruta;
             }
 
             // Los .gz son copias internas: pedidos directo saldrían con el tipo del original
@@ -34,14 +42,19 @@ public static class ArchivosPrecomprimidos
             }
 
             if ((HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method))
-                && AceptaGzip(context.Request.Headers.AcceptEncoding)
                 // El proveedor del webroot impide salir de wwwroot con "..".
                 && entorno.WebRootFileProvider.GetFileInfo(ruta + ExtensionGzip).Exists)
             {
-                context.Request.Path = ruta + ExtensionGzip;
-                // Con Content-Encoding ya puesto, UseResponseCompression no la vuelve a comprimir.
-                context.Response.Headers.ContentEncoding = "gzip";
+                // La respuesta cambia según Accept-Encoding: también la que va sin comprimir,
+                // para que un proxy no le sirva a todos la versión que guardó primero.
                 context.Response.Headers.Append(HeaderNames.Vary, HeaderNames.AcceptEncoding);
+
+                if (AceptaGzip(context.Request.Headers.AcceptEncoding))
+                {
+                    context.Request.Path = ruta + ExtensionGzip;
+                    // Con Content-Encoding ya puesto, UseResponseCompression no la vuelve a comprimir.
+                    context.Response.Headers.ContentEncoding = "gzip";
+                }
             }
 
             await next();

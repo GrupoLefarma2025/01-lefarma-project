@@ -99,6 +99,9 @@ public sealed class ArchivosPrecomprimidosTests : IClassFixture<ArchivosPrecompr
         Assert.Equal(HttpStatusCode.OK, respuesta.StatusCode);
         Assert.DoesNotContain("gzip", respuesta.Content.Headers.ContentEncoding);
         Assert.Equal("text/javascript", respuesta.Content.Headers.ContentType?.MediaType);
+        // También la versión sin comprimir varía por Accept-Encoding: un proxy no debe
+        // guardarla y servírsela a quien sí acepta gzip.
+        Assert.Contains("Accept-Encoding", respuesta.Headers.Vary);
 
         var cuerpo = await respuesta.Content.ReadAsByteArrayAsync();
         if (respuesta.Content.Headers.ContentEncoding.Count == 0)
@@ -127,11 +130,25 @@ public sealed class ArchivosPrecomprimidosTests : IClassFixture<ArchivosPrecompr
     [Theory]
     [InlineData("/assets/app-prueba.js.gz")]
     [InlineData("/assets/APP-PRUEBA.JS.GZ")]
+    // URI absoluta: con "//assets/..." relativa, HttpClient tomaría "assets" como host.
+    [InlineData("http://localhost//assets/app-prueba.js.gz")]
+    [InlineData("http://localhost///ASSETS/app-prueba.js.gz")]
     public async Task El_gz_no_se_puede_pedir_directo(string ruta)
     {
         var respuesta = await Pedir(ruta, "gzip");
 
         Assert.Equal(HttpStatusCode.NotFound, respuesta.StatusCode);
+    }
+
+    [Fact]
+    public async Task Con_diagonal_doble_sirve_el_gz_con_el_tipo_original()
+    {
+        var respuesta = await Pedir("http://localhost//assets/app-prueba.js", "gzip");
+
+        Assert.Equal(HttpStatusCode.OK, respuesta.StatusCode);
+        Assert.Equal(["gzip"], respuesta.Content.Headers.ContentEncoding);
+        Assert.Equal("text/javascript", respuesta.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(_factory.Js, Descomprimir(await respuesta.Content.ReadAsByteArrayAsync()));
     }
 
     [Fact]
