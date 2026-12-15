@@ -10,7 +10,7 @@ ADR: `decisiones/00002_mcp-sql-lefarma-y-memoria-en-servidor.md`
 
 ## Fase 0 — API keys personales
 
-- [x] Script `lefarma.database/configuracion/0009_20261214-1900_configuracion_api-keys-personales.lefarma.sql` con rollback (pendiente de ejecutar por la persona).
+- [x] Script `lefarma.database/configuracion/0009_20261214-1900_configuracion_api-keys-personales.lefarma.sql` con rollback. Ejecutado por la persona el 2026-12-15.
 - [x] Entidad `ApiKeyPersonal`, servicio (listar mías, crear, revocar, autenticar con caché de 1 minuto) y endpoints JWT `api/profile/api-keys`. Una API key no puede crear otras (403).
 - [x] Esquema `ApiKeyPersonal` junto al JWT: política `JwtOApiKeyPersonal` que elige por el encabezado `X-API-Key` con prefijo `lfk_`. Las llaves de integración `cfg_` no cambian.
 - [x] Tarjeta «Mis API keys» en Perfil → Configuración: crear con nombre y vigencia (no expira / expira el día), copiar una sola vez, revocar.
@@ -18,7 +18,7 @@ ADR: `decisiones/00002_mcp-sql-lefarma-y-memoria-en-servidor.md`
 
 ## Fase 1 — Base y API
 
-- [x] Script `lefarma.database/sql/0004_20261214-2000_sql_memoria-por-perfil.lefarma.sql`: `sql.conocimiento`, `sql.conocimiento_versiones`, `sql.consultas_aprendidas`, `sql.bitacora` y asignación de la bandeja sin dueño al usuario 6, con rollback. Lo ejecuta la persona.
+- [x] Script `lefarma.database/sql/0004_20261214-2000_sql_memoria-por-perfil.lefarma.sql`: `sql.conocimiento`, `sql.conocimiento_versiones`, `sql.consultas_aprendidas`, `sql.bitacora` y asignación de la bandeja sin dueño al usuario 6, con rollback. Ejecutado por la persona el 2026-12-15: las 4 tablas existen vacías y no quedan consultas de bandeja sin dueño.
 - [x] Entidades y configuraciones EF de las 4 tablas.
 - [x] `SqlMemoriaService`: buscar, obtener (por id u objeto), registrar con versión, consultas aprendidas, historial e importación por lotes idempotente (máx. 500 por lote; conocimiento por clave + hash, consultas por usuario + base + hash del SQL normalizado, historial por usuario + hash, bandeja por código).
 - [x] `api/sql-agente` con `[Authorize]` (API key personal) y `[HasPermission]` (`sql.ver` para leer, `sql.gestionar` para conocimiento, bandeja e importaciones); endpoints `yo`, `conocimiento`, `conocimiento/{id}`, `conocimiento/objeto`, `consultas-aprendidas`, `bitacora`, `memoria/importar`, `bandeja/importar`, `bandeja/{id}/archivar`. Ya no acepta llaves de integración `cfg_`.
@@ -51,7 +51,7 @@ ADR: `decisiones/00002_mcp-sql-lefarma-y-memoria-en-servidor.md`
 
 ## Requiere a la persona
 
-- Ejecutar `configuracion/0009` y `sql/0004` en Lefarma, y `sql/0005` en Asokam.
+- [x] Ejecutar `configuracion/0009` y `sql/0004` en Lefarma, y `sql/0005` en Asokam (2026-12-15; `sql.ver_todas` concedido al usuario 6, IdUsuario 71).
 - Autorizar la publicación de la API en pruebas.
 - Dar de alta en Configuración → SQL → Conexiones los servidores que usaba el MCP viejo.
 - Crear su API key personal en Perfil → Configuración y guardarla en `SQL_LEFARMA_API_KEY`.
