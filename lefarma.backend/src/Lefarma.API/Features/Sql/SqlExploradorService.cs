@@ -60,7 +60,7 @@ public sealed class SqlExploradorService : ISqlExploradorService
 
             var filas = await LeerFilasAsync(
                 conexionSql,
-                "SELECT name AS nombre, state_desc AS estado, is_system_database AS es_sistema FROM sys.databases ORDER BY name",
+                "SELECT name AS nombre, state_desc AS estado, CAST(CASE WHEN database_id <= 4 OR is_distributor = 1 THEN 1 ELSE 0 END AS bit) AS es_sistema FROM sys.databases ORDER BY name",
                 ct);
             foreach (var fila in filas)
             {
