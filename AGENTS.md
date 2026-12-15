@@ -172,6 +172,16 @@ codegraph es el único indexador de código del repo (índice en `.codegraph/`, 
 - Si `codegraph status .` avisa que el índice viene de un motor anterior (por ejemplo, después de `codegraph upgrade`), reconstrúyelo completo con `codegraph index .`.
 - Consulta el código con `codegraph_explore` (o `codegraph explore "<símbolos o pregunta>"` en la terminal) antes de usar grep o leer archivos a mano.
 
+## MCP sql-lefarma (SQL Server)
+
+Para leer bases de Grupo Lefarma y proponer cambios usa el MCP `sql-lefarma` (código en `lefarma.mcp/SqlLefarma.Mcp/`). Instalación, variables, registro en cada cliente y un prompt para copiar y pegar: [`lefarma.mcp/SqlLefarma.Mcp/README.md`](lefarma.mcp/SqlLefarma.Mcp/README.md).
+
+- Habla solo con `api/sql-agente` usando la API key personal (`SQL_LEFARMA_API_KEY`, se crea en Perfil → Configuración). Actúa con los permisos de su dueño: `sql.ver` para leer y `sql.gestionar` para la bandeja y el conocimiento.
+- **Solo lectura.** `sql_query` acepta un SELECT o WITH y corre con la credencial de solo lectura. Si el SQL modifica algo, el MCP devuelve error sin tocar la base. No intentes rodearlo por otra vía.
+- **Toda modificación va al buzón** con `sql_queue_add`: empieza con `USE <base>;`, es idempotente (NOT EXISTS), trae el SELECT de ensayo y rollback. Una persona la ejecuta en Configuración → SQL.
+- Antes de tocar la base viva busca con `sql_search_knowledge`. Lo que descubras de una tabla, rutina o proceso guárdalo con `sql_record_knowledge`: ese conocimiento es general. La bandeja, las consultas aprendidas y el historial son del perfil de la llave.
+- Artricenter_Produccion y Artricenter_ProduccionDev están en compatibility_level 100: sin `CREATE OR ALTER` ni `STRING_AGG`; usa `TRY_CAST`.
+
 ## Architecture & Conventions
 
 ### Backend
