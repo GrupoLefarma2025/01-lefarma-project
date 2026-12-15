@@ -1,11 +1,12 @@
-USE LefarmaDev;
+USE Lefarma;
 -- =============================================================================
 -- 0007_20261214-1711_configuracion_cache-limpiezas.lefarma.sql
 --
 -- MÓDULO: Configuración → Caché de usuarios (/configuracion/cache)
 -- TIPO:   schema
--- TARGET: LefarmaDev (pruebas). Para producción cambiar la primera línea a
---         USE Lefarma;
+-- TARGET: Lefarma. Pruebas (5073) y producción (5074) usan cada una una base
+--         llamada Lefarma en su propio servidor: ejecutarlo conectado al
+--         servidor del ambiente que se va a probar o publicar.
 --         Es el ÚNICO script de esta funcionalidad: no hay nada que correr en
 --         Asokam (la pantalla usa el permiso existente configuracion.update).
 --
@@ -96,6 +97,6 @@ SELECT
     (SELECT COUNT(*) FROM config.cache_limpiezas) AS filas;
 
 -- ROLLBACK (destruye el historial de limpiezas)
--- USE LefarmaDev;   -- o USE Lefarma; en producción
+-- USE Lefarma;
 -- IF OBJECT_ID(N'config.cache_limpiezas', N'U') IS NOT NULL
 --     DROP TABLE config.cache_limpiezas;

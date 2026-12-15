@@ -49,8 +49,8 @@
 - [x] Script `lefarma.database/configuracion/0007_20261214-1711_configuracion_cache-limpiezas.lefarma.sql`
       (idempotente, CHECKs, índice filtrado, rollback comentado).
 - [x] Sin script de Asokam: se reutiliza `configuracion.update` (se retiró 0008).
-- [ ] **Aplicar 0007 en `LefarmaDev`** (ya trae `USE LefarmaDev;`).
-- [ ] Aplicar 0007 en `Lefarma` (productivo, cambiando la primera línea) antes de publicar en producción.
+- [ ] **Aplicar 0007 en `Lefarma` del servidor de pruebas** (5073).
+- [ ] Aplicar 0007 en `Lefarma` del servidor productivo antes de publicar en producción.
 
 ## Fase 5 — Backend
 
