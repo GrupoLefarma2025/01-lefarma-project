@@ -76,18 +76,22 @@ Verifica pidiéndole al agente `sql_list_environments`: debe responder tu usuari
 
 ## Prompt para instalarlo con cualquier agente
 
-Copia y pega:
+Copia y pega (en Configuración → SQL, el botón «Ayuda» trae este mismo prompt con la URL de la API donde lo abres):
 
 ```text
 Instala el MCP sql-lefarma de Grupo Lefarma en este equipo:
-1. Desde P:\Trabajo\01-lefarma-project (o el clon del repo Lefarma) ejecuta:
+1. Desde el clon del repo Lefarma (P:\Trabajo\01-lefarma-project) ejecuta:
    dotnet publish lefarma.mcp/SqlLefarma.Mcp -c Release -o "$env:LOCALAPPDATA\Programs\sql-lefarma"
+   Si sql-lefarma.exe ya existe y está en uso, renombra el viejo antes de publicar en lugar de cerrar otros clientes.
 2. Regístralo en este cliente como servidor MCP stdio llamado sql-lefarma con el comando
    %LOCALAPPDATA%\Programs\sql-lefarma\sql-lefarma.exe, sin argumentos y sin poner la API key en el archivo de configuración.
-3. Si la variable de usuario SQL_LEFARMA_API_KEY no existe, pídeme que la cree yo con
-   setx SQL_LEFARMA_API_KEY "lfk_..." (la API key personal sale de Lefarma → Perfil → Configuración). No me pidas la llave en el chat.
-4. Reinicia el cliente si hace falta y comprueba con sql_list_environments que responde mi usuario y las conexiones.
-5. Lee las instrucciones del servidor: solo lectura; toda modificación va al buzón con sql_queue_add.
+   En Claude Code: claude mcp add sql-lefarma --scope user -- "%LOCALAPPDATA%\Programs\sql-lefarma\sql-lefarma.exe"
+3. La API es http://192.168.4.2:5073/api. Si la variable de usuario SQL_LEFARMA_API_URL no tiene ese valor, pídeme que la cree yo con
+   setx SQL_LEFARMA_API_URL "http://192.168.4.2:5073/api"
+4. Si la variable de usuario SQL_LEFARMA_API_KEY no existe, pídeme que la cree yo con
+   setx SQL_LEFARMA_API_KEY "lfk_..." (la API key sale de Lefarma → Perfil → Configuración → Mis API keys). No me pidas la llave en el chat.
+5. Reinicia o reconecta el MCP y comprueba con sql_list_environments que responde mi usuario y las conexiones.
+6. Lee las instrucciones del servidor: solo lectura; toda modificación va a la bandeja con sql_queue_add.
 ```
 
 ## Herramientas

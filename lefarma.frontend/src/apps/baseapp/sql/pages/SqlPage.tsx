@@ -8,6 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { InlineLoader } from '@/components/ui/inline-loader';
 import { usePageTitle } from '@/hooks/usePageTitle';
 import { checkPermission, usePermissionVersion } from '@/utils/permissions';
+import { AyudaMcpDialog } from '../components/AyudaMcpDialog';
 import { BandejaPanel } from '../components/BandejaPanel';
 import { ConexionesPanel } from '../components/ConexionesPanel';
 import { ConocimientoPanel } from '../components/ConocimientoPanel';
@@ -71,6 +72,7 @@ export function SqlPage() {
             <TabsTrigger value="conocimiento">Conocimiento</TabsTrigger>
             {puedeVerTodas ? <TabsTrigger value="conexiones">Conexiones y bóveda</TabsTrigger> : null}
           </TabsList>
+          <AyudaMcpDialog />
           {puedeVerTodas ? (
             <Button asChild variant="outline" size="sm">
               <Link to="/configuracion/sql/todos">
