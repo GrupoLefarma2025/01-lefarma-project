@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<title>SQL — ER esquema completo (ADR-00001)</title>
+<title>SQL — ER esquema completo (ADR-00001 a 00003)</title>
 <style>
   body { font-family: Geist, system-ui, sans-serif; background: #f5f5f5; color: #2d3142; margin: 24px; }
   h1 { font-size: 20px; margin: 0 0 4px; }
@@ -22,7 +22,7 @@
 </head>
 <body>
 <h1>SQL — Esquema completo</h1>
-<p class="sub">Esquema <code>sql</code> · ADR-00001 · Script <code>lefarma.database/sql/0001_20261210-1200_sql_bandeja.lefarma.sql</code> (no aplicado al 2026-12-10)</p>
+<p class="sub">Esquema <code>sql</code> · ADR-00001 (bandeja, <code>sql/0001</code> y <code>sql/0002</code>) · ADR-00002 (memoria por perfil, <code>sql/0004</code>) · ADR-00003 (relaciones del conocimiento, <code>sql/0006</code>, pendiente de ejecutar al 2026-12-15)</p>
 
 <div class="grid">
   <div class="tabla accent">
@@ -63,13 +63,13 @@
     <h2>sql.consultas (bandeja)</h2>
     <table>
       <tr class="pk"><td class="col">id_consulta</td><td>BIGINT IDENTITY — PK</td></tr>
-      <tr><td class="col">codigo</td><td>NVARCHAR(30) NOT NULL — UNIQUE (Q-yyyyMMdd-HHmmss-xxxx)</td></tr>
+      <tr><td class="col">codigo</td><td>NVARCHAR(30) NOT NULL — UNIQUE (ddMMaaaa-NNN; las importadas conservan Q-…)</td></tr>
       <tr><td class="col">nombre</td><td>NVARCHAR(200) NOT NULL</td></tr>
       <tr><td class="col">resumen</td><td>NVARCHAR(500) NULL</td></tr>
       <tr><td class="col">sql_texto</td><td>NVARCHAR(MAX) NOT NULL</td></tr>
       <tr><td class="col">rollback_sql</td><td>NVARCHAR(MAX) NULL</td></tr>
       <tr><td class="col">sin_rollback_motivo</td><td>NVARCHAR(1000) NULL — requerido si no hay rollback</td></tr>
-      <tr class="fk"><td class="col">id_conexion</td><td>BIGINT NOT NULL — FK sql.conexiones (RESTRICT)</td></tr>
+      <tr><td class="col">id_conexion</td><td>BIGINT NOT NULL — conexión del archivo cifrado (sin FK desde <code>sql/0002</code>)</td></tr>
       <tr><td class="col">nombre_conexion</td><td>NVARCHAR(200) — snapshot al crear</td></tr>
       <tr><td class="col">servidor</td><td>NVARCHAR(255) — snapshot</td></tr>
       <tr><td class="col">puerto</td><td>INT — snapshot</td></tr>
@@ -126,16 +126,106 @@
       <tr><td class="col">id_usuario</td><td>INT NULL</td></tr>
     </table>
   </div>
+  <div class="tabla accent">
+    <h2>sql.conocimiento (general)</h2>
+    <table>
+      <tr class="pk"><td class="col">id_conocimiento</td><td>BIGINT IDENTITY — PK</td></tr>
+      <tr><td class="col">tipo</td><td>CHECK nota/tabla/vista/procedimiento/funcion/job/tema/referencia</td></tr>
+      <tr><td class="col">base_datos</td><td>NVARCHAR(128) NOT NULL DEFAULT ''</td></tr>
+      <tr><td class="col">esquema</td><td>NVARCHAR(128) NOT NULL DEFAULT ''</td></tr>
+      <tr><td class="col">objeto</td><td>NVARCHAR(256) NOT NULL — UNIQUE (tipo, base_datos, esquema, objeto)</td></tr>
+      <tr><td class="col">titulo</td><td>NVARCHAR(300) NOT NULL</td></tr>
+      <tr><td class="col">contenido</td><td>NVARCHAR(MAX) NOT NULL</td></tr>
+      <tr><td class="col">hash</td><td>CHAR(64) NOT NULL</td></tr>
+      <tr><td class="col">version</td><td>INT NOT NULL DEFAULT 1</td></tr>
+      <tr><td class="col">activo</td><td>BIT NOT NULL DEFAULT 1</td></tr>
+      <tr><td class="col">fecha_creacion</td><td>DATETIME2(3)</td></tr>
+      <tr><td class="col">fecha_modificacion</td><td>DATETIME2(3)</td></tr>
+      <tr><td class="col">id_usuario_creacion</td><td>INT NULL</td></tr>
+      <tr><td class="col">id_usuario_modificacion</td><td>INT NULL</td></tr>
+    </table>
+  </div>
+
+  <div class="tabla">
+    <h2>sql.conocimiento_versiones</h2>
+    <table>
+      <tr class="pk"><td class="col">id_version</td><td>BIGINT IDENTITY — PK</td></tr>
+      <tr class="fk"><td class="col">id_conocimiento</td><td>BIGINT NOT NULL — FK sql.conocimiento (CASCADE)</td></tr>
+      <tr><td class="col">numero</td><td>INT NOT NULL — UNIQUE con id_conocimiento</td></tr>
+      <tr><td class="col">titulo</td><td>NVARCHAR(300) NOT NULL</td></tr>
+      <tr><td class="col">contenido</td><td>NVARCHAR(MAX) NOT NULL</td></tr>
+      <tr><td class="col">hash</td><td>CHAR(64) NOT NULL</td></tr>
+      <tr><td class="col">origen</td><td>CHECK registro/importacion/descartada</td></tr>
+      <tr><td class="col">nota</td><td>NVARCHAR(1000) NULL</td></tr>
+      <tr><td class="col">fecha_creacion</td><td>DATETIME2(3)</td></tr>
+      <tr><td class="col">id_usuario</td><td>INT NULL</td></tr>
+    </table>
+  </div>
+
+  <div class="tabla accent">
+    <h2>sql.conocimiento_relaciones (ADR-00003)</h2>
+    <table>
+      <tr class="pk"><td class="col">id_relacion</td><td>BIGINT IDENTITY — PK</td></tr>
+      <tr class="fk"><td class="col">id_origen</td><td>BIGINT NOT NULL — FK sql.conocimiento (CASCADE)</td></tr>
+      <tr class="fk"><td class="col">id_destino</td><td>BIGINT NOT NULL — FK sql.conocimiento (sin cascada) · CHECK &lt;&gt; id_origen</td></tr>
+      <tr><td class="col">tipo</td><td>NVARCHAR(30) DEFAULT relacionada — CHECK relacionada/usa/alimenta/fk/documenta · UNIQUE (id_origen, id_destino, tipo)</td></tr>
+      <tr><td class="col">motivo</td><td>NVARCHAR(1000) NULL</td></tr>
+      <tr><td class="col">fecha_creacion</td><td>DATETIME2(3) DEFAULT SYSUTCDATETIME()</td></tr>
+      <tr><td class="col">id_usuario_creacion</td><td>INT NULL</td></tr>
+    </table>
+  </div>
+
+  <div class="tabla">
+    <h2>sql.consultas_aprendidas (por perfil)</h2>
+    <table>
+      <tr class="pk"><td class="col">id_consulta_aprendida</td><td>BIGINT IDENTITY — PK</td></tr>
+      <tr><td class="col">id_usuario</td><td>INT NOT NULL — UNIQUE (id_usuario, base_datos, hash)</td></tr>
+      <tr><td class="col">base_datos</td><td>NVARCHAR(128) NOT NULL</td></tr>
+      <tr><td class="col">titulo</td><td>NVARCHAR(300) NOT NULL</td></tr>
+      <tr><td class="col">proposito</td><td>NVARCHAR(1000) NULL</td></tr>
+      <tr><td class="col">sql_texto</td><td>NVARCHAR(MAX) NOT NULL</td></tr>
+      <tr><td class="col">hash</td><td>CHAR(64) NOT NULL — SQL normalizado</td></tr>
+      <tr><td class="col">tablas</td><td>NVARCHAR(1000) NULL</td></tr>
+      <tr><td class="col">etiquetas</td><td>NVARCHAR(500) NULL</td></tr>
+      <tr><td class="col">usos</td><td>INT NOT NULL DEFAULT 1</td></tr>
+      <tr><td class="col">ultimas_filas</td><td>INT NULL</td></tr>
+      <tr><td class="col">ultimo_resultado</td><td>NVARCHAR(4000) NULL</td></tr>
+      <tr><td class="col">id_conexion</td><td>BIGINT NULL</td></tr>
+      <tr><td class="col">origen</td><td>NVARCHAR(20) DEFAULT agente</td></tr>
+      <tr><td class="col">fecha_primer_uso</td><td>DATETIME2(3)</td></tr>
+      <tr><td class="col">fecha_ultimo_uso</td><td>DATETIME2(3)</td></tr>
+    </table>
+  </div>
+
+  <div class="tabla">
+    <h2>sql.bitacora (historial por perfil)</h2>
+    <table>
+      <tr class="pk"><td class="col">id_bitacora</td><td>BIGINT IDENTITY — PK</td></tr>
+      <tr><td class="col">id_usuario</td><td>INT NOT NULL — UNIQUE (id_usuario, hash)</td></tr>
+      <tr><td class="col">tipo</td><td>CHECK lectura/resultado/snapshot/cambio/drift/evento/bandeja</td></tr>
+      <tr><td class="col">base_datos</td><td>NVARCHAR(128) NULL</td></tr>
+      <tr><td class="col">objeto</td><td>NVARCHAR(256) NULL</td></tr>
+      <tr><td class="col">referencia</td><td>NVARCHAR(100) NULL</td></tr>
+      <tr><td class="col">titulo</td><td>NVARCHAR(300) NOT NULL</td></tr>
+      <tr><td class="col">contenido</td><td>NVARCHAR(MAX) NOT NULL</td></tr>
+      <tr><td class="col">hash</td><td>CHAR(64) NOT NULL</td></tr>
+      <tr><td class="col">fecha_evento</td><td>DATETIME2(3) NOT NULL</td></tr>
+      <tr><td class="col">fecha_creacion</td><td>DATETIME2(3)</td></tr>
+    </table>
+  </div>
 </div>
 
 <div class="rel">
   <strong>Relaciones</strong>
   <ul>
     <li><code>sql.conexiones 1 — N sql.accesos</code> (CASCADE): máximo 2 accesos por conexión, uno por tipo.</li>
-    <li><code>sql.conexiones 1 — N sql.consultas</code> (RESTRICT): una conexión con bandeja no se borra; se desactiva.</li>
+    <li><code>sql.consultas.id_conexion</code> guarda el id de la conexión; desde <code>sql/0002</code> las conexiones viven en el archivo cifrado y no hay FK.</li>
     <li><code>sql.consultas 1 — N sql.consulta_versiones</code> (CASCADE) y <code>1 — N sql.consulta_mensajes</code> (CASCADE).</li>
     <li>Índices: <code>IX_sql_consultas_estado_fecha</code>, <code>IX_sql_consultas_conexion</code>, <code>IX_sql_consulta_mensajes_consulta_fecha</code>.</li>
-    <li>Semillas del mismo script: módulo de configuración <code>sql</code> en <code>config.modulos</code> y permisos <code>sql.ver</code>, <code>sql.gestionar</code>, <code>sql.ejecutar</code> en la base hermana de permisos (sin asignar a roles).</li>
+    <li><code>sql.conocimiento 1 — N sql.conocimiento_versiones</code> (CASCADE).</li>
+    <li><code>sql.conocimiento N — N sql.conocimiento</code> por <code>sql.conocimiento_relaciones</code>: cascada solo desde <code>id_origen</code> (SQL Server no admite dos rutas de cascada); el conocimiento no se borra, se desactiva. Las conexiones «menciona» no se guardan: se calculan del contenido.</li>
+    <li><code>sql.consultas_aprendidas</code> y <code>sql.bitacora</code> no tienen FK: se filtran por <code>id_usuario</code> (perfil de la API key o del JWT).</li>
+    <li>Semillas de <code>sql/0001</code>: módulo de configuración <code>sql</code> en <code>config.modulos</code> y permisos <code>sql.ver</code>, <code>sql.gestionar</code>, <code>sql.ejecutar</code> en la base hermana de permisos (sin asignar a roles).</li>
   </ul>
 </div>
 </body>

@@ -54,7 +54,7 @@ ADR: `decisiones/00002_mcp-sql-lefarma-y-memoria-en-servidor.md`
 - [x] Candado de solo lectura en el MCP: `sql_query` rechaza cualquier escritura con un error que manda al buzón (`SoloLectura.cs`), probado contra pruebas con UPDATE, dos sentencias, WITH…DELETE y SELECT INTO. El validador de la API suma UPDATETEXT, WRITETEXT, DENY, ENABLE/DISABLE, SETUSER y CHECKPOINT (falta publicarlo).
 - [x] Sección «MCP sql-lefarma» en `AGENTS.md` y README del MCP con prompt de instalación.
 - [x] Publicado en `%LOCALAPPDATA%\Programs\sql-lefarma\sql-lefarma.exe` y registrado en Claude Code (alcance usuario) y OpenCode.
-- [ ] Desactivar `sql-server-local`: espera a que existan conexiones para 192.168.1.5 (Artricenter_Produccion, Artricenter_ProduccionDev, Asistencias, IOAC) y para LefarmaDev, AsokamDev y AsistenciasDev. La conexión «Lefarma» (192.168.4.6) solo alcanza Lefarma, Asokam, LefarmaDev2 y CoreDB.
+- [ ] Desactivar `sql-server-local`. Claude Code ya usa solo `sql-lefarma` (2026-12-15, a pedido de la persona); OpenCode sigue igual. Para el resto espera a que existan conexiones para 192.168.1.5 (Artricenter_Produccion, Artricenter_ProduccionDev, Asistencias, IOAC) y para LefarmaDev, AsokamDev y AsistenciasDev. La conexión «Lefarma» (192.168.4.6) solo alcanza Lefarma, Asokam, LefarmaDev2 y CoreDB.
 - [x] Skill `sql-server-query` y conocimiento global con la regla de transición: `sql-lefarma` para las bases con conexión en la pantalla; `sql-server-local` para el resto mientras tanto.
 
 ## Requiere a la persona
