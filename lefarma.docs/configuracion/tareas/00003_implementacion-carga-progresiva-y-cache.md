@@ -2,9 +2,11 @@
 
 > Vinculada a: [[decisiones/00003_carga-progresiva-y-cache-frontend]]
 >
-> **Estado (2026-12-14)**: frontend y backend implementados y compilando; carga
-> progresiva y precompresión verificadas en navegador y con tests de
-> integración. **Falta** aplicar el script 0007 y probar la limpieza de punta a punta.
+> **Estado (2026-12-15)**: publicado en pruebas (1.32.0-rc.1, hoy 1.32.0-rc.2) con
+> el script 0007 aplicado en su base Lefarma. En pruebas el login carga igual
+> en red rápida y 24 % más rápido en red lenta. **Falta**: probar la pantalla con
+> una sesión autorizada y correr los casos de integración que tocan la base
+> cuando vuelva a conectar el login de `appsettings.Development.json`.
 > Desde el 14-dic-2026 todo queda en una sola base (Lefarma): se reutiliza el
 > permiso `configuracion.update` y se retiró el script 0008 de Asokam.
 
@@ -49,7 +51,8 @@
 - [x] Script `lefarma.database/configuracion/0007_20261214-1711_configuracion_cache-limpiezas.lefarma.sql`
       (idempotente, CHECKs, índice filtrado, rollback comentado).
 - [x] Sin script de Asokam: se reutiliza `configuracion.update` (se retiró 0008).
-- [ ] **Aplicar 0007 en `Lefarma` del servidor de pruebas** (5073).
+- [x] Aplicar 0007 en `Lefarma` del servidor de pruebas (5073) — lo ejecutó
+      Brandom el 15-dic-2026; `/api/version` responde `epocaCache: 0`.
 - [ ] Aplicar 0007 en `Lefarma` del servidor productivo antes de publicar en producción.
 
 ## Fase 5 — Backend
@@ -77,10 +80,24 @@
 - [ ] Probar con sesión autorizada: limpiar global, limpiar usuario conectado
       (Enviada → Aplicada) y desconectado (Pendiente → Aplicada al entrar).
 
-## Fase 8 — Pruebas pendientes con la tabla aplicada
+## Fase 8 — Publicación en pruebas y pruebas
 
-- [ ] Integración: `limpiar` sin permiso → 403.
-- [ ] Integración: con permiso inserta y la época sube.
-- [ ] Integración: época por usuario = máx(global, personal).
-- [ ] Integración: el acuse solo marca limpiezas del propio usuario.
-- [ ] Test adversarial con otro agente en contexto nuevo.
+- [x] Publicado en pruebas: 1.32.0-rc.1 (15-dic-2026); gzip servido, `.gz`
+      directo → 404, `/api/version` con `epocaCache`.
+- [x] Medición antes/después en pruebas con Playwright (frío, caliente, red
+      lenta): ver Validación del ADR.
+- [x] `Configuracion/CacheUsuariosTests.cs` escrito (10 casos, API y bases
+      reales): 401 sin sesión, 403 sin `configuracion.update`, validaciones,
+      época por usuario = máx(global, personal), acuse solo del propio usuario,
+      aviso SSE al conectado, época global en `/api/version`.
+- [ ] Correr los 5 casos que tocan la base: hoy fallan con «Login failed for
+      user 'coreapi'» (mismo bloqueo que `ApiKeysPersonalesTests`); los 5 sin base
+      pasan.
+- [x] Test adversarial con otro agente en contexto nuevo (15-dic-2026): 12
+      hallazgos; 10 corregidos (ver Validación del ADR), 2 aceptados sin cambio.
+- [x] Correcciones con prueba: `ArchivosPrecomprimidosTests` (15 casos, pasan;
+      `//assets/x.gz` → 404 y `Vary` sin comprimir), `CacheUsuariosTests`
+      (`reiniciar` y restauración de pendientes reales) y
+      `tests/cache-limpieza.spec.ts` (Playwright, 3 casos, pasan).
+- [ ] Probar la pantalla con sesión autorizada en pruebas tras publicar las
+      correcciones.

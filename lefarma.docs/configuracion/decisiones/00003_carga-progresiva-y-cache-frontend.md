@@ -1,6 +1,6 @@
 ---
 fecha_creacion: 2026-12-14 17:11
-fecha_modificacion: 2026-12-14 18:10
+fecha_modificacion: 2026-12-15 14:55
 resumen: Carga progresiva del frontend (login ligero con 3 archivos, precarga en segundo plano del armazón y de las apps permitidas mientras se escribe la contraseña, sin Service Worker por ser HTTP sin TLS), assets precomprimidos con gzip 9 en el build y servidos por un middleware, y pantalla Configuración → Caché de usuarios con limpieza global o por usuario: el servidor numera cada limpieza (época) en config.cache_limpiezas, la avisa por SSE (cache.limpiar) y el navegador borra sus datos temporales, conserva sesión y preferencias, confirma y recarga en el siguiente cambio de pantalla.
 ---
 
@@ -125,8 +125,11 @@ vez en el build con nivel 9 da archivos más chicos que el nivel Fastest dinámi
 y quita ese trabajo al IIS en cada petición.
 
 **Reglas de seguridad.**
-- El `.gz` no se puede pedir directo (404): son copias internas.
+- El `.gz` no se puede pedir directo (404): son copias internas. `//assets/…`
+  se normaliza a `/assets/…` antes de aplicar la regla.
 - `gzip;q=0` gana sobre `*` (RFC 9110 §12.5.3).
+- `Vary: Accept-Encoding` va también en la respuesta sin comprimir, para que un
+  proxy no sirva a todos la variante que guardó primero.
 - La existencia se consulta en `WebRootFileProvider`, que no permite salir de
   `wwwroot` con `..`.
 
@@ -162,7 +165,7 @@ abierto cada 5 minutos.
 | Método | Ruta | Permiso | Qué hace |
 |---|---|---|---|
 | GET | `/api/version` | anónimo | `{ version, epocaCache }` (época global), `no-store` |
-| POST | `/api/configuracion/cache/sincronizar` | sesión | Recibe `epocaLocal`; marca `fecha_aplicacion` de las limpiezas propias ≤ esa época; devuelve la época vigente de la persona |
+| POST | `/api/configuracion/cache/sincronizar` | sesión | Recibe `epocaLocal`; marca `fecha_aplicacion` de las limpiezas propias ≤ esa época; devuelve la época vigente de la persona. Si `epocaLocal` es mayor que cualquier limpieza registrada (tabla recreada, base restaurada) no confirma nada y responde `reiniciar: true` |
 | GET | `/api/configuracion/cache/estado` | `configuracion.update` | Versión, época global, conexiones activas, usuarios activos con conexión y última limpieza personal |
 | GET | `/api/configuracion/cache/historial?maximo=100` | `configuracion.update` | Últimas limpiezas (1–500) |
 | POST | `/api/configuracion/cache/limpiar` | `configuracion.update` | `{ alcance, idUsuario?, motivo? }`: inserta y avisa por SSE |
@@ -180,17 +183,25 @@ abierto cada 5 minutos.
 
 ## Fase 6 — Limpieza en el navegador
 
-**Qué.** `src/shared/version/limpiezaCache.ts`:
+**Qué.** `src/shared/version/limpiezaCache.ts` y `limpiezaAlArrancar.ts`:
 
 1. La época llega por `/api/version` (sin sesión), por `sincronizar` (con sesión)
    o por el evento SSE `cache.limpiar` (al instante).
-2. Primera vez en este navegador (sin `lefarma:cache-epoca`): solo se guarda, no
-   hay nada viejo que limpiar.
+2. Un navegador sin `lefarma:cache-epoca` cuenta como época 0: puede traer datos
+   de antes de que existiera la limpieza (todos, el día que se publique).
 3. Si la época del servidor es mayor que la local, queda **pendiente**.
-4. En el siguiente cambio de pantalla (`recargarSiHayVersionNueva`):
-   borra `localStorage` salvo la lista blanca, guarda la época (si no puede
-   guardarla no recarga, para evitar recargas en bucle), envía el acuse con un
-   tope de 1.5 s y recarga.
+4. Se aplica al arrancar si la persona todavía no tocó ninguna tecla ni hizo clic
+   (así llega aunque un dato dañado impida navegar) o, si ya empezó a capturar,
+   en el siguiente cambio de pantalla (`recargarSiHayVersionNueva`):
+   - si otra pestaña ya la aplicó (comparten `localStorage`), no hace nada;
+   - si no hay claves temporales (navegador nuevo), solo guarda la época;
+   - si no, guarda la época, deja una marca en `sessionStorage` y recarga. Si no
+     puede guardar la época no recarga, para evitar recargas en bucle.
+5. Al arrancar la página nueva, `limpiezaAlArrancar.ts` (primera importación de
+   `main.tsx`) borra `localStorage` salvo la lista blanca **antes** de que los
+   stores lo lean; así ninguno vuelve a escribir su copia vieja.
+6. El acuse lo hace el siguiente `sincronizar` (al entrar), con la época ya
+   guardada: el servidor solo confirma lo que este navegador aplicó.
 
 **Inventario de `localStorage` (14-dic-2026).**
 
@@ -209,6 +220,7 @@ abierto cada 5 minutos.
 | `lefarma:cache-epoca` | limpieza | Sí | Época aplicada |
 | `lefarma.configuracion.v1` | `configuracionStore` | **No** | Copia de variables del servidor; se vuelve a pedir |
 | `lefarma:precarga-grupos` | precarga | **No** | Se recalcula al entrar |
+| `notification-store` | `store/notificationStore.ts` (zustand) | **No** | Copia de notificaciones; se vuelve a pedir |
 | `documents` | `apps/sigma/lib/documents.ts` | **No** | Sin uso en el código |
 | Cualquier clave nueva | — | **No** | Temporal por omisión |
 
@@ -247,10 +259,10 @@ sequenceDiagram
     API-->>N: SSE cache.limpiar { epoca }
     API-->>P: Enviada / Pendiente
     Note over N: época > local → pendiente
-    N->>N: siguiente cambio de pantalla: borra temporales
+    N->>N: al arrancar o en el siguiente cambio de pantalla:<br/>guarda la época y recarga
+    N->>N: al arrancar, antes de los stores: borra temporales
     N->>API: POST /sincronizar { epocaLocal }
     API->>BD: fecha_aplicacion = ahora
-    N->>N: recarga a la versión publicada
     Note over N,API: Si X no estaba conectado, al entrar<br/>/sincronizar devuelve la época y se aplica igual
 ```
 
@@ -266,8 +278,39 @@ sequenceDiagram
   `Vary`); sin gzip, el original de 380 KB; `..` y `.gz` directo → 404.
 - Integración: `Lefarma.IntegrationTests/Infraestructura/ArchivosPrecomprimidosTests.cs`
   (12 casos sobre el pipeline real de `Program.cs`).
-- Pendiente con el script aplicado y el permiso asignado: limpiar global y por
-  usuario de punta a punta (SSE, acuse, «Pendiente» → «Aplicada»).
+- Integración: `Lefarma.IntegrationTests/Configuracion/CacheUsuariosTests.cs`
+  (API y bases reales; cubre 401/403, validaciones, época por usuario, acuse
+  solo del propio usuario, aviso SSE al conectado y época global en
+  `/api/version`). Los casos que tocan la base esperan a que el login de
+  `appsettings.Development.json` vuelva a conectar.
+- Navegador: `lefarma.frontend/tests/cache-limpieza.spec.ts` (Playwright sobre el
+  build de producción con `vite preview`, 3 casos: limpia al arrancar y conserva
+  la lista blanca, no repite una época ya aplicada, espera el cambio de pantalla
+  si la persona ya escribe). Pasan los 3.
+- Prueba adversarial (15-dic-2026, otro agente sin el contexto del autor): 12
+  hallazgos. Corregidos: navegador sin época que se saltaba la limpieza y daba
+  un acuse falso; pantalla en blanco si fallaba un chunk durante la precarga
+  (`EVENTO_PANTALLA_NO_CARGO`); limpieza que solo llegaba al navegar y stores
+  que reescribían lo borrado (borrado al arrancar); época local mayor que la
+  tabla (`reiniciar`); `//assets/x.gz`; `Vary` sin comprimir; doble limpieza con
+  dos pestañas; `/api/version` con error que omitía `sincronizar`; recarga 1.5 s
+  después de pintar; pruebas que alteraban limpiezas reales. Sin cambio:
+  `estado` lee toda la tabla de limpiezas personales (es chica) y el ETag de la
+  respuesta `br` dinámica (previo a este cambio).
+- Pruebas (`http://200.94.77.190:5073/`, 15-dic-2026, Playwright, medianas hasta
+  que el login se puede usar):
+
+  | Escenario | 1.31.0-rc.2 | 1.32.0-rc.1 |
+  |---|---|---|
+  | Navegador vacío, red real (7 y 11 corridas) | 168 ms | 175 ms |
+  | Navegador con caché | 31 ms | 32 ms |
+  | Red lenta simulada (5 Mbps, 100 ms) | 950 ms | 726 ms (−24 %) |
+  | Datos del login | 410 KB | 271 KB (−34 %) |
+
+  En la red de la oficina la diferencia (+7 ms) cae dentro de la variación entre
+  corridas; la mejora se nota en conexiones lentas.
+- Pendiente con sesión autorizada: limpiar global y por usuario desde la
+  pantalla (SSE, acuse, «Pendiente» → «Aplicada»).
 
 ## Consequences
 
