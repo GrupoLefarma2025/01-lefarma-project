@@ -100,14 +100,14 @@ Se conservan los nombres para que las skills y los agentes no cambien de hábito
 
 El MCP exige que el SQL y el rollback de la bandeja empiecen con `USE <base>;`: las conexiones ya no fijan una base.
 
-`sql_change` (aplicar/revertir directo) desaparece: toda escritura va a la Bandeja y la ejecuta una persona.
+`sql_change` (aplicar/revertir directo) desaparece: toda escritura va a la Bandeja y la ejecuta una persona. `sql_query` valida en el propio MCP que el SQL sea un solo SELECT o WITH sin escrituras y, si no, responde con error y manda al buzón (`sql_queue_add`) sin llamar a la API; la API repite la validación y corre con la credencial de solo lectura en una transacción que se revierte.
 
 ## 6. Migración y reorganización
 
 Comando del mismo ejecutable, en dos pasos:
 
 1. `sql-lefarma migrar --ensayo`: lee wiki, bitácora y bandeja local; normaliza; deduplica; detecta contradicciones; escribe un paquete y un reporte local. No sube nada.
-2. `sql-lefarma migrar --aplicar`: sube el paquete por lotes a `POST conocimiento/importar` y `POST bandeja/importar`. Idempotente por hash: repetirlo no duplica.
+2. `sql-lefarma migrar --aplicar`: sube el paquete por lotes a `POST memoria/importar` y `POST bandeja/importar`. Idempotente por hash: repetirlo no duplica.
 
 Reglas de reorganización:
 
@@ -116,7 +116,7 @@ Reglas de reorganización:
 - Consultas: misma base y mismo SQL normalizado se fusionan (suma de usos, primera y última fecha).
 - Snapshots: historial de la ficha de la tabla; idénticos se descartan.
 - Contradicciones (descripciones distintas del mismo objeto, mismo título con SQL distinto): reporte lado a lado con sugerencia; nada en conflicto se sube hasta que la persona elige. Lo no elegido queda como versión.
-- Bandeja local (167 elementos): entra a la Bandeja de la pantalla con su estado original y sus versiones; nada se ejecuta.
+- Bandeja local (169 elementos): entra a la Bandeja de la pantalla con su estado original y sus versiones; nada se ejecuta.
 
 ## 7. Instrucciones para cualquier agente
 
