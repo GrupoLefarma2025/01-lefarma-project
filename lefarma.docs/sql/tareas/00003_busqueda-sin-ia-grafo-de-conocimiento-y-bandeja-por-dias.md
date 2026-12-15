@@ -31,7 +31,7 @@ ADR: `decisiones/00003_busqueda-sin-ia-grafo-de-conocimiento-y-bandeja-por-dias.
 ## Grafo del conocimiento
 
 - [x] Script `lefarma.database/sql/0006_20261215-1700_sql_conocimiento-relaciones.lefarma.sql` con rollback.
-- [ ] Ejecutar `sql/0006` en Lefarma (persona, coreapi/dbo).
+- [x] Ejecutar `sql/0006` en Lefarma (persona, coreapi/dbo), 2026-12-15.
 - [x] Entidad y configuración EF `SqlConocimientoRelacion`; `GET api/sql/conocimiento/grafo` (`sql.ver`) con nodos activos, conexiones manuales y menciones calculadas, en caché hasta que cambie el conocimiento o una relación. Sin la tabla, el grafo muestra solo menciones.
 - [x] `POST api/sql-agente/conocimiento/relaciones` y `POST …/relaciones/{id}/quitar` (`sql.gestionar`); quitar exige motivo, borra la fila y deja un evento en el historial.
 - [x] La ficha trae sus relaciones (entrantes, salientes, manuales y menciones).
@@ -41,11 +41,11 @@ ADR: `decisiones/00003_busqueda-sin-ia-grafo-de-conocimiento-y-bandeja-por-dias.
 
 - [x] `sql_search_queries`, `sql_update_learned_query`, `sql_link_knowledge`, `sql_unlink_knowledge`; descripciones de `sql_search_knowledge`, `sql_get_knowledge` y `sql_recent_history` e instrucciones del servidor actualizadas.
 - [x] README del MCP y sección de `AGENTS.md` con las herramientas nuevas.
-- [ ] Volver a publicar `sql-lefarma.exe` en `%LOCALAPPDATA%\Programs\sql-lefarma` (con Claude Code cerrado: el ejecutable queda bloqueado mientras corre).
+- [x] `sql-lefarma.exe` vuelto a publicar en `%LOCALAPPDATA%\Programs\sql-lefarma` (2026-12-15): el anterior, en uso, se renombró a `sql-lefarma.anterior-20261215-162528.exe` y el nuevo responde por stdio con 18 herramientas. Cada cliente lo toma al reconectar el MCP.
 
 ## Verificación
 
 - [x] Frontend: `tsc`, `eslint` de los archivos tocados sin errores nuevos y `npm run build`.
 - [x] Backend y MCP compilan sin errores.
 - [x] `SqlMemoriaPerfilTests` 7/7 (la búsqueda ya no usa `Collate` con el proveedor en memoria).
-- [ ] Publicar en pruebas cuando la persona lo pida, después de ejecutar `sql/0006`.
+- [x] Publicado en pruebas 1.33.0-rc.1 (2026-12-15, run `20261215-222115-e75a5670`): versión, frontend y rutas nuevas (401 sin credencial) verificados.
