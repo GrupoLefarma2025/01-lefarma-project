@@ -3,6 +3,9 @@ import { CheckCircle2, Clock, HardDriveDownload, Loader2, RefreshCw, Search, Use
 import { toast } from 'sonner';
 import { usePageTitle } from '@/hooks/usePageTitle';
 import { toApiError } from '@/utils/errors';
+import { useAuthStore } from '@/shared/auth/authStore';
+import { recargarSiHayVersionNueva } from '@/shared/version/deteccionVersion';
+import { recibirEpocaDelServidor, sincronizarEpocaConServidor } from '@/shared/version/limpiezaCache';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -46,7 +49,7 @@ function fecha(valor: string | null | undefined): string {
 
 type Destino = { alcance: 'global' } | { alcance: 'usuario'; usuario: UsuarioCache };
 
-function EstadoLimpieza({ limpieza }: { limpieza: LimpiezaCache | null }) {
+function EstadoLimpieza({ limpieza, conectado }: { limpieza: LimpiezaCache | null; conectado?: boolean }) {
   if (!limpieza) return <span className="text-xs text-muted-foreground">Nunca</span>;
   if (limpieza.alcance === 'global') return <span className="text-xs text-muted-foreground">—</span>;
 
@@ -60,13 +63,15 @@ function EstadoLimpieza({ limpieza }: { limpieza: LimpiezaCache | null }) {
       ) : (
         <Badge variant="outline" className="w-fit gap-1 border-amber-500/40 text-amber-700 dark:text-amber-400">
           <Clock className="h-3 w-3" />
-          Pendiente
+          {conectado ? 'Enviada' : 'Pendiente'}
         </Badge>
       )}
       <span className="text-xs text-muted-foreground">
         {limpieza.fechaAplicacion
           ? `el ${fecha(limpieza.fechaAplicacion)}`
-          : `ordenada el ${fecha(limpieza.fechaCreacion)}`}
+          : conectado
+            ? `se aplica al cambiar de pantalla · ${fecha(limpieza.fechaCreacion)}`
+            : `se aplicará al entrar · ${fecha(limpieza.fechaCreacion)}`}
       </span>
     </div>
   );
@@ -123,8 +128,8 @@ export function CachePage() {
   }, []);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- carga inicial; setState ocurre tras el await
-    void cargarEstado(true);
+    // Primero el acuse de este navegador, para que su propia fila salga al día.
+    void sincronizarEpocaConServidor().finally(() => cargarEstado(true));
     // La conexión y el acuse de cada usuario cambian solos: se refresca en silencio.
     const intervalo = window.setInterval(() => {
       if (document.visibilityState === 'visible') void cargarEstado(false);
@@ -155,13 +160,18 @@ export function CachePage() {
     if (!destino) return;
     setEnviando(true);
     try {
-      const { mensaje } = await limpiarCache({
+      const { mensaje, limpieza } = await limpiarCache({
         alcance: destino.alcance,
         idUsuario: destino.alcance === 'usuario' ? destino.usuario.idUsuario : undefined,
         motivo: motivo.trim() || undefined,
       });
       toast.success(mensaje);
       setDestino(null);
+      // Quien se limpia a sí mismo está aquí, sin captura a medias: se aplica ya.
+      if (destino.alcance === 'usuario' && destino.usuario.idUsuario === useAuthStore.getState().user?.id) {
+        recibirEpocaDelServidor(limpieza.idCacheLimpieza);
+        recargarSiHayVersionNueva();
+      }
       await cargarEstado(false);
       if (historial) void cargarHistorial();
     } catch (error) {
@@ -299,7 +309,7 @@ export function CachePage() {
                         <Conexion conectado={usuario.conectado} />
                       </TableCell>
                       <TableCell>
-                        <EstadoLimpieza limpieza={usuario.ultimaLimpieza} />
+                        <EstadoLimpieza limpieza={usuario.ultimaLimpieza} conectado={usuario.conectado} />
                       </TableCell>
                       <TableCell className="text-right">
                         <Button
