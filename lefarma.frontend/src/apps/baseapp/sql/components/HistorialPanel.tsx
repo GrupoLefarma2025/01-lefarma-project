@@ -1,8 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ChevronDown, ChevronRight, Loader2, Search } from 'lucide-react';
+import { ChevronDown, ChevronRight, Loader2, Search, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { listarBitacora, listarConsultasAprendidas, mensajeErrorSql, type FuenteMemoriaSql } from '../services/sqlApi';
@@ -53,9 +52,14 @@ export function HistorialPanel({ fuente = {}, nombres }: HistorialPanelProps) {
     };
   }, [clave, buscar, todos, idUsuario]);
 
+  useEffect(() => {
+    const espera = setTimeout(() => setBuscar(texto.trim()), 350);
+    return () => clearTimeout(espera);
+  }, [texto]);
+
   const enviar = (evento: FormEvent) => {
     evento.preventDefault();
-    setBuscar(texto);
+    setBuscar(texto.trim());
   };
 
   const alternar = (id: string) => setAbierto((actual) => (actual === id ? null : id));
@@ -64,19 +68,39 @@ export function HistorialPanel({ fuente = {}, nombres }: HistorialPanelProps) {
 
   return (
     <div className="space-y-4">
-      <form onSubmit={enviar} className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-64 flex-1">
-          <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+      <div className="flex flex-col items-center gap-3 px-2 pb-2 pt-6">
+        <h3 className="text-xl font-semibold tracking-tight">¿Qué consulta buscas?</h3>
+        <form onSubmit={enviar} className="relative w-full max-w-2xl">
+          <Search className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
           <Input
+            autoFocus
             value={texto}
             onChange={(e) => setTexto(e.target.value)}
-            placeholder="Buscar por título, tabla, base o SQL"
-            className="pl-8"
+            placeholder="saldo de proveedores, facturas canceladas, dbo.Pedidos…"
+            className="h-12 rounded-full pl-12 pr-12 text-base shadow-sm"
           />
-        </div>
-        <Button type="submit" variant="outline">Buscar</Button>
-        {cargando ? <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" /> : null}
-      </form>
+          {cargando ? (
+            <Loader2 className="absolute right-4 top-1/2 h-5 w-5 -translate-y-1/2 animate-spin text-muted-foreground" />
+          ) : texto ? (
+            <button
+              type="button"
+              aria-label="Limpiar búsqueda"
+              onClick={() => {
+                setTexto('');
+                setBuscar('');
+              }}
+              className="absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          ) : null}
+        </form>
+        <p className="text-center text-xs text-muted-foreground">
+          {buscar
+            ? `${consultas.length + bitacora.length} resultados para «${buscar}», del más parecido al menos parecido.`
+            : 'Busca por título, propósito, tabla, base o el SQL. No importan acentos, plurales ni el orden de las palabras.'}
+        </p>
+      </div>
 
       <Tabs defaultValue="consultas">
         <TabsList>

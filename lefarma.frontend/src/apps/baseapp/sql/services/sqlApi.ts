@@ -16,6 +16,7 @@ import type {
   SqlConexion,
   SqlConexionPayload,
   SqlConocimiento,
+  SqlConocimientoGrafo,
   SqlConocimientoResumen,
   SqlConsultaAprendida,
   SqlConsultaDetalle,
@@ -379,6 +380,13 @@ export async function obtenerConocimiento(id: number): Promise<SqlConocimiento> 
     timeout: TIMEOUT_MS,
   });
   return desenvuelve(respuesta);
+}
+
+export async function obtenerGrafoConocimiento(): Promise<SqlConocimientoGrafo> {
+  const respuesta = await apiClient.get<ApiResponse<SqlConocimientoGrafo>>(`${BASE}/conocimiento/grafo`, {
+    timeout: TIMEOUT_MS,
+  });
+  return desenvuelve(respuesta) ?? { nodos: [], enlaces: [] };
 }
 
 export async function listarUsuariosSql(): Promise<SqlUsuarioConDatos[]> {

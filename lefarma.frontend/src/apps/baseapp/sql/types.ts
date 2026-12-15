@@ -291,6 +291,44 @@ export interface SqlConocimiento {
   fechaModificacion: string;
   idUsuarioModificacion: number | null;
   versiones: SqlConocimientoVersion[];
+  relaciones: SqlConocimientoRelacion[];
+}
+
+export interface SqlConocimientoNodo {
+  idConocimiento: number;
+  tipo: string;
+  baseDatos: string;
+  esquema: string;
+  objeto: string;
+  titulo: string;
+  grado: number;
+}
+
+export interface SqlConocimientoEnlace {
+  origen: number;
+  destino: number;
+  tipo: string;
+  automatica: boolean;
+  idRelacion: number | null;
+  motivo: string | null;
+  idUsuario: number | null;
+  fecha: string | null;
+}
+
+export interface SqlConocimientoGrafo {
+  nodos: SqlConocimientoNodo[];
+  enlaces: SqlConocimientoEnlace[];
+}
+
+export interface SqlConocimientoRelacion {
+  idRelacion: number | null;
+  tipo: string;
+  automatica: boolean;
+  direccion: 'sale' | 'entra';
+  ficha: SqlConocimientoNodo;
+  motivo: string | null;
+  idUsuario: number | null;
+  fecha: string | null;
 }
 
 export interface SqlUsuarioConDatos {
