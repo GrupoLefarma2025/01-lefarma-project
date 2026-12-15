@@ -9,7 +9,7 @@ namespace SqlLefarma.Mcp;
 public sealed class HerramientasConsulta(ApiLefarma api)
 {
     [McpServerTool(Name = "sql_list_environments", ReadOnly = true, Idempotent = true, OpenWorld = false)]
-    [Description("Primer paso. Devuelve a quién pertenece la API key (tu perfil) y las conexiones SQL activas: id, nombre, ambiente, si es productiva, proyecto y si tiene credencial de lectura. Nunca devuelve credenciales. Las demás herramientas piden la conexión por id o por nombre.")]
+    [Description("Primer paso. Devuelve a quién pertenece la API key (tu perfil) y las conexiones SQL activas: id, nombre, base de datos principal, ambiente, si es productiva, proyecto y si tiene credencial de lectura. Nunca devuelve credenciales. Las demás herramientas piden la conexión por id o por nombre.")]
     public async Task<string> ListarAmbientes(CancellationToken ct = default)
     {
         var yo = await api.GetAsync("yo", ct);
@@ -20,6 +20,7 @@ public sealed class HerramientasConsulta(ApiLefarma api)
             {
                 ["id"] = c["idConexion"]?.DeepClone(),
                 ["nombre"] = c["nombre"]?.DeepClone(),
+                ["baseDatos"] = c["baseDatos"]?.DeepClone(),
                 ["ambiente"] = c["ambiente"]?.DeepClone(),
                 ["esProductivo"] = c["esProductivo"]?.DeepClone(),
                 ["proyecto"] = c["proyecto"]?.DeepClone(),
@@ -39,9 +40,9 @@ public sealed class HerramientasConsulta(ApiLefarma api)
     [Description("Consulta de solo lectura en la base viva: un solo SELECT o WITH, sin USE ni SELECT INTO. Corre con la credencial de solo lectura de la conexión, dentro de una transacción que se revierte y con tope de filas. Queda guardada en tus consultas aprendidas y en tu historial. Prohibido modificar: si el SQL trae INSERT, UPDATE, DELETE, MERGE, DDL, EXEC u otra escritura, devuelve error sin tocar la base; toda modificación pasa por el buzón con sql_queue_add.")]
     public async Task<string> Consultar(
         [Description("Conexión: id o nombre exacto (sql_list_environments).")] string connection,
-        [Description("Base de datos donde corre la consulta.")] string database,
         [Description("Un solo SELECT o WITH.")] string query,
         [Description("Qué se busca y para qué servirá; se guarda en la memoria. Mínimo 5 caracteres.")] string purpose,
+        [Description("Base de datos donde corre la consulta. Si se omite, usa la base principal de la conexión.")] string? database = null,
         [Description("Qué esperas encontrar (opcional).")] string? expectation = null,
         [Description("Máximo de filas, de 1 a 1000.")] int max_rows = 200,
         CancellationToken ct = default)
@@ -69,16 +70,23 @@ public sealed class HerramientasConsulta(ApiLefarma api)
     [Description("Describe una tabla o vista desde la base viva: columnas (tipo, nulos, identidad, PK, FK y valor por defecto) e índices con sus filas, junto con su ficha de conocimiento si ya existe. Si no hay ficha y descubres para qué sirve, guárdala con sql_record_knowledge.")]
     public async Task<string> DescribirTabla(
         [Description("Conexión: id o nombre exacto (sql_list_environments).")] string connection,
-        [Description("Base de datos de la tabla.")] string database,
         [Description("Tabla o vista: esquema.tabla, o solo tabla para dbo.")] string table,
+        [Description("Base de datos de la tabla. Si se omite, usa la base principal de la conexión.")] string? database = null,
         CancellationToken ct = default)
     {
         var (esquema, objeto) = SepararNombre(table);
-        var id = await api.ResolverConexionAsync(connection, ct);
-        var referencia = $"N'{$"[{esquema.Replace("]", "]]")}].[{objeto.Replace("]", "]]")}]".Replace("'", "''")}'";
-        var nombre = $"{database}.{esquema}.{objeto}";
+        var conexion = await api.ResolverConexionConBaseAsync(connection, ct);
+        var id = conexion.Id;
+        var baseDatos = string.IsNullOrWhiteSpace(database) ? conexion.BaseDatos : database.Trim();
+        if (baseDatos.Length == 0)
+        {
+            throw new McpException("La conexión no tiene base de datos principal; indica database.");
+        }
 
-        var columnas = await LeerAsync(id, database, $"""
+        var referencia = $"N'{$"[{esquema.Replace("]", "]]")}].[{objeto.Replace("]", "]]")}]".Replace("'", "''")}'";
+        var nombre = $"{baseDatos}.{esquema}.{objeto}";
+
+        var columnas = await LeerAsync(id, baseDatos, $"""
             SELECT c.column_id AS orden, c.name AS columna, TYPE_NAME(c.user_type_id) AS tipo,
                    c.max_length AS bytes, c.precision AS digitos, c.scale AS decimales,
                    c.is_nullable AS nulos, c.is_identity AS identidad,
@@ -97,7 +105,7 @@ public sealed class HerramientasConsulta(ApiLefarma api)
             ORDER BY c.column_id
             """, $"Describir las columnas de {nombre} (sql_describe_table)", ct);
 
-        var indices = columnas.Count == 0 ? new JsonArray() : await LeerAsync(id, database, $"""
+        var indices = columnas.Count == 0 ? new JsonArray() : await LeerAsync(id, baseDatos, $"""
             SELECT i.name AS indice, i.type_desc AS tipo, i.is_unique AS unico, i.is_primary_key AS pk,
                    STUFF((SELECT ', ' + c.name
                           FROM sys.index_columns ic
@@ -117,12 +125,12 @@ public sealed class HerramientasConsulta(ApiLefarma api)
             """, $"Describir los índices de {nombre} (sql_describe_table)", ct);
 
         var ficha = await api.GetOpcionalAsync(ApiLefarma.Ruta("conocimiento/objeto",
-            ("tipo", "tabla"), ("baseDatos", database), ("esquema", esquema), ("objeto", objeto)), ct);
+            ("tipo", "tabla"), ("baseDatos", baseDatos), ("esquema", esquema), ("objeto", objeto)), ct);
 
         return ApiLefarma.Json(new JsonObject
         {
             ["conexion"] = id,
-            ["baseDatos"] = database,
+            ["baseDatos"] = baseDatos,
             ["esquema"] = esquema,
             ["objeto"] = objeto,
             ["existe"] = columnas.Count > 0,

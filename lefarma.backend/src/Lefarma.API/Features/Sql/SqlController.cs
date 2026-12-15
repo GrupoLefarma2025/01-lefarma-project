@@ -69,7 +69,7 @@ public class SqlController : ControllerBase
 
     [HttpPost("conexiones")]
     [HasPermission(Permissions.Sql.VerTodas)]
-    [SwaggerOperation(Summary = "Crear conexión SQL", Description = "Alta el servidor/base/ambiente. Las credenciales se capturan aparte en la bóveda cifrada.")]
+    [SwaggerOperation(Summary = "Crear conexión SQL", Description = "Alta el servidor, la base de datos principal y el ambiente. Las credenciales se capturan aparte en la bóveda cifrada.")]
     [SwaggerResponse(200, "Conexión creada", typeof(ApiResponse<SqlConexionResponse>))]
     [SwaggerResponse(400, "Datos inválidos")]
     [SwaggerResponse(409, "El nombre ya existe")]

@@ -149,8 +149,8 @@ export function ConexionesPanel({ conexiones, cargando, puedeGestionar, onRecarg
 
   const guardarConexion = async () => {
     if (guardando) return;
-    if (!nombre.trim() || !servidor.trim()) {
-      toast.error('Nombre y servidor son obligatorios.');
+    if (!nombre.trim() || !servidor.trim() || !baseDatos.trim()) {
+      toast.error('Nombre, servidor y base de datos principal son obligatorios.');
       return;
     }
     if (!editando) {
@@ -325,7 +325,7 @@ export function ConexionesPanel({ conexiones, cargando, puedeGestionar, onRecarg
                   <p className="truncate font-semibold">{conexion.nombre}</p>
                   <p className="text-xs text-muted-foreground">
                     {conexion.servidor}:{conexion.puerto}
-                    {conexion.baseDatos && conexion.baseDatos !== 'master' ? ` · ${conexion.baseDatos}` : ' · todas las bases'}
+                    {conexion.baseDatos ? ` · ${conexion.baseDatos}` : ''}
                   </p>
                 </div>
                 <BadgeAmbiente ambiente={conexion.ambiente} esProductivo={conexion.esProductivo} />
@@ -413,8 +413,8 @@ export function ConexionesPanel({ conexiones, cargando, puedeGestionar, onRecarg
         title={editando ? `Editar ${editando.nombre}` : 'Nueva conexión SQL'}
         subtitle={
           editando
-            ? 'Servidor y ambiente. Las credenciales se cambian con los botones «Lectura» y «Ejecución» de la tarjeta.'
-            : 'Servidor, ambiente y sus 2 credenciales. Verás todas las bases del servidor; usuario y contraseña se guardan cifrados.'
+            ? 'Servidor, base de datos principal y ambiente. Las credenciales se cambian con los botones «Lectura» y «Ejecución» de la tarjeta.'
+            : 'Servidor, base de datos principal, ambiente y sus 2 credenciales. Verás todas las bases del servidor; usuario y contraseña se guardan cifrados.'
         }
         size="lg"
         footer={
@@ -441,6 +441,18 @@ export function ConexionesPanel({ conexiones, cargando, puedeGestionar, onRecarg
           <div className="space-y-1">
             <Label htmlFor="sql-con-puerto">Puerto</Label>
             <Input id="sql-con-puerto" value={puerto} onChange={(e) => setPuerto(e.target.value)} inputMode="numeric" />
+          </div>
+          <div className="space-y-1 sm:col-span-2">
+            <Label htmlFor="sql-con-base">Base de datos principal *</Label>
+            <Input
+              id="sql-con-base"
+              value={baseDatos}
+              onChange={(e) => setBaseDatos(e.target.value)}
+              placeholder="Lefarma"
+            />
+            <p className="text-[11px] text-muted-foreground">
+              Es la base por defecto para el editor, la bandeja y el agente cuando no se elige otra.
+            </p>
           </div>
           <div className="space-y-1">
             <Label>Ambiente</Label>

@@ -57,6 +57,9 @@ public sealed class ApiLefarma
         => EnviarAsync(HttpMethod.Put, ruta, cuerpo, false, ct);
 
     public async Task<long> ResolverConexionAsync(string? conexion, CancellationToken ct)
+        => (await ResolverConexionConBaseAsync(conexion, ct)).Id;
+
+    public async Task<(long Id, string BaseDatos)> ResolverConexionConBaseAsync(string? conexion, CancellationToken ct)
     {
         var texto = (conexion ?? string.Empty).Trim();
         if (texto.Length == 0)
@@ -78,7 +81,9 @@ public sealed class ApiLefarma
             throw new McpException($"No existe la conexión «{texto}» ({disponibles}).");
         }
 
-        return encontrada["idConexion"]!.GetValue<long>();
+        return (
+            encontrada["idConexion"]!.GetValue<long>(),
+            encontrada["baseDatos"]?.GetValue<string>() ?? string.Empty);
     }
 
     public async Task<long> ResolverConsultaAsync(string? consulta, CancellationToken ct)

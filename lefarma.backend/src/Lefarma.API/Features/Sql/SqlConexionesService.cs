@@ -10,8 +10,6 @@ public sealed class SqlConexionesService : ISqlConexionesService
     private static readonly HashSet<string> Ambientes =
         new(StringComparer.OrdinalIgnoreCase) { "Produccion", "Desarrollo", "Pruebas" };
 
-    private const string BasePorDefecto = "master";
-
     private readonly SqlConexionesArchivo _archivo;
     private readonly ISqlBovedaService _boveda;
     private readonly ILogger<SqlConexionesService> _logger;
@@ -386,7 +384,7 @@ public sealed class SqlConexionesService : ISqlConexionesService
     {
         nombre = (nombreCrudo ?? string.Empty).Trim();
         servidor = (servidorCrudo ?? string.Empty).Trim();
-        baseDatos = string.IsNullOrWhiteSpace(baseCruda) ? BasePorDefecto : baseCruda.Trim();
+        baseDatos = (baseCruda ?? string.Empty).Trim();
         ambiente = (ambienteCrudo ?? string.Empty).Trim();
         proyecto = string.IsNullOrWhiteSpace(proyectoCrudo) ? null : proyectoCrudo.Trim();
 
@@ -415,9 +413,14 @@ public sealed class SqlConexionesService : ISqlConexionesService
             return CommonErrors.Validation("puerto", "El puerto debe estar entre 1 y 65535.");
         }
 
+        if (baseDatos.Length == 0)
+        {
+            return CommonErrors.Validation("baseDatos", "La base de datos principal es obligatoria.");
+        }
+
         if (baseDatos.Length > 200)
         {
-            return CommonErrors.Validation("baseDatos", "La base de datos no puede exceder 200 caracteres.");
+            return CommonErrors.Validation("baseDatos", "La base de datos principal no puede exceder 200 caracteres.");
         }
 
         if (!Ambientes.Contains(ambiente))

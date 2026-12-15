@@ -98,14 +98,14 @@ Instala el MCP sql-lefarma de Grupo Lefarma en este equipo:
 
 | Herramienta | Para qué |
 |---|---|
-| `sql_list_environments` | Quién eres y qué conexiones hay. Primer paso. |
+| `sql_list_environments` | Quién eres y qué conexiones hay, con su base de datos principal. Primer paso. |
 | `sql_search_knowledge` | Busca en el conocimiento general y en tus consultas aprendidas (sin acentos ni plurales, del más parecido al menos). |
 | `sql_get_knowledge` | Ficha completa de conocimiento, con versiones y conexiones. |
 | `sql_search_queries` | Busca en tus consultas aprendidas por palabras o, con `sql`, las parecidas a ese SQL (tablas y columnas en común). |
 | `sql_update_learned_query` | Corrige título, propósito o etiquetas de una consulta aprendida tuya. |
 | `sql_link_knowledge`, `sql_unlink_knowledge` | Conecta dos fichas (relacionada, usa, alimenta, fk, documenta) o quita una conexión, siempre con motivo. |
 | `sql_describe_table` | Columnas, llaves, índices y filas de una tabla viva, más su ficha. |
-| `sql_query` | Un SELECT o WITH de solo lectura; se aprende y queda en tu historial. |
+| `sql_query` | Un SELECT o WITH de solo lectura (base indicada o la principal de la conexión); se aprende y queda en tu historial. |
 | `sql_record_knowledge` | Guarda lo descubierto de una tabla, rutina, job o tema. |
 | `sql_recent_history` | Tu historial: lecturas, resultados, snapshots, cambios; buscable por palabras. |
 | `sql_queue_add` | Deja una modificación en el buzón (empieza con `USE <base>;`, idempotente, con rollback). |
