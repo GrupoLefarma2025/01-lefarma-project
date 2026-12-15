@@ -53,10 +53,11 @@ import {
 } from './sqlTsql';
 
 const CLAVE_PERSISTENCIA = 'lefarma-sql-editor-v1';
-const PLANTILLA_INICIAL = `-- Escribe T-SQL. F5 ejecuta la selección o la sentencia bajo el cursor.
--- Las escrituras (INSERT/UPDATE/DDL) no se ejecutan aquí: usa "Enviar a bandeja".
-SELECT TOP (100) *
+const PLANTILLA_INICIAL = `SELECT TOP (100) *
 FROM dbo.`;
+
+const AYUDA_ANTERIOR =
+  /^-- Escribe T-SQL\. F5 ejecuta la selección o la sentencia bajo el cursor\.\r?\n-- Las escrituras \(INSERT\/UPDATE\/DDL\) no se ejecutan aquí: usa "Enviar a bandeja"\.\r?\n/;
 
 interface PestanaSql {
   id: string;
@@ -113,7 +114,9 @@ export function SqlEditorPanel({ conexiones, puedeGestionar, puedeEjecutar }: Sq
       const crudo = localStorage.getItem(CLAVE_PERSISTENCIA);
       if (crudo) {
         const datos = JSON.parse(crudo) as { pestanas?: PestanaSql[] };
-        if (datos.pestanas && datos.pestanas.length > 0) return datos.pestanas;
+        if (datos.pestanas && datos.pestanas.length > 0) {
+          return datos.pestanas.map((p) => ({ ...p, sql: p.sql.replace(AYUDA_ANTERIOR, '') }));
+        }
       }
     } catch {
       // sin persistencia previa
