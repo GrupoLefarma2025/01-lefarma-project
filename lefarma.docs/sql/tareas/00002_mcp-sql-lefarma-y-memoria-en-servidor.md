@@ -46,19 +46,21 @@ ADR: `decisiones/00002_mcp-sql-lefarma-y-memoria-en-servidor.md`
   - Bandeja: 169 elementos con su estado (116 archivadas, 41 canceladas, 10 error, 2 pendientes con aviso de no ejecutarlas dos veces).
   - Mojibake reparado en 1 225 textos; 165 objetos sin esquema conocido quedan en `dbo`.
   - `--aplicar` probado contra una API imitada: 80 peticiones (máx. 500 elementos y 2.5 MB), 0 errores; la segunda pasada omite todo.
-- [ ] Revisión de contradicciones por la persona.
-- [ ] `migrar --aplicar` contra pruebas y verificación de conteos.
+- [x] Revisión de contradicciones por la persona: «aceptar sugeridas» (`"*": "sugerida"`).
+- [x] `migrar --aplicar` contra pruebas (2026-12-15, usuario 6, IdUsuario 71): 1 131 fichas con 1 138 versiones, 6 465 consultas aprendidas, 10 187 eventos de historial y 169 elementos de bandeja; 0 errores. El primer intento de bandeja dio 500 porque `CK_sql_consultas_tipo_cambio` no acepta `actualizacion`/`otro` de la cola vieja; se mapean a `datos`/`mixta` y la segunda pasada omitió lo ya subido. Conteo en Lefarma por `sql_query`: 1 132 fichas, 1 139 versiones, 6 473 consultas, 10 197 eventos y 170 de bandeja (las diferencias son las pruebas de la fase 2 y las lecturas de verificación).
 
 ## Fase 4 — Instrucciones y cambio
 
-- [ ] Sección «MCP sql-lefarma» en `AGENTS.md` y README del MCP con prompt de instalación.
-- [ ] Registrar `sql-lefarma` en OpenCode y Claude Code; desactivar `sql-server-local` cuando la migración esté verificada.
-- [ ] Skill `sql-server-query` apuntando a `sql-lefarma`.
+- [x] Candado de solo lectura en el MCP: `sql_query` rechaza cualquier escritura con un error que manda al buzón (`SoloLectura.cs`), probado contra pruebas con UPDATE, dos sentencias, WITH…DELETE y SELECT INTO. El validador de la API suma UPDATETEXT, WRITETEXT, DENY, ENABLE/DISABLE, SETUSER y CHECKPOINT (falta publicarlo).
+- [x] Sección «MCP sql-lefarma» en `AGENTS.md` y README del MCP con prompt de instalación.
+- [x] Publicado en `%LOCALAPPDATA%\Programs\sql-lefarma\sql-lefarma.exe` y registrado en Claude Code (alcance usuario) y OpenCode.
+- [ ] Desactivar `sql-server-local`: espera a que existan conexiones para 192.168.1.5 (Artricenter_Produccion, Artricenter_ProduccionDev, Asistencias, IOAC) y para LefarmaDev, AsokamDev y AsistenciasDev. La conexión «Lefarma» (192.168.4.6) solo alcanza Lefarma, Asokam, LefarmaDev2 y CoreDB.
+- [x] Skill `sql-server-query` y conocimiento global con la regla de transición: `sql-lefarma` para las bases con conexión en la pantalla; `sql-server-local` para el resto mientras tanto.
 
 ## Requiere a la persona
 
 - [x] Ejecutar `configuracion/0009` y `sql/0004` en Lefarma, y `sql/0005` en Asokam (2026-12-15; `sql.ver_todas` concedido al usuario 6, IdUsuario 71).
-- Autorizar la publicación de la API en pruebas.
-- Dar de alta en Configuración → SQL → Conexiones los servidores que usaba el MCP viejo.
-- Crear su API key personal en Perfil → Configuración y guardarla en `SQL_LEFARMA_API_KEY`.
-- Decidir las contradicciones del reporte.
+- Autorizar la publicación en pruebas del validador ampliado de la API.
+- Dar de alta en Configuración → SQL → Conexiones los servidores que usaba el MCP viejo (192.168.1.5 y el de las bases Dev), con credencial de lectura y de ejecución.
+- Revocar la API key usada en las pruebas, crear la definitiva y guardarla con `setx SQL_LEFARMA_API_KEY`.
+- [x] Decidir las contradicciones del reporte.
