@@ -39,7 +39,13 @@ ADR: `decisiones/00002_mcp-sql-lefarma-y-memoria-en-servidor.md`
 
 ## Fase 3 — Migración
 
-- [ ] `migrar --ensayo`: paquete y reporte (repetidos fusionados, alias unificados, contradicciones lado a lado).
+- [x] `migrar --ensayo`: paquete y reporte (repetidos fusionados, alias unificados, contradicciones lado a lado). `Migracion*.cs` en el MCP; escribe `paquete.json`, `reporte.md` y `decisiones.json` en `--salida` (por omisión `%LOCALAPPDATA%\sql-lefarma\migracion`). Ensayo del 2026-12-15 sobre la memoria real:
+  - Conocimiento general: 1 128 fichas (844 procedimientos y 92 funciones con el tipo corregido por su definición en 434 casos, 132 tablas, 53 jobs, 4 temas, 3 referencias) y 3 contradicciones; sugerida F (fusionar).
+  - Consultas aprendidas: 7 038 leídas → 6 233 listas; 68 con el mismo SQL y 409 que solo cambian literales se fusionaron; 129 títulos con SQL distinto por decidir (75 parecen correcciones → sugerida la más reciente; 54 son consultas diferentes → sugerida subir todas).
+  - Historial: 10 178 eventos (7 219 resultados, 2 630 snapshots distintos, 104 cambios con 49 rollbacks incluidos, 4 drift, 221 eventos del log que no vienen en otra fuente).
+  - Bandeja: 169 elementos con su estado (116 archivadas, 41 canceladas, 10 error, 2 pendientes con aviso de no ejecutarlas dos veces).
+  - Mojibake reparado en 1 225 textos; 165 objetos sin esquema conocido quedan en `dbo`.
+  - `--aplicar` probado contra una API imitada: 80 peticiones (máx. 500 elementos y 2.5 MB), 0 errores; la segunda pasada omite todo.
 - [ ] Revisión de contradicciones por la persona.
 - [ ] `migrar --aplicar` contra pruebas y verificación de conteos.
 
