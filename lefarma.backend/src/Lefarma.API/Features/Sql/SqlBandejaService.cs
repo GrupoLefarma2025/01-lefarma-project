@@ -48,6 +48,11 @@ public sealed class SqlBandejaService : ISqlBandejaService
     {
         var consulta = _context.SqlConsultas.AsNoTracking().AsQueryable();
 
+        if (filtros.IdUsuarioDueno.HasValue)
+        {
+            consulta = consulta.Where(s => s.IdUsuarioCreacion == filtros.IdUsuarioDueno.Value);
+        }
+
         if (!string.IsNullOrWhiteSpace(filtros.Estado) && Estados.Contains(filtros.Estado.Trim()))
         {
             var estado = filtros.Estado.Trim().ToLowerInvariant();
@@ -105,8 +110,14 @@ public sealed class SqlBandejaService : ISqlBandejaService
         return lista.Select(MapearResumen).ToList();
     }
 
-    public async Task<ErrorOr<SqlConsultaDetalleResponse>> ObtenerAsync(long id, CancellationToken ct = default)
+    public async Task<ErrorOr<SqlConsultaDetalleResponse>> ObtenerAsync(long id, int? idUsuarioDueno, CancellationToken ct = default)
     {
+        if (idUsuarioDueno.HasValue
+            && !await _context.SqlConsultas.AnyAsync(s => s.IdConsulta == id && s.IdUsuarioCreacion == idUsuarioDueno.Value, ct))
+        {
+            return CommonErrors.NotFound("SqlConsulta", id.ToString());
+        }
+
         var detalle = await RecargarDetalleAsync(id, ct);
         if (detalle is null)
         {
@@ -177,6 +188,7 @@ public sealed class SqlBandejaService : ISqlBandejaService
         var duplicada = await _context.SqlConsultas
             .AsNoTracking()
             .AnyAsync(s => s.IdConexion == request.IdConexion
+                           && s.IdUsuarioCreacion == idUsuario
                            && s.Estado == SqlConsulta.EstadoPendiente
                            && s.Nombre == nombre
                            && s.SqlTexto == sql, ct);
@@ -255,7 +267,7 @@ public sealed class SqlBandejaService : ISqlBandejaService
         int? idUsuario,
         CancellationToken ct = default)
     {
-        var entidad = await _context.SqlConsultas.FirstOrDefaultAsync(s => s.IdConsulta == id, ct);
+        var entidad = await _context.SqlConsultas.FirstOrDefaultAsync(s => s.IdConsulta == id && s.IdUsuarioCreacion == idUsuario, ct);
         if (entidad is null)
         {
             return CommonErrors.NotFound("SqlConsulta", id.ToString());
@@ -304,7 +316,7 @@ public sealed class SqlBandejaService : ISqlBandejaService
         int? idUsuario,
         CancellationToken ct = default)
     {
-        var entidad = await _context.SqlConsultas.FirstOrDefaultAsync(s => s.IdConsulta == id, ct);
+        var entidad = await _context.SqlConsultas.FirstOrDefaultAsync(s => s.IdConsulta == id && s.IdUsuarioCreacion == idUsuario, ct);
         if (entidad is null)
         {
             return CommonErrors.NotFound("SqlConsulta", id.ToString());
@@ -342,7 +354,7 @@ public sealed class SqlBandejaService : ISqlBandejaService
         int? idUsuario,
         CancellationToken ct = default)
     {
-        var entidad = await _context.SqlConsultas.FirstOrDefaultAsync(s => s.IdConsulta == id, ct);
+        var entidad = await _context.SqlConsultas.FirstOrDefaultAsync(s => s.IdConsulta == id && s.IdUsuarioCreacion == idUsuario, ct);
         if (entidad is null)
         {
             return CommonErrors.NotFound("SqlConsulta", id.ToString());
@@ -397,7 +409,7 @@ public sealed class SqlBandejaService : ISqlBandejaService
             return CommonErrors.Validation("texto", "El mensaje no puede exceder 4000 caracteres.");
         }
 
-        var entidad = await _context.SqlConsultas.FirstOrDefaultAsync(s => s.IdConsulta == id, ct);
+        var entidad = await _context.SqlConsultas.FirstOrDefaultAsync(s => s.IdConsulta == id && s.IdUsuarioCreacion == idUsuario, ct);
         if (entidad is null)
         {
             return CommonErrors.NotFound("SqlConsulta", id.ToString());
@@ -437,7 +449,7 @@ public sealed class SqlBandejaService : ISqlBandejaService
         int? idUsuario,
         CancellationToken ct = default)
     {
-        var entidad = await _context.SqlConsultas.FirstOrDefaultAsync(s => s.IdConsulta == id, ct);
+        var entidad = await _context.SqlConsultas.FirstOrDefaultAsync(s => s.IdConsulta == id && s.IdUsuarioCreacion == idUsuario, ct);
         if (entidad is null)
         {
             return CommonErrors.NotFound("SqlConsulta", id.ToString());
@@ -504,7 +516,7 @@ public sealed class SqlBandejaService : ISqlBandejaService
         int? idUsuario,
         CancellationToken ct = default)
     {
-        var entidad = await _context.SqlConsultas.FirstOrDefaultAsync(s => s.IdConsulta == id, ct);
+        var entidad = await _context.SqlConsultas.FirstOrDefaultAsync(s => s.IdConsulta == id && s.IdUsuarioCreacion == idUsuario, ct);
         if (entidad is null)
         {
             return CommonErrors.NotFound("SqlConsulta", id.ToString());
@@ -557,7 +569,7 @@ public sealed class SqlBandejaService : ISqlBandejaService
         int? idUsuario,
         CancellationToken ct = default)
     {
-        var entidad = await _context.SqlConsultas.FirstOrDefaultAsync(s => s.IdConsulta == id, ct);
+        var entidad = await _context.SqlConsultas.FirstOrDefaultAsync(s => s.IdConsulta == id && s.IdUsuarioCreacion == idUsuario, ct);
         if (entidad is null)
         {
             return CommonErrors.NotFound("SqlConsulta", id.ToString());
@@ -589,7 +601,7 @@ public sealed class SqlBandejaService : ISqlBandejaService
             return CommonErrors.Validation("motivo", "El motivo de cancelación es obligatorio.");
         }
 
-        var entidad = await _context.SqlConsultas.FirstOrDefaultAsync(s => s.IdConsulta == id, ct);
+        var entidad = await _context.SqlConsultas.FirstOrDefaultAsync(s => s.IdConsulta == id && s.IdUsuarioCreacion == idUsuario, ct);
         if (entidad is null)
         {
             return CommonErrors.NotFound("SqlConsulta", id.ToString());
@@ -711,7 +723,8 @@ public sealed class SqlBandejaService : ISqlBandejaService
             Version = s.Version,
             FechaCreacion = s.FechaCreacion,
             FechaModificacion = s.FechaModificacion,
-            FechaEjecucion = s.FechaEjecucion
+            FechaEjecucion = s.FechaEjecucion,
+            IdUsuarioCreacion = s.IdUsuarioCreacion
         };
 
     private static SqlConsultaDetalleResponse MapearDetalle(SqlConsulta s)
@@ -740,6 +753,7 @@ public sealed class SqlBandejaService : ISqlBandejaService
             FechaCreacion = resumen.FechaCreacion,
             FechaModificacion = resumen.FechaModificacion,
             FechaEjecucion = resumen.FechaEjecucion,
+            IdUsuarioCreacion = resumen.IdUsuarioCreacion,
             Sql = s.SqlTexto,
             RollbackSql = s.RollbackSql,
             SinRollbackMotivo = s.SinRollbackMotivo,

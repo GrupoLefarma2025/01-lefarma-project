@@ -20,6 +20,8 @@ public sealed class FiltrosBandeja
     public string? Ambiente { get; set; }
 
     public bool SoloActualizaciones { get; set; }
+
+    public int? IdUsuarioDueno { get; set; }
 }
 
 public interface ISqlBandejaService
@@ -28,7 +30,7 @@ public interface ISqlBandejaService
         FiltrosBandeja filtros,
         CancellationToken ct = default);
 
-    Task<ErrorOr<SqlConsultaDetalleResponse>> ObtenerAsync(long id, CancellationToken ct = default);
+    Task<ErrorOr<SqlConsultaDetalleResponse>> ObtenerAsync(long id, int? idUsuarioDueno, CancellationToken ct = default);
 
     Task<ErrorOr<SqlConsultaDetalleResponse>> CrearAsync(
         CrearConsultaRequest request,

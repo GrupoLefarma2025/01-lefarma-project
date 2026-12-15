@@ -337,6 +337,8 @@ builder.Services.AddScoped<Lefarma.API.Features.Sql.ISqlExploradorService,
                            Lefarma.API.Features.Sql.SqlExploradorService>();
 builder.Services.AddScoped<Lefarma.API.Features.Sql.ISqlBandejaService,
                            Lefarma.API.Features.Sql.SqlBandejaService>();
+builder.Services.AddScoped<Lefarma.API.Features.Sql.ISqlMemoriaService,
+                           Lefarma.API.Features.Sql.SqlMemoriaService>();
 builder.Services.AddScoped<Lefarma.API.Shared.Consultas.IFuenteConsulta,
                            Lefarma.API.Features.Configuracion.Consultas.ConfigVariablesFuente>();
 builder.Services.AddScoped<Lefarma.API.Shared.Consultas.IFuenteConsulta,

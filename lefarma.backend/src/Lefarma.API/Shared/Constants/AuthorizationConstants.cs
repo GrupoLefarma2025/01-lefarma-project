@@ -145,5 +145,6 @@ public static class Permissions
         public const string Ver = "sql.ver";
         public const string Gestionar = "sql.gestionar";
         public const string Ejecutar = "sql.ejecutar";
+        public const string VerTodas = "sql.ver_todas";
     }
 }

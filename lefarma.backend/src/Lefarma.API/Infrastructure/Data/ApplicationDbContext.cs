@@ -66,6 +66,10 @@ public class ApplicationDbContext : DbContext
         public DbSet<Domain.Entities.Sql.SqlConsulta> SqlConsultas { get; set; }
         public DbSet<Domain.Entities.Sql.SqlConsultaVersion> SqlConsultaVersiones { get; set; }
         public DbSet<Domain.Entities.Sql.SqlConsultaMensaje> SqlConsultaMensajes { get; set; }
+        public DbSet<Domain.Entities.Sql.SqlConocimiento> SqlConocimiento { get; set; }
+        public DbSet<Domain.Entities.Sql.SqlConocimientoVersion> SqlConocimientoVersiones { get; set; }
+        public DbSet<Domain.Entities.Sql.SqlConsultaAprendida> SqlConsultasAprendidas { get; set; }
+        public DbSet<Domain.Entities.Sql.SqlBitacora> SqlBitacora { get; set; }
 
         public DbSet<LoteTelemetriaProcesado> TelemetriaLotesProcesados { get; set; }
         public DbSet<EventoErrorTelemetria> TelemetriaErrores { get; set; }

@@ -1,6 +1,8 @@
+using System.Security.Claims;
 using ErrorOr;
-using Lefarma.API.Features.Configuracion;
 using Lefarma.API.Features.Sql.DTOs;
+using Lefarma.API.Shared.Authorization;
+using Lefarma.API.Shared.Constants;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Swashbuckle.AspNetCore.Annotations;
@@ -10,234 +12,237 @@ namespace Lefarma.API.Features.Sql;
 [ApiController]
 [Route("api/sql-agente")]
 [EndpointGroupName("Sql")]
-[AllowAnonymous]
+[Authorize]
 public class SqlAgenteController : ControllerBase
 {
-    private const string EncabezadoApiKey = "X-API-Key";
-    private const string ClaveBandeja = "sql.bandeja";
-    private const string ClaveLectura = "sql.lectura";
-
-    private readonly IIntegracionApiKeyService _apiKeyService;
     private readonly ISqlConexionesService _conexiones;
     private readonly ISqlBandejaService _bandeja;
     private readonly ISqlEjecucionService _ejecucion;
+    private readonly ISqlMemoriaService _memoria;
 
     public SqlAgenteController(
-        IIntegracionApiKeyService apiKeyService,
         ISqlConexionesService conexiones,
         ISqlBandejaService bandeja,
-        ISqlEjecucionService ejecucion)
+        ISqlEjecucionService ejecucion,
+        ISqlMemoriaService memoria)
     {
-        _apiKeyService = apiKeyService;
         _conexiones = conexiones;
         _bandeja = bandeja;
         _ejecucion = ejecucion;
+        _memoria = memoria;
     }
+
+    [HttpGet("yo")]
+    [HasPermission(Permissions.Sql.Ver)]
+    [SwaggerOperation(Summary = "API agente: identidad de la API key", Description = "Devuelve el usuario dueño de la API key personal (X-API-Key lfk_…).")]
+    public IActionResult Yo()
+        => Ok(new { idUsuario = IdUsuario, nombre = Autor });
 
     [HttpGet("conexiones")]
-    [SwaggerOperation(Summary = "API agente: listar conexiones SQL", Description = "Requiere X-API-Key con alcance sql.bandeja o sql.lectura. Nunca devuelve credenciales: solo metadatos y si cada acceso existe.")]
+    [HasPermission(Permissions.Sql.Ver)]
+    [SwaggerOperation(Summary = "API agente: listar conexiones SQL", Description = "Requiere X-API-Key personal y el permiso sql.ver del dueño. Nunca devuelve credenciales.")]
     [SwaggerResponse(200, "Conexiones obtenidas", typeof(List<SqlConexionResponse>))]
-    [SwaggerResponse(401, "API key inválida o sin alcance")]
     public async Task<IActionResult> ListarConexiones(CancellationToken ct)
-    {
-        var autenticacion = await AutenticarAsync(ClaveBandeja, ct);
-        if (autenticacion.IsError)
-        {
-            return ResultadoExterno(autenticacion.Errors);
-        }
-
-        var result = await _conexiones.ListarAsync(activo: true, ct);
-
-        return ResultadoExterno(result);
-    }
+        => Resultado(await _conexiones.ListarAsync(activo: true, ct));
 
     [HttpPost("conexiones/{id:long}/consultar-lectura")]
-    [SwaggerOperation(Summary = "API agente: consulta de solo lectura", Description = "Requiere X-API-Key con alcance sql.lectura. Solo SELECT/WITH con la credencial de lectura, transacción revertida y tope de filas. Exige propósito.")]
+    [HasPermission(Permissions.Sql.Ver)]
+    [SwaggerOperation(Summary = "API agente: consulta de solo lectura", Description = "Solo SELECT/WITH con la credencial de lectura, transacción revertida y tope de filas. Exige propósito. Se guarda en las consultas aprendidas y el historial del dueño.")]
     [SwaggerResponse(200, "Resultado de la lectura", typeof(ConsultaLecturaResponse))]
     [SwaggerResponse(400, "SQL no es de solo lectura o faltan datos")]
-    [SwaggerResponse(401, "API key inválida o sin alcance")]
     public async Task<IActionResult> ConsultarLectura(
         long id,
         [FromBody] ConsultaLecturaRequest request,
         CancellationToken ct)
     {
-        var autenticacion = await AutenticarAsync(ClaveLectura, ct);
-        if (autenticacion.IsError)
-        {
-            return ResultadoExterno(autenticacion.Errors);
-        }
-
         var result = await _ejecucion.ConsultarLecturaAsync(id, request, ct);
-
-        return ResultadoExterno(result);
-    }
-
-    [HttpPost("bandeja")]
-    [SwaggerOperation(Summary = "API agente: dejar una consulta en la bandeja", Description = "Requiere X-API-Key con alcance sql.bandeja. Exige rollback o el motivo de no tenerlo. No ejecuta nada: queda pendiente para la persona.")]
-    [SwaggerResponse(200, "Consulta creada en bandeja", typeof(SqlConsultaDetalleResponse))]
-    [SwaggerResponse(400, "Datos inválidos")]
-    [SwaggerResponse(401, "API key inválida o sin alcance")]
-    [SwaggerResponse(409, "Ya existe una consulta pendiente igual")]
-    public async Task<IActionResult> CrearConsulta([FromBody] CrearConsultaRequest request, CancellationToken ct)
-    {
-        var autenticacion = await AutenticarAsync(ClaveBandeja, ct);
-        if (autenticacion.IsError)
+        if (!result.IsError)
         {
-            return ResultadoExterno(autenticacion.Errors);
+            await _memoria.RegistrarLecturaAsync(IdUsuario, id, request, result.Value, ct);
         }
 
-        var result = await _bandeja.CrearAsync(request, autenticacion.Value.Nombre, null, ct);
-
-        return ResultadoExterno(result);
+        return Resultado(result);
     }
 
     [HttpGet("bandeja")]
-    [SwaggerOperation(Summary = "API agente: listar la bandeja")]
+    [HasPermission(Permissions.Sql.Ver)]
+    [SwaggerOperation(Summary = "API agente: listar la bandeja del dueño de la API key")]
     [SwaggerResponse(200, "Bandeja obtenida", typeof(List<SqlConsultaResumenResponse>))]
-    [SwaggerResponse(401, "API key inválida o sin alcance")]
     public async Task<IActionResult> ListarBandeja(
         [FromQuery] string? estado,
         [FromQuery] string? buscar,
         CancellationToken ct)
-    {
-        var autenticacion = await AutenticarAsync(ClaveBandeja, ct);
-        if (autenticacion.IsError)
-        {
-            return ResultadoExterno(autenticacion.Errors);
-        }
-
-        var result = await _bandeja.ListarAsync(new FiltrosBandeja
+        => Resultado(await _bandeja.ListarAsync(new FiltrosBandeja
         {
             Estado = estado,
-            Buscar = buscar
-        }, ct);
-
-        return ResultadoExterno(result);
-    }
+            Buscar = buscar,
+            IdUsuarioDueno = IdUsuario
+        }, ct));
 
     [HttpGet("bandeja/{id:long}")]
-    [SwaggerOperation(Summary = "API agente: obtener una consulta con versiones y mensajes")]
+    [HasPermission(Permissions.Sql.Ver)]
+    [SwaggerOperation(Summary = "API agente: obtener una consulta propia con versiones y mensajes")]
     [SwaggerResponse(200, "Consulta obtenida", typeof(SqlConsultaDetalleResponse))]
-    [SwaggerResponse(401, "API key inválida o sin alcance")]
-    [SwaggerResponse(404, "Consulta no encontrada")]
+    [SwaggerResponse(404, "Consulta no encontrada o de otro usuario")]
     public async Task<IActionResult> ObtenerConsulta(long id, CancellationToken ct)
-    {
-        var autenticacion = await AutenticarAsync(ClaveBandeja, ct);
-        if (autenticacion.IsError)
-        {
-            return ResultadoExterno(autenticacion.Errors);
-        }
+        => Resultado(await _bandeja.ObtenerAsync(id, IdUsuario, ct));
 
-        var result = await _bandeja.ObtenerAsync(id, ct);
-
-        return ResultadoExterno(result);
-    }
+    [HttpPost("bandeja")]
+    [HasPermission(Permissions.Sql.Gestionar)]
+    [SwaggerOperation(Summary = "API agente: dejar una consulta en la bandeja", Description = "Exige rollback o el motivo de no tenerlo. No ejecuta nada: queda pendiente para la persona.")]
+    [SwaggerResponse(200, "Consulta creada en bandeja", typeof(SqlConsultaDetalleResponse))]
+    [SwaggerResponse(400, "Datos inválidos")]
+    [SwaggerResponse(409, "Ya existe una consulta pendiente igual")]
+    public async Task<IActionResult> CrearConsulta([FromBody] CrearConsultaRequest request, CancellationToken ct)
+        => Resultado(await _bandeja.CrearAsync(request, Autor, IdUsuario, ct));
 
     [HttpPut("bandeja/{id:long}/sql")]
-    [SwaggerOperation(Summary = "API agente: guardar una versión nueva del SQL", Description = "Solo consultas pendientes. Requiere versionEsperada.")]
+    [HasPermission(Permissions.Sql.Gestionar)]
+    [SwaggerOperation(Summary = "API agente: guardar una versión nueva del SQL", Description = "Solo consultas propias y pendientes. Requiere versionEsperada.")]
     [SwaggerResponse(200, "Versión guardada", typeof(SqlConsultaDetalleResponse))]
-    [SwaggerResponse(401, "API key inválida o sin alcance")]
     [SwaggerResponse(409, "Conflicto de versión o estado no pendiente")]
     public async Task<IActionResult> ActualizarSql(
         long id,
         [FromBody] ActualizarConsultaSqlRequest request,
         CancellationToken ct)
-    {
-        var autenticacion = await AutenticarAsync(ClaveBandeja, ct);
-        if (autenticacion.IsError)
-        {
-            return ResultadoExterno(autenticacion.Errors);
-        }
-
-        var result = await _bandeja.ActualizarSqlAsync(id, request, autenticacion.Value.Nombre, null, ct);
-
-        return ResultadoExterno(result);
-    }
+        => Resultado(await _bandeja.ActualizarSqlAsync(id, request, Autor, IdUsuario, ct));
 
     [HttpPut("bandeja/{id:long}/rollback")]
+    [HasPermission(Permissions.Sql.Gestionar)]
     [SwaggerOperation(Summary = "API agente: guardar el rollback o el motivo de no tenerlo")]
     [SwaggerResponse(200, "Rollback guardado", typeof(SqlConsultaDetalleResponse))]
-    [SwaggerResponse(401, "API key inválida o sin alcance")]
     public async Task<IActionResult> EstablecerRollback(
         long id,
         [FromBody] EstablecerRollbackRequest request,
         CancellationToken ct)
-    {
-        var autenticacion = await AutenticarAsync(ClaveBandeja, ct);
-        if (autenticacion.IsError)
-        {
-            return ResultadoExterno(autenticacion.Errors);
-        }
-
-        var result = await _bandeja.EstablecerRollbackAsync(id, request, autenticacion.Value.Nombre, null, ct);
-
-        return ResultadoExterno(result);
-    }
+        => Resultado(await _bandeja.EstablecerRollbackAsync(id, request, Autor, IdUsuario, ct));
 
     [HttpPost("bandeja/{id:long}/mensajes")]
-    [SwaggerOperation(Summary = "API agente: responder en el hilo de la consulta")]
+    [HasPermission(Permissions.Sql.Ver)]
+    [SwaggerOperation(Summary = "API agente: responder en el hilo de una consulta propia")]
     [SwaggerResponse(200, "Mensaje agregado", typeof(SqlConsultaMensajeResponse))]
-    [SwaggerResponse(401, "API key inválida o sin alcance")]
     public async Task<IActionResult> AgregarMensaje(
         long id,
         [FromBody] AgregarMensajeRequest request,
         CancellationToken ct)
-    {
-        var autenticacion = await AutenticarAsync(ClaveBandeja, ct);
-        if (autenticacion.IsError)
-        {
-            return ResultadoExterno(autenticacion.Errors);
-        }
+        => Resultado(await _bandeja.AgregarMensajeAsync(id, request, Autor, true, IdUsuario, ct));
 
-        var result = await _bandeja.AgregarMensajeAsync(id, request, autenticacion.Value.Nombre, true, null, ct);
+    [HttpPost("bandeja/{id:long}/archivar")]
+    [HasPermission(Permissions.Sql.Gestionar)]
+    [SwaggerOperation(Summary = "API agente: archivar una consulta propia")]
+    [SwaggerResponse(200, "Consulta archivada", typeof(SqlConsultaDetalleResponse))]
+    public async Task<IActionResult> Archivar(
+        long id,
+        [FromBody] ArchivarConsultaRequest? request,
+        CancellationToken ct)
+        => Resultado(await _bandeja.ArchivarAsync(id, request ?? new ArchivarConsultaRequest(), IdUsuario, ct));
 
-        return ResultadoExterno(result);
-    }
+    [HttpPost("bandeja/importar")]
+    [HasPermission(Permissions.Sql.Gestionar)]
+    [SwaggerOperation(Summary = "API agente: importar consultas de la bandeja anterior como historial", Description = "Conserva código, estado, versiones y mensajes; no ejecuta nada. Omite los códigos que ya existen. Máximo 500 por lote.")]
+    [SwaggerResponse(200, "Importación terminada", typeof(ImportarBandejaResponse))]
+    public async Task<IActionResult> ImportarBandeja([FromBody] ImportarBandejaRequest request, CancellationToken ct)
+        => Resultado(await _memoria.ImportarBandejaAsync(request, IdUsuario, ct));
 
-    private async Task<ErrorOr<IntegracionAutenticada>> AutenticarAsync(string claveRequerida, CancellationToken ct)
-    {
-        var apiKey = Request.Headers[EncabezadoApiKey].FirstOrDefault();
-        var autenticacion = await _apiKeyService.AutenticarAsync(
-            string.IsNullOrWhiteSpace(apiKey) ? null : apiKey,
-            ct);
-        if (autenticacion.IsError)
-        {
-            return autenticacion.Errors;
-        }
+    [HttpGet("conocimiento")]
+    [HasPermission(Permissions.Sql.Ver)]
+    [SwaggerOperation(Summary = "API agente: buscar en el conocimiento general de las bases", Description = "Busca por palabras en objeto, título y contenido. Filtros opcionales: baseDatos y tipo.")]
+    [SwaggerResponse(200, "Resultados", typeof(List<SqlConocimientoResumenResponse>))]
+    public async Task<IActionResult> BuscarConocimiento(
+        [FromQuery] string? q,
+        [FromQuery] string? baseDatos,
+        [FromQuery] string? tipo,
+        [FromQuery] int maximo = 20,
+        CancellationToken ct = default)
+        => Ok(await _memoria.BuscarConocimientoAsync(q, baseDatos, tipo, maximo, ct));
 
-        if (!IntegracionLlaves.ClavePermitida(autenticacion.Value.ClavesPermitidas, claveRequerida))
-        {
-            return Error.Unauthorized(
-                "Integracion.ClaveNoPermitida",
-                $"El cliente de integración no tiene el alcance '{claveRequerida}'.");
-        }
+    [HttpGet("conocimiento/{id:long}")]
+    [HasPermission(Permissions.Sql.Ver)]
+    [SwaggerOperation(Summary = "API agente: obtener una ficha de conocimiento con sus versiones")]
+    [SwaggerResponse(200, "Ficha obtenida", typeof(SqlConocimientoResponse))]
+    [SwaggerResponse(404, "No existe")]
+    public async Task<IActionResult> ObtenerConocimiento(long id, CancellationToken ct)
+        => Resultado(await _memoria.ObtenerConocimientoAsync(id, ct));
 
-        return autenticacion.Value;
-    }
+    [HttpGet("conocimiento/objeto")]
+    [HasPermission(Permissions.Sql.Ver)]
+    [SwaggerOperation(Summary = "API agente: obtener la ficha de un objeto", Description = "Clave: tipo + baseDatos + esquema + objeto.")]
+    [SwaggerResponse(200, "Ficha obtenida", typeof(SqlConocimientoResponse))]
+    [SwaggerResponse(404, "No existe")]
+    public async Task<IActionResult> ObtenerConocimientoPorObjeto(
+        [FromQuery] string tipo,
+        [FromQuery] string? baseDatos,
+        [FromQuery] string? esquema,
+        [FromQuery] string objeto,
+        CancellationToken ct)
+        => Resultado(await _memoria.ObtenerConocimientoPorObjetoAsync(tipo, baseDatos, esquema, objeto, ct));
 
-    private IActionResult ResultadoExterno<T>(ErrorOr<T> result)
+    [HttpPost("conocimiento")]
+    [HasPermission(Permissions.Sql.Gestionar)]
+    [SwaggerOperation(Summary = "API agente: registrar o actualizar conocimiento general", Description = "Si el contenido cambia se guarda una versión nueva y la anterior queda en el historial con su autor.")]
+    [SwaggerResponse(200, "Ficha guardada", typeof(SqlConocimientoResponse))]
+    [SwaggerResponse(400, "Datos inválidos")]
+    public async Task<IActionResult> RegistrarConocimiento([FromBody] RegistrarConocimientoRequest request, CancellationToken ct)
+        => Resultado(await _memoria.RegistrarConocimientoAsync(request, IdUsuario, ct));
+
+    [HttpGet("consultas-aprendidas")]
+    [HasPermission(Permissions.Sql.Ver)]
+    [SwaggerOperation(Summary = "API agente: consultas de lectura aprendidas del dueño de la API key")]
+    [SwaggerResponse(200, "Consultas", typeof(List<SqlConsultaAprendidaResponse>))]
+    public async Task<IActionResult> ListarConsultasAprendidas(
+        [FromQuery] string? buscar,
+        [FromQuery] string? baseDatos,
+        [FromQuery] int maximo = 50,
+        CancellationToken ct = default)
+        => Ok(await _memoria.ListarConsultasAprendidasAsync(IdUsuario, buscar, baseDatos, maximo, ct));
+
+    [HttpGet("bitacora")]
+    [HasPermission(Permissions.Sql.Ver)]
+    [SwaggerOperation(Summary = "API agente: historial del dueño de la API key")]
+    [SwaggerResponse(200, "Historial", typeof(List<SqlBitacoraResponse>))]
+    public async Task<IActionResult> ListarBitacora(
+        [FromQuery] string? tipo,
+        [FromQuery] string? buscar,
+        [FromQuery] int maximo = 50,
+        CancellationToken ct = default)
+        => Ok(await _memoria.ListarBitacoraAsync(IdUsuario, tipo, buscar, maximo, ct));
+
+    [HttpPost("bitacora")]
+    [HasPermission(Permissions.Sql.Ver)]
+    [SwaggerOperation(Summary = "API agente: registrar un evento en el historial propio", Description = "Tipos: lectura, resultado, snapshot, cambio, drift, evento, bandeja. Un evento idéntico no se duplica.")]
+    [SwaggerResponse(200, "Evento guardado", typeof(SqlBitacoraResponse))]
+    public async Task<IActionResult> RegistrarBitacora([FromBody] RegistrarBitacoraRequest request, CancellationToken ct)
+        => Resultado(await _memoria.RegistrarBitacoraAsync(request, IdUsuario, ct));
+
+    [HttpPost("memoria/importar")]
+    [HasPermission(Permissions.Sql.Gestionar)]
+    [SwaggerOperation(Summary = "API agente: importar memoria (conocimiento, consultas e historial)", Description = "Idempotente por hash: repetir el mismo lote no duplica nada. Máximo 500 elementos por lote.")]
+    [SwaggerResponse(200, "Importación terminada", typeof(ImportarMemoriaResponse))]
+    public async Task<IActionResult> ImportarMemoria([FromBody] ImportarMemoriaRequest request, CancellationToken ct)
+        => Resultado(await _memoria.ImportarMemoriaAsync(request, IdUsuario, ct));
+
+    private int IdUsuario
+        => int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : 0;
+
+    private string Autor
+        => string.IsNullOrWhiteSpace(User.Identity?.Name) ? $"Usuario {IdUsuario}" : User.Identity.Name;
+
+    private IActionResult Resultado<T>(ErrorOr<T> result)
     {
         if (!result.IsError)
         {
             return Ok(result.Value);
         }
 
-        return ResultadoExterno(result.Errors);
-    }
-
-    private IActionResult ResultadoExterno(List<Error> errores)
-    {
-        var error = errores[0];
-
+        var error = result.FirstError;
         return error.Type switch
         {
             ErrorType.Unauthorized => Unauthorized(new { error = error.Description }),
+            ErrorType.Forbidden => StatusCode(StatusCodes.Status403Forbidden, new { error = error.Description }),
             ErrorType.NotFound => NotFound(new { error = error.Description }),
             ErrorType.Validation => BadRequest(new { error = error.Description }),
             ErrorType.Conflict => Conflict(new { error = error.Description }),
-            _ => StatusCode(
-                StatusCodes.Status500InternalServerError,
-                new { error = "No se pudo completar la operación." })
+            _ => StatusCode(StatusCodes.Status500InternalServerError, new { error = "No se pudo completar la operación." })
         };
     }
 }

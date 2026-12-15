@@ -19,15 +19,18 @@ public class SqlController : ControllerBase
     private readonly ISqlConexionesService _conexiones;
     private readonly ISqlBandejaService _bandeja;
     private readonly ISqlEjecucionService _ejecucion;
+    private readonly ISqlMemoriaService _memoria;
 
     public SqlController(
         ISqlConexionesService conexiones,
         ISqlBandejaService bandeja,
-        ISqlEjecucionService ejecucion)
+        ISqlEjecucionService ejecucion,
+        ISqlMemoriaService memoria)
     {
         _conexiones = conexiones;
         _bandeja = bandeja;
         _ejecucion = ejecucion;
+        _memoria = memoria;
     }
 
     [HttpGet("conexiones")]
@@ -188,6 +191,10 @@ public class SqlController : ControllerBase
         CancellationToken ct)
     {
         var result = await _ejecucion.ConsultarLecturaAsync(id, request, ct);
+        if (!result.IsError && ObtenerIdUsuario() is { } idUsuario)
+        {
+            await _memoria.RegistrarLecturaAsync(idUsuario, id, request, result.Value, ct);
+        }
 
         return result.ToActionResult(this, data => Ok(new ApiResponse<ConsultaLecturaResponse>
         {
@@ -221,7 +228,8 @@ public class SqlController : ControllerBase
             TipoCambio = tipoCambio,
             IdConexion = idConexion,
             Ambiente = ambiente,
-            SoloActualizaciones = soloActualizaciones
+            SoloActualizaciones = soloActualizaciones,
+            IdUsuarioDueno = ObtenerIdUsuario() ?? 0
         }, ct);
 
         return result.ToActionResult(this, data => Ok(new ApiResponse<List<SqlConsultaResumenResponse>>
@@ -239,7 +247,7 @@ public class SqlController : ControllerBase
     [SwaggerResponse(404, "Consulta no encontrada")]
     public async Task<IActionResult> ObtenerConsulta(long id, CancellationToken ct)
     {
-        var result = await _bandeja.ObtenerAsync(id, ct);
+        var result = await _bandeja.ObtenerAsync(id, ObtenerIdUsuario() ?? 0, ct);
 
         return result.ToActionResult(this, data => Ok(new ApiResponse<SqlConsultaDetalleResponse>
         {
@@ -412,6 +420,72 @@ public class SqlController : ControllerBase
         {
             Success = true,
             Message = "Consulta cancelada.",
+            Data = data
+        }));
+    }
+
+    [HttpGet("consultas-aprendidas")]
+    [HasPermission(Permissions.Sql.Ver)]
+    [SwaggerOperation(Summary = "Mis consultas de lectura aprendidas", Description = "Las del usuario en sesión, desde la pantalla o desde su API key.")]
+    [SwaggerResponse(200, "Consultas obtenidas", typeof(ApiResponse<List<SqlConsultaAprendidaResponse>>))]
+    public async Task<IActionResult> ListarConsultasAprendidas(
+        [FromQuery] string? buscar,
+        [FromQuery] string? baseDatos,
+        [FromQuery] int maximo = 200,
+        CancellationToken ct = default)
+        => Ok(new ApiResponse<List<SqlConsultaAprendidaResponse>>
+        {
+            Success = true,
+            Message = "Consultas aprendidas obtenidas exitosamente.",
+            Data = await _memoria.ListarConsultasAprendidasAsync(ObtenerIdUsuario() ?? 0, buscar, baseDatos, maximo, ct)
+        });
+
+    [HttpGet("bitacora")]
+    [HasPermission(Permissions.Sql.Ver)]
+    [SwaggerOperation(Summary = "Mi historial SQL", Description = "Lecturas, resultados y eventos registrados por el usuario en sesión.")]
+    [SwaggerResponse(200, "Historial obtenido", typeof(ApiResponse<List<SqlBitacoraResponse>>))]
+    public async Task<IActionResult> ListarBitacora(
+        [FromQuery] string? tipo,
+        [FromQuery] string? buscar,
+        [FromQuery] int maximo = 200,
+        CancellationToken ct = default)
+        => Ok(new ApiResponse<List<SqlBitacoraResponse>>
+        {
+            Success = true,
+            Message = "Historial obtenido exitosamente.",
+            Data = await _memoria.ListarBitacoraAsync(ObtenerIdUsuario() ?? 0, tipo, buscar, maximo, ct)
+        });
+
+    [HttpGet("conocimiento")]
+    [HasPermission(Permissions.Sql.Ver)]
+    [SwaggerOperation(Summary = "Buscar en el conocimiento general de las bases")]
+    [SwaggerResponse(200, "Resultados", typeof(ApiResponse<List<SqlConocimientoResumenResponse>>))]
+    public async Task<IActionResult> BuscarConocimiento(
+        [FromQuery] string? q,
+        [FromQuery] string? baseDatos,
+        [FromQuery] string? tipo,
+        [FromQuery] int maximo = 50,
+        CancellationToken ct = default)
+        => Ok(new ApiResponse<List<SqlConocimientoResumenResponse>>
+        {
+            Success = true,
+            Message = "Conocimiento obtenido exitosamente.",
+            Data = await _memoria.BuscarConocimientoAsync(q, baseDatos, tipo, maximo, ct)
+        });
+
+    [HttpGet("conocimiento/{id:long}")]
+    [HasPermission(Permissions.Sql.Ver)]
+    [SwaggerOperation(Summary = "Obtener una ficha de conocimiento con sus versiones")]
+    [SwaggerResponse(200, "Ficha obtenida", typeof(ApiResponse<SqlConocimientoResponse>))]
+    [SwaggerResponse(404, "No existe")]
+    public async Task<IActionResult> ObtenerConocimiento(long id, CancellationToken ct)
+    {
+        var result = await _memoria.ObtenerConocimientoAsync(id, ct);
+
+        return result.ToActionResult(this, data => Ok(new ApiResponse<SqlConocimientoResponse>
+        {
+            Success = true,
+            Message = "Ficha obtenida exitosamente.",
             Data = data
         }));
     }

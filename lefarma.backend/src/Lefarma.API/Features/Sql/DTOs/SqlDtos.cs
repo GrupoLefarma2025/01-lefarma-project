@@ -138,6 +138,8 @@ public class SqlConsultaResumenResponse
     public DateTime FechaModificacion { get; set; }
 
     public DateTime? FechaEjecucion { get; set; }
+
+    public int? IdUsuarioCreacion { get; set; }
 }
 
 public sealed class SqlConsultaVersionResponse
@@ -424,4 +426,6 @@ public sealed class ConsultaLecturaResponse
     public int TotalFilas { get; set; }
 
     public bool Truncado { get; set; }
+
+    public string? BaseDatos { get; set; }
 }

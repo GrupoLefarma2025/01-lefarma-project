@@ -136,13 +136,13 @@ public class SqlBandejaFlowTests
             EsActualizacion = true
         };
 
-        var primera = await bandeja.CrearAsync(solicitud, "agente-prueba", null);
+        var primera = await bandeja.CrearAsync(solicitud, "agente-prueba", 7);
         primera.IsError.Should().BeFalse();
         primera.Value.Estado.Should().Be(SqlConsulta.EstadoPendiente);
         primera.Value.Version.Should().Be(1);
         primera.Value.Versiones.Should().ContainSingle();
 
-        var duplicada = await bandeja.CrearAsync(solicitud, "agente-prueba", null);
+        var duplicada = await bandeja.CrearAsync(solicitud, "agente-prueba", 7);
         duplicada.IsError.Should().BeTrue();
         duplicada.FirstError.Description.Should().Contain("pendiente");
     }
@@ -161,14 +161,14 @@ public class SqlBandejaFlowTests
             IdConexion = idConexion,
             Riesgo = "bajo",
             TipoCambio = "datos"
-        }, "agente-prueba", null);
+        }, "agente-prueba", 7);
         creada.IsError.Should().BeFalse();
 
         var obsoleta = await bandeja.ActualizarSqlAsync(creada.Value.IdConsulta, new ActualizarConsultaSqlRequest
         {
             Sql = "INSERT INTO dbo.T (Id) VALUES (2);",
             VersionEsperada = creada.Value.Version + 5
-        }, "agente-prueba", null);
+        }, "agente-prueba", 7);
         obsoleta.IsError.Should().BeTrue();
         obsoleta.FirstError.Description.Should().Contain("modificado");
 
@@ -177,7 +177,7 @@ public class SqlBandejaFlowTests
             Sql = "INSERT INTO dbo.T (Id) VALUES (2);",
             Mensaje = "Corrección del agente",
             VersionEsperada = creada.Value.Version
-        }, "agente-prueba", null);
+        }, "agente-prueba", 7);
         actualizada.IsError.Should().BeFalse();
         actualizada.Value.Version.Should().Be(2);
         actualizada.Value.Sql.Should().Contain("VALUES (2)");
@@ -208,7 +208,7 @@ public class SqlBandejaFlowTests
             IdConexion = idConexion,
             Riesgo = "alto",
             TipoCambio = "datos"
-        }, "agente-prueba", null);
+        }, "agente-prueba", 7);
 
         resultado.IsError.Should().BeTrue();
         resultado.FirstError.Description.Should().Contain("rollback");
@@ -228,7 +228,7 @@ public class SqlBandejaFlowTests
             IdConexion = idConexion,
             Riesgo = "bajo",
             TipoCambio = "datos"
-        }, "agente-prueba", null);
+        }, "agente-prueba", 7);
         creada.IsError.Should().BeFalse();
 
         var ejecutada = await bandeja.EjecutarAsync(creada.Value.IdConsulta, "persona", 7);
@@ -254,7 +254,7 @@ public class SqlBandejaFlowTests
             Riesgo = "bajo",
             TipoCambio = "consulta",
             SesionId = "sesion-123"
-        }, "agente-prueba", null);
+        }, "agente-prueba", 7);
         creada.IsError.Should().BeFalse();
         creada.Value.SesionId.Should().Be("sesion-123");
 

@@ -193,7 +193,7 @@ public sealed class SqlEjecucionService : ISqlEjecucionService
             credencial.Value.Usuario,
             credencial.Value.Contrasena);
 
-        var respuesta = new ConsultaLecturaResponse();
+        var respuesta = new ConsultaLecturaResponse { BaseDatos = baseDestino };
 
         try
         {
