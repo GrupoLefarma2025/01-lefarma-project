@@ -7,6 +7,7 @@ using Lefarma.API.Features.Sql.DTOs;
 using Lefarma.API.Infrastructure.Data;
 using Lefarma.API.Shared.Errors;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Lefarma.API.Features.Sql;
 
@@ -33,17 +34,20 @@ public sealed partial class SqlMemoriaService : ISqlMemoriaService
     private readonly AsokamDbContext _asokam;
     private readonly SqlConexionesArchivo _archivo;
     private readonly ILogger<SqlMemoriaService> _logger;
+    private readonly IMemoryCache _cache;
 
     public SqlMemoriaService(
         ApplicationDbContext context,
         AsokamDbContext asokam,
         SqlConexionesArchivo archivo,
-        ILogger<SqlMemoriaService> logger)
+        ILogger<SqlMemoriaService> logger,
+        IMemoryCache cache)
     {
         _context = context;
         _asokam = asokam;
         _archivo = archivo;
         _logger = logger;
+        _cache = cache;
     }
 
     public async Task<List<SqlConocimientoResumenResponse>> BuscarConocimientoAsync(
@@ -68,26 +72,30 @@ public sealed partial class SqlMemoriaService : ISqlMemoriaService
             consulta = consulta.Where(c => c.Tipo == tipoFiltro);
         }
 
-        var palabras = (terminos ?? string.Empty)
-            .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Where(p => p.Length >= 2)
-            .Take(8)
-            .ToList();
-
-        foreach (var palabra in palabras)
+        var palabras = SqlBusqueda.Terminos(terminos);
+        List<SqlConocimiento> encontrados;
+        if (palabras.Count == 0)
         {
-            consulta = consulta.Where(c =>
-                c.Objeto.Contains(palabra) || c.Titulo.Contains(palabra) || c.Contenido.Contains(palabra));
+            encontrados = await consulta.OrderByDescending(c => c.FechaModificacion).Take(limite).ToListAsync(ct);
+        }
+        else
+        {
+            var ids = await IdsCandidatosAsync(
+                consulta,
+                palabras,
+                t => c => EF.Functions.Collate(c.Objeto, SqlBusqueda.SinAcentos).Contains(t)
+                    || EF.Functions.Collate(c.Titulo, SqlBusqueda.SinAcentos).Contains(t)
+                    || EF.Functions.Collate(c.Contenido, SqlBusqueda.SinAcentos).Contains(t),
+                c => c.FechaModificacion,
+                c => c.IdConocimiento,
+                limite * 4,
+                limite,
+                ct);
+            encontrados = await _context.SqlConocimiento.AsNoTracking().Where(c => ids.Contains(c.IdConocimiento)).ToListAsync(ct);
         }
 
-        var encontrados = await consulta
-            .OrderByDescending(c => c.FechaModificacion)
-            .Take(limite * 3)
-            .ToListAsync(ct);
-
         return encontrados
-            .OrderByDescending(c => palabras.Count(p => c.Objeto.Contains(p, StringComparison.OrdinalIgnoreCase)))
-            .ThenByDescending(c => palabras.Count(p => c.Titulo.Contains(p, StringComparison.OrdinalIgnoreCase)))
+            .OrderByDescending(c => SqlBusqueda.Puntaje(palabras, (c.Objeto, 4), (c.Titulo, 3), (c.Contenido, 1)))
             .ThenByDescending(c => c.FechaModificacion)
             .Take(limite)
             .Select(c => new SqlConocimientoResumenResponse
@@ -112,7 +120,9 @@ public sealed partial class SqlMemoriaService : ISqlMemoriaService
             .Include(c => c.Versiones)
             .FirstOrDefaultAsync(c => c.IdConocimiento == idConocimiento, ct);
 
-        return entidad is null ? CommonErrors.NotFound("Conocimiento", idConocimiento.ToString()) : Mapear(entidad);
+        return entidad is null
+            ? CommonErrors.NotFound("Conocimiento", idConocimiento.ToString())
+            : await ConRelacionesAsync(Mapear(entidad), ct);
     }
 
     public async Task<ErrorOr<SqlConocimientoResponse>> ObtenerConocimientoPorObjetoAsync(
@@ -134,7 +144,15 @@ public sealed partial class SqlMemoriaService : ISqlMemoriaService
             .Include(c => c.Versiones)
             .FirstOrDefaultAsync(c => c.Tipo == t && c.BaseDatos == b && c.Esquema == e && c.Objeto == o, ct);
 
-        return entidad is null ? CommonErrors.NotFound("Conocimiento", $"{t}:{b}.{e}.{o}") : Mapear(entidad);
+        return entidad is null
+            ? CommonErrors.NotFound("Conocimiento", $"{t}:{b}.{e}.{o}")
+            : await ConRelacionesAsync(Mapear(entidad), ct);
+    }
+
+    private async Task<SqlConocimientoResponse> ConRelacionesAsync(SqlConocimientoResponse ficha, CancellationToken ct)
+    {
+        ficha.Relaciones = await RelacionesDeAsync(ficha.IdConocimiento, ct);
+        return ficha;
     }
 
     public async Task<ErrorOr<SqlConocimientoResponse>> RegistrarConocimientoAsync(
@@ -199,22 +217,35 @@ public sealed partial class SqlMemoriaService : ISqlMemoriaService
             consulta = consulta.Where(c => c.BaseDatos == baseFiltro);
         }
 
-        if (!string.IsNullOrWhiteSpace(buscar))
+        var limite = Math.Clamp(maximo, 1, 500);
+        var palabras = SqlBusqueda.Terminos(buscar);
+        if (palabras.Count == 0)
         {
-            var texto = buscar.Trim();
-            consulta = consulta.Where(c =>
-                c.Titulo.Contains(texto)
-                || (c.Proposito != null && c.Proposito.Contains(texto))
-                || (c.Tablas != null && c.Tablas.Contains(texto))
-                || c.SqlTexto.Contains(texto));
+            var recientes = await consulta.OrderByDescending(c => c.FechaUltimoUso).Take(limite).ToListAsync(ct);
+            return recientes.Select(Mapear).ToList();
         }
 
-        var lista = await consulta
-            .OrderByDescending(c => c.FechaUltimoUso)
-            .Take(Math.Clamp(maximo, 1, 500))
-            .ToListAsync(ct);
+        var ids = await IdsCandidatosAsync(
+            consulta,
+            palabras,
+            t => c => EF.Functions.Collate(c.Titulo, SqlBusqueda.SinAcentos).Contains(t)
+                || (c.Proposito != null && EF.Functions.Collate(c.Proposito, SqlBusqueda.SinAcentos).Contains(t))
+                || (c.Tablas != null && EF.Functions.Collate(c.Tablas, SqlBusqueda.SinAcentos).Contains(t))
+                || EF.Functions.Collate(c.BaseDatos, SqlBusqueda.SinAcentos).Contains(t)
+                || EF.Functions.Collate(c.SqlTexto, SqlBusqueda.SinAcentos).Contains(t),
+            c => c.FechaUltimoUso,
+            c => c.IdConsultaAprendida,
+            Math.Min(limite * 3, 600),
+            150,
+            ct);
+        var lista = await _context.SqlConsultasAprendidas.AsNoTracking().Where(c => ids.Contains(c.IdConsultaAprendida)).ToListAsync(ct);
 
-        return lista.Select(Mapear).ToList();
+        return lista
+            .OrderByDescending(c => SqlBusqueda.Puntaje(palabras, (c.Titulo, 3), (c.Proposito, 2), (c.Tablas, 2), (c.BaseDatos, 1), (c.SqlTexto, 1)))
+            .ThenByDescending(c => c.FechaUltimoUso)
+            .Take(limite)
+            .Select(Mapear)
+            .ToList();
     }
 
     public async Task RegistrarLecturaAsync(
@@ -306,22 +337,35 @@ public sealed partial class SqlMemoriaService : ISqlMemoriaService
             consulta = consulta.Where(b => b.Tipo == tipoFiltro);
         }
 
-        if (!string.IsNullOrWhiteSpace(buscar))
+        var limite = Math.Clamp(maximo, 1, 500);
+        var palabras = SqlBusqueda.Terminos(buscar);
+        if (palabras.Count == 0)
         {
-            var texto = buscar.Trim();
-            consulta = consulta.Where(b =>
-                b.Titulo.Contains(texto)
-                || (b.BaseDatos != null && b.BaseDatos.Contains(texto))
-                || (b.Objeto != null && b.Objeto.Contains(texto))
-                || (b.Referencia != null && b.Referencia.Contains(texto)));
+            var recientes = await consulta.OrderByDescending(b => b.FechaEvento).Take(limite).ToListAsync(ct);
+            return recientes.Select(Mapear).ToList();
         }
 
-        var lista = await consulta
-            .OrderByDescending(b => b.FechaEvento)
-            .Take(Math.Clamp(maximo, 1, 500))
-            .ToListAsync(ct);
+        var ids = await IdsCandidatosAsync(
+            consulta,
+            palabras,
+            t => b => EF.Functions.Collate(b.Titulo, SqlBusqueda.SinAcentos).Contains(t)
+                || (b.BaseDatos != null && EF.Functions.Collate(b.BaseDatos, SqlBusqueda.SinAcentos).Contains(t))
+                || (b.Objeto != null && EF.Functions.Collate(b.Objeto, SqlBusqueda.SinAcentos).Contains(t))
+                || (b.Referencia != null && EF.Functions.Collate(b.Referencia, SqlBusqueda.SinAcentos).Contains(t))
+                || EF.Functions.Collate(b.Contenido, SqlBusqueda.SinAcentos).Contains(t),
+            b => b.FechaEvento,
+            b => b.IdBitacora,
+            Math.Min(limite * 2, 400),
+            100,
+            ct);
+        var lista = await _context.SqlBitacora.AsNoTracking().Where(b => ids.Contains(b.IdBitacora)).ToListAsync(ct);
 
-        return lista.Select(Mapear).ToList();
+        return lista
+            .OrderByDescending(b => SqlBusqueda.Puntaje(palabras, (b.Titulo, 3), (b.Objeto, 2), (b.Referencia, 1), (b.BaseDatos, 1), (b.Contenido, 1)))
+            .ThenByDescending(b => b.FechaEvento)
+            .Take(limite)
+            .Select(Mapear)
+            .ToList();
     }
 
     public async Task<ErrorOr<SqlBitacoraResponse>> RegistrarBitacoraAsync(
@@ -926,11 +970,7 @@ public sealed partial class SqlMemoriaService : ISqlMemoriaService
     private static string Extracto(string contenido, List<string> palabras)
     {
         var plano = Espacios().Replace(contenido, " ");
-        var indice = palabras
-            .Select(p => plano.IndexOf(p, StringComparison.OrdinalIgnoreCase))
-            .Where(i => i >= 0)
-            .DefaultIfEmpty(0)
-            .Min();
+        var indice = Math.Min(SqlBusqueda.PosicionDe(plano, palabras), plano.Length);
         return Recortar(plano[Math.Max(0, indice - 80)..], 280);
     }
 

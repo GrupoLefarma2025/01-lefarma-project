@@ -7,6 +7,7 @@ using Lefarma.API.Features.Sql.DTOs;
 using Lefarma.API.Infrastructure.Data;
 using Lefarma.API.Infrastructure.Files;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
@@ -69,7 +70,7 @@ public class SqlMemoriaPerfilTests
 
         var ejecucion = new SqlEjecucionService(archivo, NullLogger<SqlEjecucionService>.Instance);
         var bandeja = new SqlBandejaService(db, archivo, ejecucion, NullLogger<SqlBandejaService>.Instance);
-        var memoria = new SqlMemoriaService(db, asokam, archivo, NullLogger<SqlMemoriaService>.Instance);
+        var memoria = new SqlMemoriaService(db, asokam, archivo, NullLogger<SqlMemoriaService>.Instance, new MemoryCache(new MemoryCacheOptions()));
         return new Servicios(db, asokam, bandeja, memoria, conexion.Value.IdConexion);
     }
 

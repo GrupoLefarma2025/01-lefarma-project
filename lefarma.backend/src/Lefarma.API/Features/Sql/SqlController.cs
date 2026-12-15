@@ -473,6 +473,18 @@ public class SqlController : ControllerBase
             Data = await _memoria.BuscarConocimientoAsync(q, baseDatos, tipo, maximo, ct)
         });
 
+    [HttpGet("conocimiento/grafo")]
+    [HasPermission(Permissions.Sql.Ver)]
+    [SwaggerOperation(Summary = "Grafo del conocimiento", Description = "Todas las fichas activas como nodos y sus conexiones: manuales (las crean los agentes) y automáticas (una ficha menciona a otra).")]
+    [SwaggerResponse(200, "Grafo", typeof(ApiResponse<SqlConocimientoGrafoResponse>))]
+    public async Task<IActionResult> ObtenerGrafo(CancellationToken ct)
+        => Ok(new ApiResponse<SqlConocimientoGrafoResponse>
+        {
+            Success = true,
+            Message = "Grafo obtenido exitosamente.",
+            Data = await _memoria.ObtenerGrafoAsync(ct)
+        });
+
     [HttpGet("conocimiento/{id:long}")]
     [HasPermission(Permissions.Sql.Ver)]
     [SwaggerOperation(Summary = "Obtener una ficha de conocimiento con sus versiones")]

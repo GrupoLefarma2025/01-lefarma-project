@@ -63,4 +63,28 @@ public interface ISqlMemoriaService
         CancellationToken ct = default);
 
     Task<List<SqlUsuarioConDatosResponse>> UsuariosConDatosAsync(CancellationToken ct = default);
+
+    Task<SqlConocimientoGrafoResponse> ObtenerGrafoAsync(CancellationToken ct = default);
+
+    Task<ErrorOr<SqlConocimientoRelacionResponse>> CrearRelacionAsync(
+        CrearRelacionConocimientoRequest request,
+        int idUsuario,
+        CancellationToken ct = default);
+
+    Task<ErrorOr<SqlConocimientoRelacionResponse>> QuitarRelacionAsync(
+        long idRelacion,
+        string? motivo,
+        int idUsuario,
+        CancellationToken ct = default);
+
+    Task<List<SqlConsultaParecidaResponse>> BuscarConsultasParecidasAsync(
+        int idUsuario,
+        ConsultasParecidasRequest request,
+        CancellationToken ct = default);
+
+    Task<ErrorOr<SqlConsultaAprendidaResponse>> ActualizarConsultaAprendidaAsync(
+        long idConsultaAprendida,
+        ActualizarConsultaAprendidaRequest request,
+        int idUsuario,
+        CancellationToken ct = default);
 }

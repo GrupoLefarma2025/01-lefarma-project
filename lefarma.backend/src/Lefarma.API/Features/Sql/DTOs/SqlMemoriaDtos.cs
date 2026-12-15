@@ -46,6 +46,8 @@ public sealed class SqlConocimientoResponse
     public int? IdUsuarioModificacion { get; set; }
 
     public List<SqlConocimientoVersionResponse> Versiones { get; set; } = new();
+
+    public List<SqlConocimientoRelacionResponse> Relaciones { get; set; } = new();
 }
 
 public sealed class SqlConocimientoVersionResponse
@@ -340,4 +342,107 @@ public sealed class SqlUsuarioConDatosResponse
     public int Consultas { get; set; }
 
     public int Bitacora { get; set; }
+}
+
+public sealed class SqlConocimientoNodoResponse
+{
+    public long IdConocimiento { get; set; }
+
+    public string Tipo { get; set; } = string.Empty;
+
+    public string BaseDatos { get; set; } = string.Empty;
+
+    public string Esquema { get; set; } = string.Empty;
+
+    public string Objeto { get; set; } = string.Empty;
+
+    public string Titulo { get; set; } = string.Empty;
+
+    public int Grado { get; set; }
+}
+
+public sealed class SqlConocimientoEnlaceResponse
+{
+    public long Origen { get; set; }
+
+    public long Destino { get; set; }
+
+    public string Tipo { get; set; } = string.Empty;
+
+    public bool Automatica { get; set; }
+
+    public long? IdRelacion { get; set; }
+
+    public string? Motivo { get; set; }
+
+    public int? IdUsuario { get; set; }
+
+    public DateTime? Fecha { get; set; }
+}
+
+public sealed class SqlConocimientoGrafoResponse
+{
+    public List<SqlConocimientoNodoResponse> Nodos { get; set; } = new();
+
+    public List<SqlConocimientoEnlaceResponse> Enlaces { get; set; } = new();
+}
+
+public sealed class SqlConocimientoRelacionResponse
+{
+    public long? IdRelacion { get; set; }
+
+    public string Tipo { get; set; } = string.Empty;
+
+    public bool Automatica { get; set; }
+
+    public string Direccion { get; set; } = string.Empty;
+
+    public SqlConocimientoNodoResponse Ficha { get; set; } = new();
+
+    public string? Motivo { get; set; }
+
+    public int? IdUsuario { get; set; }
+
+    public DateTime? Fecha { get; set; }
+}
+
+public sealed class CrearRelacionConocimientoRequest
+{
+    public long IdOrigen { get; set; }
+
+    public long IdDestino { get; set; }
+
+    public string? Tipo { get; set; }
+
+    public string? Motivo { get; set; }
+}
+
+public sealed class QuitarRelacionConocimientoRequest
+{
+    public string? Motivo { get; set; }
+}
+
+public sealed class ConsultasParecidasRequest
+{
+    public string Sql { get; set; } = string.Empty;
+
+    public string? BaseDatos { get; set; }
+
+    public int Maximo { get; set; } = 10;
+}
+
+public sealed class SqlConsultaParecidaResponse
+{
+    public double Parecido { get; set; }
+
+    public SqlConsultaAprendidaResponse Consulta { get; set; } = new();
+}
+
+public sealed class ActualizarConsultaAprendidaRequest
+{
+    public string? Titulo { get; set; }
+
+    public string? Proposito { get; set; }
+
+    public string? Etiquetas { get; set; }
 }

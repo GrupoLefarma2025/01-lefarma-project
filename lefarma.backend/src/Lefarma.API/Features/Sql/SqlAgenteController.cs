@@ -185,6 +185,38 @@ public class SqlAgenteController : ControllerBase
     public async Task<IActionResult> RegistrarConocimiento([FromBody] RegistrarConocimientoRequest request, CancellationToken ct)
         => Resultado(await _memoria.RegistrarConocimientoAsync(request, IdUsuario, ct));
 
+    [HttpPost("conocimiento/relaciones")]
+    [HasPermission(Permissions.Sql.Gestionar)]
+    [SwaggerOperation(Summary = "API agente: conectar dos fichas de conocimiento", Description = "Tipos: relacionada, usa, alimenta, fk, documenta. Si la conexión ya existe la devuelve sin duplicarla.")]
+    [SwaggerResponse(200, "Conexión", typeof(SqlConocimientoRelacionResponse))]
+    public async Task<IActionResult> CrearRelacion([FromBody] CrearRelacionConocimientoRequest request, CancellationToken ct)
+        => Resultado(await _memoria.CrearRelacionAsync(request, IdUsuario, ct));
+
+    [HttpPost("conocimiento/relaciones/{id:long}/quitar")]
+    [HasPermission(Permissions.Sql.Gestionar)]
+    [SwaggerOperation(Summary = "API agente: quitar una conexión manual entre fichas", Description = "El motivo es obligatorio y queda en el historial de quien la quita.")]
+    [SwaggerResponse(200, "Conexión quitada", typeof(SqlConocimientoRelacionResponse))]
+    public async Task<IActionResult> QuitarRelacion(long id, [FromBody] QuitarRelacionConocimientoRequest request, CancellationToken ct)
+        => Resultado(await _memoria.QuitarRelacionAsync(id, request.Motivo, IdUsuario, ct));
+
+    [HttpPost("consultas-aprendidas/parecidas")]
+    [HasPermission(Permissions.Sql.Ver)]
+    [SwaggerOperation(Summary = "API agente: consultas aprendidas parecidas a un SQL", Description = "Compara tablas e identificadores con las consultas del dueño de la API key; devuelve las de parecido ≥ 0.2.")]
+    [SwaggerResponse(200, "Consultas parecidas", typeof(List<SqlConsultaParecidaResponse>))]
+    public async Task<IActionResult> BuscarConsultasParecidas([FromBody] ConsultasParecidasRequest request, CancellationToken ct)
+        => Ok(await _memoria.BuscarConsultasParecidasAsync(IdUsuario, request, ct));
+
+    [HttpPut("consultas-aprendidas/{id:long}")]
+    [HasPermission(Permissions.Sql.Ver)]
+    [SwaggerOperation(Summary = "API agente: corregir título, propósito o etiquetas de una consulta aprendida propia", Description = "El SQL no cambia: es la identidad de la consulta.")]
+    [SwaggerResponse(200, "Consulta", typeof(SqlConsultaAprendidaResponse))]
+    [SwaggerResponse(404, "No existe o no es tuya")]
+    public async Task<IActionResult> ActualizarConsultaAprendida(
+        long id,
+        [FromBody] ActualizarConsultaAprendidaRequest request,
+        CancellationToken ct)
+        => Resultado(await _memoria.ActualizarConsultaAprendidaAsync(id, request, IdUsuario, ct));
+
     [HttpGet("consultas-aprendidas")]
     [HasPermission(Permissions.Sql.Ver)]
     [SwaggerOperation(Summary = "API agente: consultas de lectura aprendidas del dueño de la API key")]
