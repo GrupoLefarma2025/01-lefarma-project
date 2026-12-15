@@ -14,6 +14,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { DatePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Modal } from '@/components/ui/modal';
@@ -36,6 +37,7 @@ import {
 } from '../services/sqlApi';
 import type { SqlConexion, SqlConsultaDetalle, SqlConsultaResumen } from '../types';
 import { BadgeAmbiente, BadgeEstado, BadgeRiesgo, etiquetaTipoCambio, formatearFecha } from './sqlUi';
+import { claveDia, etiquetaDia, fechaDeApi } from './sqlFechas';
 
 const SIN_FILTRO = '__todos__';
 const PESTANAS = [
@@ -44,6 +46,24 @@ const PESTANAS = [
   { clave: 'error', etiqueta: 'Errores' },
   { clave: 'archivada', etiqueta: 'Archivadas' },
   { clave: 'cancelada', etiqueta: 'Canceladas' },
+  { clave: 'todos', etiqueta: 'Todos' },
+] as const;
+
+function diaDe(item: SqlConsultaResumen): string {
+  return claveDia(fechaDeApi(item.fechaModificacion));
+}
+
+function diaRelativo(dias: number): string {
+  const fecha = new Date();
+  fecha.setDate(fecha.getDate() - dias);
+  return claveDia(fecha);
+}
+
+const RANGOS = [
+  { etiqueta: 'Hoy', desde: 0, hasta: 0 },
+  { etiqueta: 'Ayer', desde: 1, hasta: 1 },
+  { etiqueta: 'Últimos 7 días', desde: 6, hasta: 0 },
+  { etiqueta: 'Últimos 30 días', desde: 29, hasta: 0 },
 ] as const;
 
 interface BandejaPanelProps {
@@ -98,6 +118,8 @@ export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar }: Band
   const [idConexionFiltro, setIdConexionFiltro] = useState(SIN_FILTRO);
   const [ambiente, setAmbiente] = useState(SIN_FILTRO);
   const [soloActualizaciones, setSoloActualizaciones] = useState(false);
+  const [desde, setDesde] = useState(() => diaRelativo(0));
+  const [hasta, setHasta] = useState(() => diaRelativo(0));
 
   const [detalle, setDetalle] = useState<SqlConsultaDetalle | null>(null);
   const [cargandoDetalle, setCargandoDetalle] = useState(false);
@@ -171,18 +193,42 @@ export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar }: Band
     void cargarLista();
   }, [cargarLista]);
 
+  const hoy = diaRelativo(0);
+
+  const enPestana = useCallback(
+    (item: SqlConsultaResumen, clave: string) => {
+      if (clave === 'pendiente') return item.estado === 'pendiente';
+      const dia = diaDe(item);
+      if (clave === 'todos') return (!desde || dia >= desde) && (!hasta || dia <= hasta);
+      return item.estado === clave && dia === hoy;
+    },
+    [desde, hasta, hoy],
+  );
+
   const conteos = useMemo(() => {
     const mapa = new Map<string, number>();
-    for (const item of items) {
-      mapa.set(item.estado, (mapa.get(item.estado) ?? 0) + 1);
+    for (const tab of PESTANAS) {
+      mapa.set(tab.clave, items.filter((item) => enPestana(item, tab.clave)).length);
     }
     return mapa;
-  }, [items]);
+  }, [items, enPestana]);
 
   const visibles = useMemo(
-    () => items.filter((item) => item.estado === pestana),
-    [items, pestana],
+    () =>
+      items
+        .filter((item) => enPestana(item, pestana))
+        .sort((a, b) => fechaDeApi(b.fechaModificacion).getTime() - fechaDeApi(a.fechaModificacion).getTime()),
+    [items, pestana, enPestana],
   );
+
+  const gruposPorDia = useMemo(() => {
+    const grupos = new Map<string, SqlConsultaResumen[]>();
+    for (const item of visibles) {
+      const dia = diaDe(item);
+      grupos.set(dia, [...(grupos.get(dia) ?? []), item]);
+    }
+    return Array.from(grupos.entries());
+  }, [visibles]);
 
   const proyectos = useMemo(() => {
     const valores = new Set<string>();
@@ -242,7 +288,8 @@ export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar }: Band
         (actual.esProductivo
           ? 'OJO: es una base PRODUCTIVA. La credencial de ejecución de la bóveda se usará tal cual, sin red de seguridad. '
           : 'Se ejecutará con la credencial de ejecución de la bóveda. ') +
-        'El resultado queda registrado en la consulta y en su hilo.',
+        'El resultado queda registrado en la consulta y en su hilo.' +
+        (actual.notasEjecucion ? `\n\nNotas antes de ejecutar:\n${actual.notasEjecucion}` : ''),
       textoConfirmar: 'Sí, ejecutar',
       peligro: actual.esProductivo,
       accion: async () => {
@@ -475,6 +522,38 @@ export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar }: Band
 
   const puedeEscribirHilo = detalle !== null && detalle.estado !== 'cancelada' && detalle.estado !== 'archivada';
 
+  const tarjeta = (item: SqlConsultaResumen, conEstado: boolean) => (
+    <button
+      key={item.idConsulta}
+      type="button"
+      onClick={() => seleccionar(item)}
+      className={cn(
+        'w-full rounded-md border p-3 text-left transition-colors hover:bg-muted/50',
+        detalle?.idConsulta === item.idConsulta ? 'border-primary bg-primary/5 ring-1 ring-primary' : 'bg-card',
+      )}
+    >
+      <span className="block font-mono text-[10px] text-muted-foreground">{item.codigo}</span>
+      <span className="mt-0.5 block truncate text-sm font-semibold">{item.nombre}</span>
+      {item.resumen ? (
+        <span className="mt-1 line-clamp-2 block text-xs text-muted-foreground">{item.resumen}</span>
+      ) : null}
+      <span className="mt-2 flex flex-wrap items-center gap-1">
+        {conEstado ? <BadgeEstado estado={item.estado} /> : null}
+        <BadgeAmbiente ambiente={item.ambiente} esProductivo={item.esProductivo} />
+        <BadgeRiesgo riesgo={item.riesgo} />
+        <Badge variant="outline" className="whitespace-nowrap">
+          {item.baseDatos}
+        </Badge>
+        {item.proyecto ? (
+          <Badge variant="outline" className="whitespace-nowrap">
+            {item.proyecto}
+          </Badge>
+        ) : null}
+        <span className="text-[11px] text-muted-foreground">{formatearFecha(item.fechaModificacion)}</span>
+      </span>
+    </button>
+  );
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -581,6 +660,47 @@ export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar }: Band
         </label>
       </div>
 
+      {pestana === 'todos' ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border p-3">
+          {RANGOS.map((rango) => {
+            const rDesde = diaRelativo(rango.desde);
+            const rHasta = diaRelativo(rango.hasta);
+            return (
+              <Button
+                key={rango.etiqueta}
+                type="button"
+                size="sm"
+                variant={desde === rDesde && hasta === rHasta ? 'default' : 'outline'}
+                onClick={() => {
+                  setDesde(rDesde);
+                  setHasta(rHasta);
+                }}
+              >
+                {rango.etiqueta}
+              </Button>
+            );
+          })}
+          <Button
+            type="button"
+            size="sm"
+            variant={!desde && !hasta ? 'default' : 'outline'}
+            onClick={() => {
+              setDesde('');
+              setHasta('');
+            }}
+          >
+            Todo
+          </Button>
+          <span className="flex-1" />
+          <div className="flex items-center gap-2 text-sm">
+            <span className="text-muted-foreground">Desde</span>
+            <DatePicker value={desde || null} onChange={(v) => setDesde(v ?? '')} placeholder="Sin límite" className="w-48" />
+            <span className="text-muted-foreground">hasta</span>
+            <DatePicker value={hasta || null} onChange={(v) => setHasta(v ?? '')} placeholder="Sin límite" className="w-48" />
+          </div>
+        </div>
+      ) : null}
+
       {errorLista ? (
         <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {errorLista}
@@ -595,44 +715,24 @@ export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar }: Band
             </div>
           ) : visibles.length === 0 ? (
             <p className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
-              No hay consultas en este estado con los filtros actuales.
+              {pestana === 'pendiente'
+                ? 'No hay consultas pendientes con los filtros actuales.'
+                : pestana === 'todos'
+                  ? 'No hay consultas en esos días con los filtros actuales.'
+                  : 'Hoy no hay consultas en este estado. Las de días anteriores están en Todos.'}
             </p>
-          ) : (
-            visibles.map((item) => (
-              <button
-                key={item.idConsulta}
-                type="button"
-                onClick={() => seleccionar(item)}
-                className={cn(
-                  'w-full rounded-md border p-3 text-left transition-colors hover:bg-muted/50',
-                  detalle?.idConsulta === item.idConsulta ? 'border-primary bg-primary/5 ring-1 ring-primary' : 'bg-card',
-                )}
-              >
-                <span className="block font-mono text-[10px] text-muted-foreground">{item.codigo}</span>
-                <span className="mt-0.5 block truncate text-sm font-semibold">{item.nombre}</span>
-                {item.resumen ? (
-                  <span className="mt-1 line-clamp-2 block text-xs text-muted-foreground">{item.resumen}</span>
-                ) : null}
-                <span className="mt-2 flex flex-wrap items-center gap-1">
-                  <BadgeAmbiente ambiente={item.ambiente} esProductivo={item.esProductivo} />
-                  <BadgeRiesgo riesgo={item.riesgo} />
-                  <Badge variant="outline" className="whitespace-nowrap">
-                    {item.baseDatos}
-                  </Badge>
-                  {item.esActualizacion ? (
-                    <Badge variant="outline" className="whitespace-nowrap">
-                      Actualización
-                    </Badge>
-                  ) : null}
-                  {item.proyecto ? (
-                    <Badge variant="outline" className="whitespace-nowrap">
-                      {item.proyecto}
-                    </Badge>
-                  ) : null}
-                  <span className="text-[11px] text-muted-foreground">{formatearFecha(item.fechaCreacion)}</span>
-                </span>
-              </button>
+          ) : pestana === 'todos' ? (
+            gruposPorDia.map(([dia, delDia]) => (
+              <div key={dia} className="space-y-2">
+                <p className="sticky top-0 z-10 bg-background/95 py-1 text-xs font-semibold capitalize text-muted-foreground">
+                  {dia === hoy ? 'Hoy · ' : ''}
+                  {etiquetaDia(dia)} · {delDia.length}
+                </p>
+                {delDia.map((item) => tarjeta(item, true))}
+              </div>
             ))
+          ) : (
+            visibles.map((item) => tarjeta(item, false))
           )}
         </div>
 
@@ -647,66 +747,7 @@ export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar }: Band
             </p>
           ) : (
             <div className="space-y-4">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-xs text-muted-foreground">{detalle.codigo}</span>
-                  <BadgeEstado estado={detalle.estado} />
-                  <BadgeAmbiente ambiente={detalle.ambiente} esProductivo={detalle.esProductivo} />
-                  <BadgeRiesgo riesgo={detalle.riesgo} />
-                  <Badge variant="outline">{etiquetaTipoCambio(detalle.tipoCambio)}</Badge>
-                  {detalle.esActualizacion ? <Badge variant="outline">Actualización</Badge> : null}
-                  {detalle.proyecto ? <Badge variant="outline">{detalle.proyecto}</Badge> : null}
-                </div>
-                <h2 className="mt-2 text-base font-semibold">{detalle.nombre}</h2>
-                {detalle.resumen ? <p className="mt-1 text-sm text-muted-foreground">{detalle.resumen}</p> : null}
-                <dl className="mt-3 grid gap-x-4 gap-y-1 text-xs sm:grid-cols-2 xl:grid-cols-4">
-                  <div><dt className="text-muted-foreground">Conexión</dt><dd className="font-medium">{detalle.nombreConexion}</dd></div>
-                  <div><dt className="text-muted-foreground">Servidor</dt><dd className="font-medium">{detalle.servidor}:{detalle.puerto}</dd></div>
-                  <div><dt className="text-muted-foreground">Base</dt><dd className="font-medium">{detalle.baseDatos}</dd></div>
-                  <div><dt className="text-muted-foreground">Ambiente</dt><dd className="font-medium">{detalle.ambiente}{detalle.esProductivo ? ' (PRODUCTIVO)' : ''}</dd></div>
-                  <div><dt className="text-muted-foreground">Solicitante</dt><dd className="font-medium">{detalle.solicitante ?? '—'}</dd></div>
-                  <div><dt className="text-muted-foreground">Sesión</dt><dd className="font-medium">{detalle.sesionId ?? '—'}</dd></div>
-                  <div><dt className="text-muted-foreground">Versión actual</dt><dd className="font-medium">v{detalle.version}</dd></div>
-                  <div><dt className="text-muted-foreground">Creada</dt><dd className="font-medium">{formatearFecha(detalle.fechaCreacion)}</dd></div>
-                  <div><dt className="text-muted-foreground">Modificada</dt><dd className="font-medium">{formatearFecha(detalle.fechaModificacion)}</dd></div>
-                  <div><dt className="text-muted-foreground">Ejecutada</dt><dd className="font-medium">{formatearFecha(detalle.fechaEjecucion)}</dd></div>
-                </dl>
-              </div>
-
-              {detalle.notasEjecucion ? (
-                <div className="rounded-md border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-sm">
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Notas antes de ejecutar</p>
-                  <p className="mt-1 whitespace-pre-wrap">{detalle.notasEjecucion}</p>
-                </div>
-              ) : null}
-
-              {detalle.motivoCancelacion ? (
-                <p className="rounded-md bg-muted px-3 py-2 text-sm"><strong>Cancelada:</strong> {detalle.motivoCancelacion}</p>
-              ) : null}
-              {detalle.notaArchivo ? (
-                <p className="rounded-md bg-muted px-3 py-2 text-sm"><strong>Archivo:</strong> {detalle.notaArchivo}</p>
-              ) : null}
-
-              <BloqueCodigo titulo="SQL (versión actual)" texto={detalle.sql} />
-
-              {detalle.rollbackSql ? (
-                <BloqueCodigo titulo="Rollback" texto={detalle.rollbackSql} />
-              ) : (
-                <p className="rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground">
-                  <strong>Sin rollback:</strong> {detalle.sinRollbackMotivo ?? '—'}
-                </p>
-              )}
-
-              {detalle.resultado ? (
-                <div className="rounded-md border px-3 py-2">
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                    Resultado{detalle.filasAfectadas != null ? ` · ${detalle.filasAfectadas} filas afectadas` : ''}
-                  </p>
-                  <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-xs">{detalle.resultado}</pre>
-                </div>
-              ) : null}
-
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-2 border-b pb-3 empty:hidden">
                 {puedeEjecutar && (detalle.estado === 'pendiente' || detalle.estado === 'error') ? (
                   <Button onClick={confirmarEjecutar}>
                     <Play className="mr-1 h-4 w-4" /> Ejecutar
@@ -738,6 +779,57 @@ export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar }: Band
                   </>
                 ) : null}
               </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-xs text-muted-foreground">{detalle.codigo}</span>
+                  <BadgeEstado estado={detalle.estado} />
+                  <BadgeAmbiente ambiente={detalle.ambiente} esProductivo={detalle.esProductivo} />
+                  <BadgeRiesgo riesgo={detalle.riesgo} />
+                  <Badge variant="outline">{etiquetaTipoCambio(detalle.tipoCambio)}</Badge>
+                  <Badge variant="outline">{detalle.baseDatos}</Badge>
+                  {detalle.proyecto ? <Badge variant="outline">{detalle.proyecto}</Badge> : null}
+                </div>
+                <h2 className="mt-2 text-base font-semibold">{detalle.nombre}</h2>
+                {detalle.resumen ? <p className="mt-1 text-sm text-muted-foreground">{detalle.resumen}</p> : null}
+                <dl className="mt-3 grid gap-x-4 gap-y-1 text-xs sm:grid-cols-2 xl:grid-cols-4">
+                  <div><dt className="text-muted-foreground">Conexión</dt><dd className="font-medium">{detalle.nombreConexion}</dd></div>
+                  <div><dt className="text-muted-foreground">Servidor</dt><dd className="font-medium">{detalle.servidor}:{detalle.puerto}</dd></div>
+                  <div><dt className="text-muted-foreground">Base</dt><dd className="font-medium">{detalle.baseDatos}</dd></div>
+                  <div><dt className="text-muted-foreground">Ambiente</dt><dd className="font-medium">{detalle.ambiente}{detalle.esProductivo ? ' (PRODUCTIVO)' : ''}</dd></div>
+                  <div><dt className="text-muted-foreground">Solicitante</dt><dd className="font-medium">{detalle.solicitante ?? '—'}</dd></div>
+                  <div><dt className="text-muted-foreground">Sesión</dt><dd className="font-medium">{detalle.sesionId ?? '—'}</dd></div>
+                  <div><dt className="text-muted-foreground">Versión actual</dt><dd className="font-medium">v{detalle.version}</dd></div>
+                  <div><dt className="text-muted-foreground">Creada</dt><dd className="font-medium">{formatearFecha(detalle.fechaCreacion)}</dd></div>
+                  <div><dt className="text-muted-foreground">Modificada</dt><dd className="font-medium">{formatearFecha(detalle.fechaModificacion)}</dd></div>
+                  <div><dt className="text-muted-foreground">Ejecutada</dt><dd className="font-medium">{formatearFecha(detalle.fechaEjecucion)}</dd></div>
+                </dl>
+              </div>
+
+              {detalle.motivoCancelacion ? (
+                <p className="rounded-md bg-muted px-3 py-2 text-sm"><strong>Cancelada:</strong> {detalle.motivoCancelacion}</p>
+              ) : null}
+              {detalle.notaArchivo ? (
+                <p className="rounded-md bg-muted px-3 py-2 text-sm"><strong>Archivo:</strong> {detalle.notaArchivo}</p>
+              ) : null}
+
+              <BloqueCodigo titulo="SQL (versión actual)" texto={detalle.sql} />
+
+              {detalle.rollbackSql ? (
+                <BloqueCodigo titulo="Rollback" texto={detalle.rollbackSql} />
+              ) : (
+                <p className="rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground">
+                  <strong>Sin rollback:</strong> {detalle.sinRollbackMotivo ?? '—'}
+                </p>
+              )}
+
+              {detalle.resultado ? (
+                <div className="rounded-md border px-3 py-2">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    Resultado{detalle.filasAfectadas != null ? ` · ${detalle.filasAfectadas} filas afectadas` : ''}
+                  </p>
+                  <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-xs">{detalle.resultado}</pre>
+                </div>
+              ) : null}
 
               <div>
                 <p className="text-sm font-semibold">Preguntar al agente</p>

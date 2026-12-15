@@ -1,11 +1,11 @@
 import { AlertTriangle } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
+import { fechaDeApi } from './sqlFechas';
 
 export function formatearFecha(valor: string | null | undefined): string {
   if (!valor) return '—';
-  const tieneZona = /(Z|[+-]\d{2}:\d{2})$/i.test(valor);
-  const fecha = new Date(tieneZona ? valor : `${valor}Z`);
+  const fecha = fechaDeApi(valor);
   if (Number.isNaN(fecha.getTime())) return valor;
   return fecha.toLocaleString('es-MX', {
     day: '2-digit',
