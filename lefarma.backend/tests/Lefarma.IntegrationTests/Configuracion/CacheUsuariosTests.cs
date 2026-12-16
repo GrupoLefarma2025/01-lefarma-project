@@ -475,6 +475,117 @@ public sealed class CacheUsuariosTests : IClassFixture<CacheUsuariosTests.Fabric
         }
     }
 
+    private sealed class FactEnBaseDesechableAttribute : FactAttribute
+    {
+        public FactEnBaseDesechableAttribute()
+        {
+            var conexion = Environment.GetEnvironmentVariable("ConnectionStrings__AsokamConnection") ?? "";
+            if (!conexion.Contains("(localdb)", StringComparison.OrdinalIgnoreCase))
+            {
+                Skip = "Cierra sesiones en Asokam: solo corre con ConnectionStrings__AsokamConnection en LocalDB.";
+            }
+        }
+    }
+
+    private async Task<string> RefreshTokenAsync(Usuario usuario, string? clientId = null)
+    {
+        using var scope = _fabrica.Services.CreateScope();
+        var token = await scope.ServiceProvider.GetRequiredService<ITokenService>()
+            .GenerateRefreshTokenAsync(usuario, null, clientId);
+        token.IsError.Should().BeFalse();
+        return token.Value;
+    }
+
+    private async Task<HttpStatusCode> RenovarAsync(string refreshToken)
+        => (await _fabrica.CreateClient().PostAsJsonAsync("/api/auth/refresh", new { refreshToken })).StatusCode;
+
+    private async Task<int> VigentesAsync(int idUsuario, string? clientId)
+    {
+        using var scope = _fabrica.Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<AsokamDbContext>()
+            .RefreshTokens.CountAsync(t => t.IdUsuario == idUsuario && t.ClientId == clientId && !t.EsRevocado);
+    }
+
+    private static async Task<HttpStatusCode> PedirSincronizarAsync(HttpClient cliente)
+        => (await cliente.PostAsJsonAsync("/api/configuracion/cache/sincronizar", new { epocaLocal = (long?)null })).StatusCode;
+
+    private static Task EsperarSegundoSiguienteAsync() => Task.Delay(1100);
+
+    [FactEnBaseDesechable]
+    public async Task Cerrar_la_sesion_de_un_usuario_lo_saca_en_el_servidor_y_no_toca_a_los_demas()
+    {
+        var (conPermiso, sinPermiso) = await _fabrica.UsuariosAsync();
+        var admin = await ClienteComoAsync(conPermiso);
+        var destino = await ClienteComoAsync(sinPermiso);
+        var refreshDestino = await RefreshTokenAsync(sinPermiso);
+        await RefreshTokenAsync(sinPermiso, "web-app");
+        var refreshAdmin = await RefreshTokenAsync(conPermiso);
+        using var canal = await CanalSse.AbrirAsync(destino);
+        (await canal.SiguienteEventoAsync()).Evento.Should().Be("connected");
+        (await PedirSincronizarAsync(destino)).Should().Be(HttpStatusCode.OK);
+
+        (await destino.PostAsJsonAsync("/api/configuracion/cache/limpiar",
+            new { alcance = "usuario", idUsuario = conPermiso.IdUsuario, modo = "sesion" })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await PedirSincronizarAsync(admin)).Should().Be(HttpStatusCode.OK);
+
+        await EsperarSegundoSiguienteAsync();
+        var epoca = await LimpiarAsync(admin, new { alcance = "usuario", idUsuario = sinPermiso.IdUsuario, modo = "sesion" });
+
+        var (evento, datos) = await canal.SiguienteEventoAsync();
+        evento.Should().Be("cache.limpiar");
+        datos.GetProperty("modo").GetString().Should().Be("sesion");
+        datos.GetProperty("cierre").GetProperty("epoca").GetInt64().Should().Be(epoca);
+        datos.GetProperty("cierre").GetProperty("fecha").GetString().Should().EndWith("Z");
+
+        var rechazo = await destino.PostAsJsonAsync("/api/configuracion/cache/sincronizar", new { epocaLocal = (long?)null });
+        rechazo.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        rechazo.Headers.GetValues("X-Cierre-Sesion").Single()
+            .Should().Be($"{epoca} {datos.GetProperty("cierre").GetProperty("fecha").GetDateTime():O}");
+        (await RenovarAsync(refreshDestino)).Should().NotBe(HttpStatusCode.OK);
+        (await VigentesAsync(sinPermiso.IdUsuario, null)).Should().Be(0);
+        (await VigentesAsync(sinPermiso.IdUsuario, "web-app")).Should().BeGreaterThan(0);
+        (await PedirSincronizarAsync(admin)).Should().Be(HttpStatusCode.OK);
+        (await RenovarAsync(refreshAdmin)).Should().Be(HttpStatusCode.OK);
+
+        await EsperarSegundoSiguienteAsync();
+        var deVuelta = await ClienteComoAsync(sinPermiso);
+        (await SincronizarAsync(deVuelta, null)).Should().Be(epoca);
+        (await FechaAplicacionAsync(epoca)).Should().BeNull();
+        var aviso = await LimpiarAsync(admin, new { alcance = "usuario", idUsuario = sinPermiso.IdUsuario });
+        var vigente = await DataAsync(await deVuelta.PostAsJsonAsync("/api/configuracion/cache/sincronizar", new { epocaLocal = epoca }));
+        vigente.GetProperty("epoca").GetInt64().Should().Be(aviso);
+        vigente.GetProperty("cierre").GetProperty("epoca").GetInt64().Should().Be(epoca);
+        (await FechaAplicacionAsync(epoca)).Should().NotBeNull();
+
+        var historial = (await DataAsync(await admin.GetAsync("/api/configuracion/cache/historial?maximo=2"))).EnumerateArray()
+            .ToDictionary(h => h.GetProperty("idCacheLimpieza").GetInt64(), h => h.GetProperty("cierraSesion").GetBoolean());
+        historial[epoca].Should().BeTrue();
+        historial[aviso].Should().BeFalse();
+    }
+
+    [FactEnBaseDesechable]
+    public async Task Cerrar_la_sesion_de_todos_incluye_a_quien_la_ordena_y_se_anuncia_sin_sesion()
+    {
+        var (conPermiso, sinPermiso) = await _fabrica.UsuariosAsync();
+        var admin = await ClienteComoAsync(conPermiso);
+        var destino = await ClienteComoAsync(sinPermiso);
+        var refreshAdmin = await RefreshTokenAsync(conPermiso);
+
+        await EsperarSegundoSiguienteAsync();
+        var epoca = await LimpiarAsync(admin, new { alcance = "global", modo = "sesion" });
+
+        (await PedirSincronizarAsync(destino)).Should().Be(HttpStatusCode.Unauthorized);
+        (await PedirSincronizarAsync(admin)).Should().Be(HttpStatusCode.Unauthorized);
+        (await RenovarAsync(refreshAdmin)).Should().NotBe(HttpStatusCode.OK);
+
+        await EsperarSegundoSiguienteAsync();
+        admin = await ClienteComoAsync(conPermiso);
+        var aviso = await LimpiarAsync(admin, new { alcance = "global" });
+        var version = JsonDocument.Parse(await _fabrica.CreateClient().GetStringAsync("/api/version")).RootElement;
+        version.GetProperty("epocaCache").GetInt64().Should().Be(aviso);
+        version.GetProperty("cierre").GetProperty("epoca").GetInt64().Should().Be(epoca);
+    }
+
     private const string RutaProgramadas = "/api/configuracion/cache/programadas";
 
     private async Task<long> ProgramarAsync(HttpClient cliente, int idUsuario, DateTimeOffset fecha)

@@ -44,6 +44,10 @@ public sealed class LimpiezaProgramadaResponse
     public string? NombreUsuarioCreacion { get; set; }
 }
 
+public sealed record CierreSesionResponse(long Epoca, DateTime Fecha);
+
+public sealed record EpocaGlobal(long Epoca, CierreSesionResponse? Cierre);
+
 public sealed record ProximaLimpiezaResponse(long IdCacheLimpiezaProgramada, DateTime FechaProgramada);
 
 public sealed class SincronizarCacheRequest
@@ -64,6 +68,8 @@ public sealed class SincronizarCacheResponse
     public bool Reiniciar { get; set; }
 
     public ProximaLimpiezaResponse? Programada { get; set; }
+
+    public CierreSesionResponse? Cierre { get; set; }
 }
 
 public sealed class LimpiezaCacheResponse
@@ -77,6 +83,8 @@ public sealed class LimpiezaCacheResponse
     public string? NombreUsuarioObjetivo { get; set; }
 
     public string? Motivo { get; set; }
+
+    public bool CierraSesion { get; set; }
 
     public DateTime FechaCreacion { get; set; }
 

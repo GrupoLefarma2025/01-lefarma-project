@@ -16,6 +16,7 @@ public class CacheLimpiezaConfiguration : IEntityTypeConfiguration<CacheLimpieza
         builder.Property(c => c.Alcance).HasColumnName("alcance").HasColumnType("varchar(10)").IsRequired();
         builder.Property(c => c.IdUsuarioObjetivo).HasColumnName("id_usuario_objetivo");
         builder.Property(c => c.Motivo).HasColumnName("motivo").HasMaxLength(300);
+        builder.Property(c => c.CierraSesion).HasColumnName("cierra_sesion").IsRequired();
         builder.Property(c => c.FechaAplicacion).HasColumnName("fecha_aplicacion");
         builder.Property(c => c.FechaCreacion).HasColumnName("fecha_creacion").IsRequired();
         builder.Property(c => c.IdUsuarioCreacion).HasColumnName("id_usuario_creacion").IsRequired();

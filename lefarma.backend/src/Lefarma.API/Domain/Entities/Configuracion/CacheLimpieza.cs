@@ -18,6 +18,8 @@ public class CacheLimpieza
 
     public string? Motivo { get; set; }
 
+    public bool CierraSesion { get; set; }
+
     /// <summary>Cuándo confirmó el navegador del usuario que aplicó la limpieza (solo alcance usuario).</summary>
     public DateTime? FechaAplicacion { get; set; }
 

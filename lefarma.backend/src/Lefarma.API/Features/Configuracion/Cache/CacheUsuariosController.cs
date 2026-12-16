@@ -78,7 +78,7 @@ public class CacheUsuariosController : ControllerBase
     [HasPermission(Permissions.Configuracion.Update)]
     [SwaggerOperation(
         Summary = "Limpiar la caché de los usuarios",
-        Description = "Registra la limpieza y la envía por SSE (cache.limpiar) a todos o a un usuario. Quien no esté conectado la aplica al volver a entrar.")]
+        Description = "Registra la limpieza y la envía por SSE (cache.limpiar) a todos o a un usuario. Quien no esté conectado la aplica al volver a entrar. Con modo 'sesion' además cierra la sesión en el servidor y borra todo lo guardado en el navegador.")]
     [SwaggerResponse(200, "Limpieza registrada y enviada", typeof(ApiResponse<LimpiezaCacheResponse>))]
     [SwaggerResponse(400, "Datos inválidos")]
     [SwaggerResponse(403, "Sin permiso configuracion.update")]
@@ -90,7 +90,9 @@ public class CacheUsuariosController : ControllerBase
         return result.ToActionResult(this, data => Ok(new ApiResponse<LimpiezaCacheResponse>
         {
             Success = true,
-            Message = data.Alcance == "global"
+            Message = data.CierraSesion
+                ? data.Alcance == "global" ? "Se cerró la sesión de todos los usuarios." : "Se cerró la sesión del usuario."
+                : data.Alcance == "global"
                 ? "Limpieza enviada a todos los usuarios."
                 : data.Conectado == true
                     ? "Limpieza enviada al usuario."

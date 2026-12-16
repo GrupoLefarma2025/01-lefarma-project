@@ -13,7 +13,9 @@ namespace Lefarma.API.Features.Configuracion.Cache;
 public interface ICacheUsuariosService
 {
     /// <summary>Época global vigente (0 si nunca se ha limpiado o la tabla aún no existe).</summary>
-    Task<long> ObtenerEpocaGlobalAsync(CancellationToken ct = default);
+    Task<EpocaGlobal> ObtenerEpocaGlobalAsync(CancellationToken ct = default);
+
+    Task<CierreSesionResponse?> ObtenerCierreDeSesionAsync(int idUsuario, DateTime emitida, CancellationToken ct = default);
 
     Task<ErrorOr<SincronizarCacheResponse>> SincronizarAsync(int idUsuario, long? epocaLocal, CancellationToken ct = default);
 
@@ -40,7 +42,10 @@ public sealed class CacheUsuariosService : ICacheUsuariosService
     public const string EventoProgramadaSse = "cache.programada";
     public const string ModoAviso = "aviso";
     public const string ModoInmediata = "inmediata";
+    public const string ModoSesion = "sesion";
+    public const string CabeceraCierre = "X-Cierre-Sesion";
 
+    private const string MotivoCierre = "Sesión cerrada desde Caché de usuarios";
     private const string ClaveEpocaGlobal = "cache-usuarios:epoca-global";
     private static readonly TimeSpan DuracionEpocaGlobal = TimeSpan.FromSeconds(30);
     private const int LargoMaximoMotivo = 300;
@@ -69,32 +74,94 @@ public sealed class CacheUsuariosService : ICacheUsuariosService
         _logger = logger;
     }
 
-    public async Task<long> ObtenerEpocaGlobalAsync(CancellationToken ct = default)
+    public async Task<EpocaGlobal> ObtenerEpocaGlobalAsync(CancellationToken ct = default)
     {
-        if (_memoria.TryGetValue(ClaveEpocaGlobal, out long enMemoria))
+        if (_memoria.TryGetValue(ClaveEpocaGlobal, out EpocaGlobal? enMemoria) && enMemoria is not null)
         {
             return enMemoria;
         }
 
-        long epoca;
+        EpocaGlobal epoca;
         try
         {
-            epoca = await _context.CacheLimpiezas
+            var globales = _context.CacheLimpiezas
                 .AsNoTracking()
-                .Where(c => c.Alcance == CacheLimpieza.AlcanceGlobal)
-                .MaxAsync(c => (long?)c.IdCacheLimpieza, ct) ?? 0;
+                .Where(c => c.Alcance == CacheLimpieza.AlcanceGlobal);
+            epoca = new EpocaGlobal(
+                await globales.MaxAsync(c => (long?)c.IdCacheLimpieza, ct) ?? 0,
+                await UltimoCierreAsync(globales, ct));
         }
         catch (SqlException ex) when (!ct.IsCancellationRequested)
         {
             // /api/version es anónimo y lo consulta cada navegador: si la tabla aún no
             // existe (script sin aplicar) no debe tumbarse, solo responder época 0.
             _logger.LogWarning(ex, "No se pudo leer config.cache_limpiezas; se responde época global 0.");
-            epoca = 0;
+            epoca = new EpocaGlobal(0, null);
         }
 
         _memoria.Set(ClaveEpocaGlobal, epoca, DuracionEpocaGlobal);
         return epoca;
     }
+
+    public async Task<CierreSesionResponse?> ObtenerCierreDeSesionAsync(
+        int idUsuario,
+        DateTime emitida,
+        CancellationToken ct = default)
+    {
+        var cierre = await ObtenerCierreVigenteAsync(idUsuario, ct);
+        return emitida < cierre?.Fecha ? cierre : null;
+    }
+
+    private async Task<CierreSesionResponse?> ObtenerCierreVigenteAsync(int idUsuario, CancellationToken ct)
+    {
+        var global = (await ObtenerEpocaGlobalAsync(ct)).Cierre;
+        var personal = await ObtenerCierrePersonalAsync(idUsuario, ct);
+
+        return personal?.Epoca > (global?.Epoca ?? 0) ? personal : global;
+    }
+
+    private async Task<CierreSesionResponse?> ObtenerCierrePersonalAsync(int idUsuario, CancellationToken ct)
+    {
+        var clave = ClaveCierrePersonal(idUsuario);
+        if (_memoria.TryGetValue(clave, out CierreSesionResponse? enMemoria))
+        {
+            return enMemoria;
+        }
+
+        CierreSesionResponse? cierre = null;
+        try
+        {
+            cierre = await UltimoCierreAsync(
+                _context.CacheLimpiezas
+                    .AsNoTracking()
+                    .Where(c => c.Alcance == CacheLimpieza.AlcanceUsuario && c.IdUsuarioObjetivo == idUsuario),
+                ct);
+        }
+        catch (SqlException ex) when (!ct.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "No se pudo revisar si se cerró la sesión del usuario {IdUsuario}; se acepta su sesión.", idUsuario);
+        }
+
+        _memoria.Set(clave, cierre, DuracionEpocaGlobal);
+        return cierre;
+    }
+
+    private static string ClaveCierrePersonal(int idUsuario) => $"cache-usuarios:cierre:{idUsuario}";
+
+    private static async Task<CierreSesionResponse?> UltimoCierreAsync(IQueryable<CacheLimpieza> limpiezas, CancellationToken ct)
+    {
+        var ultimo = await limpiezas
+            .Where(c => c.CierraSesion)
+            .OrderByDescending(c => c.IdCacheLimpieza)
+            .FirstOrDefaultAsync(ct);
+
+        return ultimo is null ? null : MapearCierre(ultimo);
+    }
+
+    private static CierreSesionResponse MapearCierre(CacheLimpieza c)
+        => new(
+            c.IdCacheLimpieza,
+            new DateTime(c.FechaCreacion.Ticks - c.FechaCreacion.Ticks % TimeSpan.TicksPerMillisecond, DateTimeKind.Utc));
 
     public async Task<ErrorOr<SincronizarCacheResponse>> SincronizarAsync(
         int idUsuario,
@@ -108,6 +175,10 @@ public sealed class CacheUsuariosService : ICacheUsuariosService
 
         var global = await ObtenerEpocaGlobalAsync(ct);
         var programada = await ObtenerProximaProgramadaAsync(idUsuario, ct);
+        var cierre = await ObtenerCierreVigenteAsync(idUsuario, ct);
+
+        SincronizarCacheResponse Responder(long epoca, bool reiniciar = false)
+            => new() { Epoca = epoca, Reiniciar = reiniciar, Programada = programada, Cierre = cierre };
 
         try
         {
@@ -124,7 +195,7 @@ public sealed class CacheUsuariosService : ICacheUsuariosService
                 .MaxAsync(c => (long?)c.IdCacheLimpieza, ct) ?? 0;
             if (epocaLocal > ultima)
             {
-                return new SincronizarCacheResponse { Epoca = Math.Max(global, personal), Reiniciar = true, Programada = programada };
+                return Responder(Math.Max(global.Epoca, personal), reiniciar: true);
             }
 
             // El navegador ya aplicó todo hasta su época local: sus limpiezas personales
@@ -140,12 +211,12 @@ public sealed class CacheUsuariosService : ICacheUsuariosService
                     .ExecuteUpdateAsync(s => s.SetProperty(c => c.FechaAplicacion, ahora), ct);
             }
 
-            return new SincronizarCacheResponse { Epoca = Math.Max(global, personal), Programada = programada };
+            return Responder(Math.Max(global.Epoca, personal));
         }
         catch (SqlException ex) when (!ct.IsCancellationRequested)
         {
             _logger.LogWarning(ex, "No se pudo sincronizar la época de caché del usuario {IdUsuario}.", idUsuario);
-            return new SincronizarCacheResponse { Epoca = global, Programada = programada };
+            return Responder(global.Epoca);
         }
     }
 
@@ -155,9 +226,9 @@ public sealed class CacheUsuariosService : ICacheUsuariosService
         CancellationToken ct = default)
     {
         var modo = string.IsNullOrWhiteSpace(request.Modo) ? ModoAviso : request.Modo.Trim().ToLowerInvariant();
-        if (modo != ModoAviso && modo != ModoInmediata)
+        if (modo != ModoAviso && modo != ModoInmediata && modo != ModoSesion)
         {
-            return CommonErrors.Validation("modo", "El modo debe ser 'aviso' o 'inmediata'.");
+            return CommonErrors.Validation("modo", "El modo debe ser 'aviso', 'inmediata' o 'sesion'.");
         }
 
         var destino = await ResolverDestinoAsync(request.Alcance, request.IdUsuario, request.Motivo, idUsuarioCreacion, ct);
@@ -167,11 +238,17 @@ public sealed class CacheUsuariosService : ICacheUsuariosService
         }
 
         var (alcance, idObjetivo, nombreObjetivo, motivo) = destino.Value;
+        if (modo == ModoSesion)
+        {
+            await CerrarSesionesAsync(idObjetivo, ct);
+        }
+
         var limpieza = new CacheLimpieza
         {
             Alcance = alcance,
             IdUsuarioObjetivo = idObjetivo,
             Motivo = motivo,
+            CierraSesion = modo == ModoSesion,
             FechaCreacion = DateTime.UtcNow,
             IdUsuarioCreacion = idUsuarioCreacion
         };
@@ -192,6 +269,24 @@ public sealed class CacheUsuariosService : ICacheUsuariosService
         await AvisarLimpiezaAsync(limpieza, modo, null, ct);
 
         return respuesta;
+    }
+
+    private async Task CerrarSesionesAsync(int? idUsuario, CancellationToken ct)
+    {
+        var ahora = DateTime.UtcNow;
+
+        await _asokam.RefreshTokens
+            .Where(t => !t.EsRevocado && t.ClientId == null && (idUsuario == null || t.IdUsuario == idUsuario))
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(t => t.EsRevocado, true)
+                .SetProperty(t => t.FechaRevocacion, ahora)
+                .SetProperty(t => t.MotivoRevocacion, MotivoCierre), ct);
+
+        await _asokam.Sesiones
+            .Where(x => x.EsActiva && x.ClientId == null && (idUsuario == null || x.IdUsuario == idUsuario))
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(x => x.EsActiva, false)
+                .SetProperty(x => x.FechaCierre, ahora), ct);
     }
 
     public async Task<ErrorOr<LimpiezaProgramadaResponse>> ProgramarAsync(
@@ -371,15 +466,24 @@ public sealed class CacheUsuariosService : ICacheUsuariosService
 
     private async Task AvisarLimpiezaAsync(CacheLimpieza limpieza, string modo, long? idProgramada, CancellationToken ct)
     {
-        var aviso = new { epoca = limpieza.IdCacheLimpieza, alcance = limpieza.Alcance, modo, idProgramada };
+        var cierre = limpieza.CierraSesion ? MapearCierre(limpieza) : null;
+        var aviso = new { epoca = limpieza.IdCacheLimpieza, alcance = limpieza.Alcance, modo, idProgramada, cierre };
 
         if (limpieza.IdUsuarioObjetivo is int objetivo)
         {
+            if (cierre is not null)
+            {
+                _memoria.Set(ClaveCierrePersonal(objetivo), cierre, DuracionEpocaGlobal);
+            }
+
             await _sse.NotifyAsync(objetivo, EventoSse, aviso, ct);
         }
         else
         {
-            _memoria.Set(ClaveEpocaGlobal, limpieza.IdCacheLimpieza, DuracionEpocaGlobal);
+            _memoria.Set(
+                ClaveEpocaGlobal,
+                new EpocaGlobal(limpieza.IdCacheLimpieza, cierre ?? (await ObtenerEpocaGlobalAsync(ct)).Cierre),
+                DuracionEpocaGlobal);
             await _sse.BroadcastAsync(EventoSse, aviso, ct);
         }
 
@@ -551,6 +655,7 @@ public sealed class CacheUsuariosService : ICacheUsuariosService
         IdUsuarioObjetivo = c.IdUsuarioObjetivo,
         NombreUsuarioObjetivo = nombreObjetivo,
         Motivo = c.Motivo,
+        CierraSesion = c.CierraSesion,
         // Se guardan en UTC: se marcan como tales para que el JSON lleve la "Z".
         FechaCreacion = DateTime.SpecifyKind(c.FechaCreacion, DateTimeKind.Utc),
         FechaAplicacion = c.FechaAplicacion is DateTime aplicada ? DateTime.SpecifyKind(aplicada, DateTimeKind.Utc) : null,

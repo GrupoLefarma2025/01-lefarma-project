@@ -487,11 +487,29 @@ if (jwtSettings is not null && !string.IsNullOrWhiteSpace(jwtSettings.SecretKey)
                     Log.Warning("JWT authentication failed: {Message}", context.Exception.Message);
                     return Task.CompletedTask;
                 },
-                OnTokenValidated = context =>
+                OnTokenValidated = async context =>
                 {
                     var userId = context.Principal?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
                     Log.Debug("JWT token validated for user {UserId}", userId);
-                    return Task.CompletedTask;
+
+                    if (!int.TryParse(userId, out var idUsuario)
+                        || !long.TryParse(context.Principal?.FindFirst("iat")?.Value, out var emitida))
+                    {
+                        return;
+                    }
+
+                    var cierre = await context.HttpContext.RequestServices
+                        .GetRequiredService<Lefarma.API.Features.Configuracion.Cache.ICacheUsuariosService>()
+                        .ObtenerCierreDeSesionAsync(
+                            idUsuario,
+                            DateTimeOffset.FromUnixTimeSeconds(emitida).UtcDateTime,
+                            context.HttpContext.RequestAborted);
+                    if (cierre is not null)
+                    {
+                        context.Response.Headers[Lefarma.API.Features.Configuracion.Cache.CacheUsuariosService.CabeceraCierre] =
+                            $"{cierre.Epoca} {cierre.Fecha:O}";
+                        context.Fail("La sesión se cerró desde Caché de usuarios.");
+                    }
                 }
             };
         });
@@ -773,8 +791,8 @@ app.MapGet("/api/version", async (
         CancellationToken ct) =>
     {
         http.Response.Headers.CacheControl = "no-store";
-        var epocaCache = await cacheUsuarios.ObtenerEpocaGlobalAsync(ct);
-        return Results.Ok(new { version = appVersion, epocaCache });
+        var global = await cacheUsuarios.ObtenerEpocaGlobalAsync(ct);
+        return Results.Ok(new { version = appVersion, epocaCache = global.Epoca, cierre = global.Cierre });
     })
    .AllowAnonymous();
 
