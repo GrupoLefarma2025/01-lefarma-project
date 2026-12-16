@@ -93,9 +93,65 @@ public class CacheUsuariosController : ControllerBase
             Message = data.Alcance == "global"
                 ? "Limpieza enviada a todos los usuarios."
                 : data.Conectado == true
-                    ? "Limpieza enviada: el usuario la aplicará al cambiar de pantalla."
+                    ? "Limpieza enviada al usuario."
                     : "Limpieza registrada: el usuario no está conectado y la aplicará al volver a entrar.",
             Data = data
+        }));
+    }
+
+    [HttpGet("programadas")]
+    [HasPermission(Permissions.Configuracion.Update)]
+    [SwaggerOperation(Summary = "Limpiezas de caché programadas", Description = "Las que aún no se ejecutan ni se cancelan, la más próxima primero.")]
+    [SwaggerResponse(200, "Programadas obtenidas", typeof(ApiResponse<List<LimpiezaProgramadaResponse>>))]
+    [SwaggerResponse(403, "Sin permiso configuracion.update")]
+    public async Task<IActionResult> Programadas(CancellationToken ct)
+    {
+        var result = await _service.ObtenerProgramadasAsync(ct);
+
+        return result.ToActionResult(this, data => Ok(new ApiResponse<List<LimpiezaProgramadaResponse>>
+        {
+            Success = true,
+            Message = "Limpiezas programadas obtenidas.",
+            Data = data
+        }));
+    }
+
+    [HttpPost("programadas")]
+    [HasPermission(Permissions.Configuracion.Update)]
+    [SwaggerOperation(
+        Summary = "Programar una limpieza de caché",
+        Description = "Avisa desde ahora a quien esté conectado y, al llegar la hora, la envía como limpieza inmediata.")]
+    [SwaggerResponse(200, "Limpieza programada", typeof(ApiResponse<LimpiezaProgramadaResponse>))]
+    [SwaggerResponse(400, "Datos inválidos")]
+    [SwaggerResponse(403, "Sin permiso configuracion.update")]
+    [SwaggerResponse(404, "Usuario no encontrado o inactivo")]
+    public async Task<IActionResult> Programar([FromBody] ProgramarLimpiezaRequest request, CancellationToken ct)
+    {
+        var result = await _service.ProgramarAsync(request, User.GetUserId(), ct);
+
+        return result.ToActionResult(this, data => Ok(new ApiResponse<LimpiezaProgramadaResponse>
+        {
+            Success = true,
+            Message = "Limpieza programada.",
+            Data = data
+        }));
+    }
+
+    [HttpDelete("programadas/{idProgramada:long}")]
+    [HasPermission(Permissions.Configuracion.Update)]
+    [SwaggerOperation(Summary = "Cancelar una limpieza de caché programada")]
+    [SwaggerResponse(200, "Limpieza cancelada", typeof(ApiResponse<object>))]
+    [SwaggerResponse(403, "Sin permiso configuracion.update")]
+    [SwaggerResponse(404, "Limpieza programada no encontrada")]
+    [SwaggerResponse(409, "Ya se ejecutó o ya estaba cancelada")]
+    public async Task<IActionResult> CancelarProgramada(long idProgramada, CancellationToken ct)
+    {
+        var result = await _service.CancelarProgramadaAsync(idProgramada, User.GetUserId(), ct);
+
+        return result.ToActionResult(this, _ => Ok(new ApiResponse<object>
+        {
+            Success = true,
+            Message = "Limpieza programada cancelada."
         }));
     }
 }

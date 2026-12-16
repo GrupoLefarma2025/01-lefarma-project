@@ -5,6 +5,7 @@ using System.Text.Json;
 using FluentAssertions;
 using Lefarma.API.Domain.Entities.Auth;
 using Lefarma.API.Features.Auth;
+using Lefarma.API.Features.Configuracion.Cache;
 using Lefarma.API.Infrastructure.Data;
 using Lefarma.API.Services.Identity;
 using Lefarma.API.Shared.Constants;
@@ -102,6 +103,7 @@ public sealed class CacheUsuariosTests : IClassFixture<CacheUsuariosTests.Fabric
 
     private readonly Fabrica _fabrica;
     private readonly List<long> _creadas = new();
+    private readonly List<long> _programadas = new();
     private readonly List<long> _pendientesPrevias = new();
     private readonly DateTime _inicio = DateTime.UtcNow.AddSeconds(-1);
 
@@ -113,6 +115,16 @@ public sealed class CacheUsuariosTests : IClassFixture<CacheUsuariosTests.Fabric
     {
         using var scope = _fabrica.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+
+        if (_programadas.Count > 0)
+        {
+            var propias = db.CacheLimpiezasProgramadas.Where(p => _programadas.Contains(p.IdCacheLimpiezaProgramada));
+            _creadas.AddRange(await propias
+                .Where(p => p.IdCacheLimpieza != null)
+                .Select(p => p.IdCacheLimpieza!.Value)
+                .ToListAsync());
+            await propias.ExecuteDeleteAsync();
+        }
 
         if (_creadas.Count > 0)
         {
@@ -215,6 +227,9 @@ public sealed class CacheUsuariosTests : IClassFixture<CacheUsuariosTests.Fabric
     [InlineData("POST", "/api/configuracion/cache/limpiar")]
     [InlineData("GET", "/api/configuracion/cache/estado")]
     [InlineData("GET", "/api/configuracion/cache/historial")]
+    [InlineData("GET", RutaProgramadas)]
+    [InlineData("POST", RutaProgramadas)]
+    [InlineData("DELETE", RutaProgramadas + "/1")]
     [InlineData("POST", RutaListado)]
     public async Task Sin_sesion_responde_401(string metodo, string ruta)
     {
@@ -237,6 +252,7 @@ public sealed class CacheUsuariosTests : IClassFixture<CacheUsuariosTests.Fabric
 
         (await cliente.GetAsync("/api/configuracion/cache/estado")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await cliente.GetAsync("/api/configuracion/cache/historial")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await cliente.GetAsync(RutaProgramadas)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await cliente.PostAsJsonAsync(RutaListado, new { })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await cliente.PostAsJsonAsync("/api/configuracion/cache/limpiar", new { alcance = "global" }))
             .StatusCode.Should().Be(HttpStatusCode.Forbidden);
@@ -263,6 +279,8 @@ public sealed class CacheUsuariosTests : IClassFixture<CacheUsuariosTests.Fabric
         (await Enviar(new { alcance = "usuario", idUsuario = sinPermiso.IdUsuario, motivo = new string('x', 301) }))
             .Should().Be(HttpStatusCode.BadRequest);
         (await Enviar(new { alcance = "usuario", idUsuario = int.MaxValue })).Should().Be(HttpStatusCode.NotFound);
+        (await Enviar(new { alcance = "usuario", idUsuario = sinPermiso.IdUsuario, modo = "forzada" }))
+            .Should().Be(HttpStatusCode.BadRequest);
 
         (await CreadasPorAsync(conPermiso.IdUsuario)).Should().Be(0);
     }
@@ -394,29 +412,9 @@ public sealed class CacheUsuariosTests : IClassFixture<CacheUsuariosTests.Fabric
         var (conPermiso, sinPermiso) = await _fabrica.UsuariosAsync();
         var admin = await ClienteComoAsync(conPermiso);
         var destino = await ClienteComoAsync(sinPermiso);
-        using var corte = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var canal = await CanalSse.AbrirAsync(destino);
 
-        using var flujo = await destino.SendAsync(
-            new HttpRequestMessage(HttpMethod.Get, "/api/auth/sse"),
-            HttpCompletionOption.ResponseHeadersRead,
-            corte.Token);
-        flujo.StatusCode.Should().Be(HttpStatusCode.OK);
-        using var lector = new StreamReader(await flujo.Content.ReadAsStreamAsync(corte.Token));
-
-        async Task<(string Evento, string Datos)> SiguienteEventoAsync()
-        {
-            string evento = "", datos = "";
-            while (await lector.ReadLineAsync(corte.Token) is { } linea)
-            {
-                if (linea.StartsWith("event: ")) evento = linea["event: ".Length..];
-                else if (linea.StartsWith("data: ")) datos = linea["data: ".Length..];
-                else if (linea.Length == 0 && evento.Length > 0) return (evento, datos);
-            }
-
-            throw new InvalidOperationException("El canal SSE se cerró antes de tiempo.");
-        }
-
-        (await SiguienteEventoAsync()).Evento.Should().Be("connected");
+        (await canal.SiguienteEventoAsync()).Evento.Should().Be("connected");
         _fabrica.Services.GetRequiredService<ISseService>().IsUserConnected(sinPermiso.IdUsuario).Should().BeTrue();
 
         var respuesta = await DataAsync(await admin.PostAsJsonAsync("/api/configuracion/cache/limpiar",
@@ -425,11 +423,201 @@ public sealed class CacheUsuariosTests : IClassFixture<CacheUsuariosTests.Fabric
         _creadas.Add(epoca);
         respuesta.GetProperty("conectado").GetBoolean().Should().BeTrue();
 
-        var (nombre, datos) = await SiguienteEventoAsync();
+        var (nombre, datos) = await canal.SiguienteEventoAsync();
         nombre.Should().Be("cache.limpiar");
-        var aviso = JsonDocument.Parse(datos).RootElement;
-        aviso.GetProperty("epoca").GetInt64().Should().Be(epoca);
-        aviso.GetProperty("alcance").GetString().Should().Be("usuario");
+        datos.GetProperty("epoca").GetInt64().Should().Be(epoca);
+        datos.GetProperty("alcance").GetString().Should().Be("usuario");
+        datos.GetProperty("modo").GetString().Should().Be("aviso");
+
+        var inmediata = await LimpiarAsync(admin, new { alcance = "usuario", idUsuario = sinPermiso.IdUsuario, modo = "INMEDIATA" });
+        (nombre, datos) = await canal.SiguienteEventoAsync();
+        nombre.Should().Be("cache.limpiar");
+        datos.GetProperty("epoca").GetInt64().Should().Be(inmediata);
+        datos.GetProperty("modo").GetString().Should().Be("inmediata");
+    }
+
+    private sealed class CanalSse : IDisposable
+    {
+        private readonly CancellationTokenSource _corte = new(TimeSpan.FromSeconds(20));
+        private HttpResponseMessage? _flujo;
+        private StreamReader? _lector;
+
+        public static async Task<CanalSse> AbrirAsync(HttpClient cliente)
+        {
+            var canal = new CanalSse();
+            canal._flujo = await cliente.SendAsync(
+                new HttpRequestMessage(HttpMethod.Get, "/api/auth/sse"),
+                HttpCompletionOption.ResponseHeadersRead,
+                canal._corte.Token);
+            canal._flujo.StatusCode.Should().Be(HttpStatusCode.OK);
+            canal._lector = new StreamReader(await canal._flujo.Content.ReadAsStreamAsync(canal._corte.Token));
+            return canal;
+        }
+
+        public async Task<(string Evento, JsonElement Datos)> SiguienteEventoAsync()
+        {
+            string evento = "", datos = "";
+            while (await _lector!.ReadLineAsync(_corte.Token) is { } linea)
+            {
+                if (linea.StartsWith("event: ")) evento = linea["event: ".Length..];
+                else if (linea.StartsWith("data: ")) datos = linea["data: ".Length..];
+                else if (linea.Length == 0 && evento.Length > 0) return (evento, JsonDocument.Parse(datos).RootElement.Clone());
+            }
+
+            throw new InvalidOperationException("El canal SSE se cerró antes de tiempo.");
+        }
+
+        public void Dispose()
+        {
+            _lector?.Dispose();
+            _flujo?.Dispose();
+            _corte.Dispose();
+        }
+    }
+
+    private const string RutaProgramadas = "/api/configuracion/cache/programadas";
+
+    private async Task<long> ProgramarAsync(HttpClient cliente, int idUsuario, DateTimeOffset fecha)
+    {
+        var data = await DataAsync(await cliente.PostAsJsonAsync(RutaProgramadas,
+            new { alcance = "usuario", idUsuario, motivo = "prueba de integración", fechaProgramada = fecha }));
+        var id = data.GetProperty("idCacheLimpiezaProgramada").GetInt64();
+        _programadas.Add(id);
+        return id;
+    }
+
+    private async Task VencerAsync(long idProgramada)
+    {
+        using var scope = _fabrica.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<ApplicationDbContext>()
+            .CacheLimpiezasProgramadas
+            .Where(p => p.IdCacheLimpiezaProgramada == idProgramada)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.FechaProgramada, DateTime.UtcNow.AddSeconds(-1)));
+    }
+
+    private async Task<long?> EpocaDeProgramadaAsync(long idProgramada)
+    {
+        using var scope = _fabrica.Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<ApplicationDbContext>()
+            .CacheLimpiezasProgramadas.AsNoTracking()
+            .Where(p => p.IdCacheLimpiezaProgramada == idProgramada)
+            .Select(p => p.IdCacheLimpieza)
+            .SingleAsync();
+    }
+
+    private async Task<long> EjecutarProgramadasAsync(long? ultimaAvisada = null)
+    {
+        using var scope = _fabrica.Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<ICacheUsuariosService>().EjecutarProgramadasAsync(ultimaAvisada);
+    }
+
+    private static async Task<long?> ProximaProgramadaAsync(HttpClient cliente)
+    {
+        var data = await DataAsync(await cliente.PostAsJsonAsync(
+            "/api/configuracion/cache/sincronizar", new { epocaLocal = (long?)null }));
+        var programada = data.GetProperty("programada");
+        return programada.ValueKind == JsonValueKind.Null
+            ? null
+            : programada.GetProperty("idCacheLimpiezaProgramada").GetInt64();
+    }
+
+    [Fact]
+    public async Task Programar_rechaza_fechas_pasadas_y_destinos_invalidos()
+    {
+        var (conPermiso, sinPermiso) = await _fabrica.UsuariosAsync();
+        var admin = await ClienteComoAsync(conPermiso);
+        var futuro = DateTimeOffset.UtcNow.AddDays(1);
+
+        async Task<HttpStatusCode> Enviar(object cuerpo) =>
+            (await admin.PostAsJsonAsync(RutaProgramadas, cuerpo)).StatusCode;
+
+        (await Enviar(new { alcance = "usuario", idUsuario = sinPermiso.IdUsuario })).Should().Be(HttpStatusCode.BadRequest);
+        (await Enviar(new { alcance = "usuario", idUsuario = sinPermiso.IdUsuario, fechaProgramada = DateTimeOffset.UtcNow.AddSeconds(-5) }))
+            .Should().Be(HttpStatusCode.BadRequest);
+        (await Enviar(new { alcance = "todos", fechaProgramada = futuro })).Should().Be(HttpStatusCode.BadRequest);
+        (await Enviar(new { alcance = "usuario", fechaProgramada = futuro })).Should().Be(HttpStatusCode.BadRequest);
+        (await Enviar(new { alcance = "usuario", idUsuario = int.MaxValue, fechaProgramada = futuro })).Should().Be(HttpStatusCode.NotFound);
+        (await (await ClienteComoAsync(sinPermiso)).PostAsJsonAsync(RutaProgramadas, new { alcance = "global", fechaProgramada = futuro }))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        using var scope = _fabrica.Services.CreateScope();
+        (await scope.ServiceProvider.GetRequiredService<ApplicationDbContext>()
+            .CacheLimpiezasProgramadas.CountAsync(p => p.FechaCreacion >= _inicio)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Limpieza_programada_se_avisa_desde_antes_y_se_ejecuta_una_sola_vez_al_llegar_la_hora()
+    {
+        var (conPermiso, sinPermiso) = await _fabrica.UsuariosAsync();
+        var admin = await ClienteComoAsync(conPermiso);
+        var destino = await ClienteComoAsync(sinPermiso);
+        using var canal = await CanalSse.AbrirAsync(destino);
+        (await canal.SiguienteEventoAsync()).Evento.Should().Be("connected");
+
+        var fecha = DateTimeOffset.UtcNow.AddHours(2);
+        var id = await ProgramarAsync(admin, sinPermiso.IdUsuario, fecha.ToOffset(TimeSpan.FromHours(-6)));
+
+        (await canal.SiguienteEventoAsync()).Evento.Should().Be("cache.programada");
+        (await ProximaProgramadaAsync(destino)).Should().Be(id);
+        (await ProximaProgramadaAsync(admin)).Should().NotBe(id);
+
+        var listada = (await DataAsync(await admin.GetAsync(RutaProgramadas))).EnumerateArray()
+            .Single(p => p.GetProperty("idCacheLimpiezaProgramada").GetInt64() == id);
+        listada.GetProperty("fechaProgramada").GetDateTimeOffset().Should().BeCloseTo(fecha, TimeSpan.FromMilliseconds(5));
+        listada.GetProperty("idUsuarioObjetivo").GetInt32().Should().Be(sinPermiso.IdUsuario);
+
+        var avisadaPorEsteSitio = await EjecutarProgramadasAsync();
+        (await EpocaDeProgramadaAsync(id)).Should().BeNull();
+
+        await VencerAsync(id);
+        var avisadas = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => EjecutarProgramadasAsync(avisadaPorEsteSitio)));
+
+        var epoca = await EpocaDeProgramadaAsync(id);
+        epoca.Should().NotBeNull();
+        (await CreadasPorAsync(conPermiso.IdUsuario)).Should().Be(1);
+
+        avisadas.Should().AllBeEquivalentTo(epoca);
+
+        foreach (var _ in avisadas)
+        {
+            var (evento, datos) = await canal.SiguienteEventoAsync();
+            evento.Should().Be("cache.limpiar");
+            datos.GetProperty("epoca").GetInt64().Should().Be(epoca!.Value);
+            datos.GetProperty("modo").GetString().Should().Be("inmediata");
+            datos.GetProperty("idProgramada").GetInt64().Should().Be(id);
+        }
+
+        (await EjecutarProgramadasAsync(epoca)).Should().Be(epoca);
+        await LimpiarAsync(admin, new { alcance = "usuario", idUsuario = sinPermiso.IdUsuario });
+        (await canal.SiguienteEventoAsync()).Datos.GetProperty("epoca").GetInt64().Should().BeGreaterThan(epoca!.Value);
+
+        (await SincronizarAsync(destino, null)).Should().BeGreaterThan(epoca.Value);
+        (await ProximaProgramadaAsync(destino)).Should().BeNull();
+        (await admin.DeleteAsync($"{RutaProgramadas}/{id}")).StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task Limpieza_programada_cancelada_no_se_ejecuta()
+    {
+        var (conPermiso, sinPermiso) = await _fabrica.UsuariosAsync();
+        var admin = await ClienteComoAsync(conPermiso);
+        var destino = await ClienteComoAsync(sinPermiso);
+        var id = await ProgramarAsync(admin, sinPermiso.IdUsuario, DateTimeOffset.UtcNow.AddHours(2));
+
+        (await destino.DeleteAsync($"{RutaProgramadas}/{id}")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await admin.DeleteAsync($"{RutaProgramadas}/{long.MaxValue}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        (await admin.DeleteAsync($"{RutaProgramadas}/{id}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await admin.DeleteAsync($"{RutaProgramadas}/{id}")).StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        (await ProximaProgramadaAsync(destino)).Should().BeNull();
+        (await DataAsync(await admin.GetAsync(RutaProgramadas))).EnumerateArray()
+            .Should().NotContain(p => p.GetProperty("idCacheLimpiezaProgramada").GetInt64() == id);
+
+        await VencerAsync(id);
+        await EjecutarProgramadasAsync();
+        (await EpocaDeProgramadaAsync(id)).Should().BeNull();
+        (await CreadasPorAsync(conPermiso.IdUsuario)).Should().Be(0);
     }
 
     [Fact]

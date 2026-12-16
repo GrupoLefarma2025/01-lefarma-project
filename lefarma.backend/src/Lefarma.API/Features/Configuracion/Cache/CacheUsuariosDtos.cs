@@ -8,7 +8,43 @@ public sealed class LimpiarCacheRequest
     public int? IdUsuario { get; set; }
 
     public string? Motivo { get; set; }
+
+    public string? Modo { get; set; }
 }
+
+public sealed class ProgramarLimpiezaRequest
+{
+    public string Alcance { get; set; } = string.Empty;
+
+    public int? IdUsuario { get; set; }
+
+    public string? Motivo { get; set; }
+
+    public DateTimeOffset? FechaProgramada { get; set; }
+}
+
+public sealed class LimpiezaProgramadaResponse
+{
+    public long IdCacheLimpiezaProgramada { get; set; }
+
+    public string Alcance { get; set; } = string.Empty;
+
+    public int? IdUsuarioObjetivo { get; set; }
+
+    public string? NombreUsuarioObjetivo { get; set; }
+
+    public string? Motivo { get; set; }
+
+    public DateTime FechaProgramada { get; set; }
+
+    public DateTime FechaCreacion { get; set; }
+
+    public int IdUsuarioCreacion { get; set; }
+
+    public string? NombreUsuarioCreacion { get; set; }
+}
+
+public sealed record ProximaLimpiezaResponse(long IdCacheLimpiezaProgramada, DateTime FechaProgramada);
 
 public sealed class SincronizarCacheRequest
 {
@@ -26,6 +62,8 @@ public sealed class SincronizarCacheResponse
     /// recreada o base restaurada): debe olvidarla y volver a empezar desde Epoca.
     /// </summary>
     public bool Reiniciar { get; set; }
+
+    public ProximaLimpiezaResponse? Programada { get; set; }
 }
 
 public sealed class LimpiezaCacheResponse

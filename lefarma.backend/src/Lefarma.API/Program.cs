@@ -329,6 +329,7 @@ builder.Services.AddScoped<Lefarma.API.Features.Configuracion.IIntegracionApiKey
                            Lefarma.API.Features.Configuracion.IntegracionApiKeyService>();
 builder.Services.AddScoped<Lefarma.API.Features.Configuracion.Cache.ICacheUsuariosService,
                            Lefarma.API.Features.Configuracion.Cache.CacheUsuariosService>();
+builder.Services.AddHostedService<Lefarma.API.Features.Configuracion.Cache.EjecutorLimpiezasProgramadas>();
 builder.Services.AddScoped<Lefarma.API.Features.Sql.ISqlBovedaService,
                            Lefarma.API.Features.Sql.SqlBovedaService>();
 builder.Services.AddSingleton<Lefarma.API.Features.Sql.SqlConexionesArchivo>();

@@ -62,6 +62,7 @@ public class ApplicationDbContext : DbContext
         public DbSet<ApiKeyPersonal> ApiKeysPersonales { get; set; }
         public DbSet<ConfigModulo> ConfigModulos { get; set; }
         public DbSet<CacheLimpieza> CacheLimpiezas { get; set; }
+        public DbSet<CacheLimpiezaProgramada> CacheLimpiezasProgramadas { get; set; }
 
         public DbSet<Domain.Entities.Sql.SqlConsulta> SqlConsultas { get; set; }
         public DbSet<Domain.Entities.Sql.SqlConsultaVersion> SqlConsultaVersiones { get; set; }
