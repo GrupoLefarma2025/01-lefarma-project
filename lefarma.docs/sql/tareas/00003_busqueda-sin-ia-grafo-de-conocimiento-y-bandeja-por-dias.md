@@ -1,6 +1,6 @@
 ---
 fecha_creacion: 2026-12-15
-fecha_modificacion: 2026-12-15
+fecha_modificacion: 2026-12-16
 resumen: Tareas del ADR-00003 (bandeja por días, búsqueda sin IA, consultas parecidas, grafo del conocimiento, herramientas nuevas del MCP y conexiones solo con sql.ver_todas).
 ---
 
@@ -19,6 +19,12 @@ ADR: `decisiones/00003_busqueda-sin-ia-grafo-de-conocimiento-y-bandeja-por-dias.
 ## Permisos
 
 - [x] Pestaña «Conexiones y bóveda» solo con `sql.ver_todas`; crear, editar, desactivar, probar, guardar y borrar credenciales de conexiones pasan de `sql.gestionar` a `sql.ver_todas`. Listar conexiones sigue con `sql.ver`.
+
+## Conexiones por proyecto (16-dic-2026)
+
+- [x] Conexiones agrupadas por proyecto, con color por proyecto y sugerencias de proyectos al capturar una conexión.
+- [x] `SqlConexionesColorTests` 7/7 sobre el archivo cifrado real y recorrido en navegador con la API local.
+- [ ] Publicar en pruebas.
 
 ## Búsqueda sin IA y consultas parecidas
 

@@ -1,6 +1,6 @@
 ---
 fecha_creacion: 2026-12-15
-fecha_modificacion: 2026-12-15
+fecha_modificacion: 2026-12-16
 resumen: Búsqueda por palabras sin IA (sin acentos ni plurales) en historial, consultas aprendidas y conocimiento; consultas parecidas por tablas y columnas; grafo del conocimiento con conexiones automáticas y manuales que el MCP crea o quita; bandeja por días y conexiones solo con sql.ver_todas.
 ---
 
@@ -38,6 +38,11 @@ Brandom pidió, el 15 de diciembre de 2026, siete cambios a Configuración → S
 **Bandeja.** Las pestañas de estado muestran solo lo del día y la pestaña «Todos» agrupa por día.
 
 **Conexiones y bóveda.** Solo las ve quien tiene `sql.ver_todas`.
+
+**Conexiones por proyecto** (Brandom, 16-dic-2026). La pestaña agrupa las conexiones por su campo «Proyecto» (p. ej. `Lefarma` y `LefarmaDev`), sin distinguir mayúsculas; las que no lo tienen van al final como «Sin proyecto». Cada proyecto puede llevar un color:
+- El color es del proyecto, no de la conexión: se cambia una vez y vale para todas, también para las que se agreguen después.
+- Se guarda en el mismo archivo cifrado de conexiones (`ColoresProyecto`), por eso no necesita script SQL.
+- `PUT /api/sql/proyectos/color` `{ proyecto, color }` con `sql.ver_todas`; `color: null` lo quita.
 
 ## 2. Bandeja por días y ajustes de pantalla
 
