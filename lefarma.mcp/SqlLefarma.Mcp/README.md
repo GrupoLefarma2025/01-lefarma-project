@@ -110,7 +110,7 @@ Instala el MCP sql-lefarma de Grupo Lefarma en este equipo:
 | `sql_recent_history` | Tu historial: lecturas, resultados, snapshots, cambios; buscable por palabras. |
 | `sql_queue_add` | Deja una modificación en el buzón (empieza con `USE <base>;`, idempotente, con rollback). |
 | `sql_queue_list` | Lista tu bandeja con estado y versión por consulta. |
-| `sql_queue_get` | Lee estado, resultado, versiones y el hilo de mensajes (SQL con `include_sql=true`). |
+| `sql_queue_get` | Lee estado, resultado, resultados, mensajesEjecucion, versiones y el hilo de mensajes (SQL con `include_sql=true`). |
 | `sql_queue_update`, `sql_queue_set_rollback` | Iteran una consulta pendiente o su rollback: cada edición crea una versión nueva (v+1). |
 | `sql_queue_message` | Responde en el hilo de una consulta. |
 | `sql_queue_archive` | Archiva una consulta ya revisada. |

@@ -117,7 +117,7 @@ public sealed partial class HerramientasBandeja(ApiLefarma api)
     }
 
     [McpServerTool(Name = "sql_queue_get", ReadOnly = true, Idempotent = true, OpenWorld = false)]
-    [Description("Lee una consulta de tu bandeja: estado, versión, resultado si ya se ejecutó, filas afectadas, versiones y el hilo completo de mensajes con la persona. Úsalo para ver el estatus y lo que la persona preguntó antes de responder o iterar. El SQL y el rollback solo vienen con include_sql=true.")]
+    [Description("Lee una consulta de tu bandeja: estado, versión, resultado y resultados si ya se ejecutó, mensajesEjecucion (PRINT y mensajes de SQL Server), filas afectadas, versiones y el hilo completo de mensajes con la persona. Úsalo para ver el estatus y lo que la persona preguntó antes de responder o iterar. El SQL y el rollback solo vienen con include_sql=true.")]
     public async Task<string> Obtener(
         [Description("Id o código (p. ej. 15122026-001) de la consulta.")] string id,
         [Description("Incluye el SQL y el rollback de la consulta y de cada versión.")] bool include_sql = false,
