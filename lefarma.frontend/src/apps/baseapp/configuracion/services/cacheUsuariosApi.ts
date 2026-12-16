@@ -38,6 +38,26 @@ export interface LimpiarCachePayload {
   alcance: 'global' | 'usuario';
   idUsuario?: number;
   motivo?: string;
+  modo: 'aviso' | 'inmediata';
+}
+
+export interface ProgramarLimpiezaPayload {
+  alcance: 'global' | 'usuario';
+  idUsuario?: number;
+  motivo?: string;
+  fechaProgramada: string;
+}
+
+export interface LimpiezaCacheProgramada {
+  idCacheLimpiezaProgramada: number;
+  alcance: 'global' | 'usuario';
+  idUsuarioObjetivo: number | null;
+  nombreUsuarioObjetivo: string | null;
+  motivo: string | null;
+  fechaProgramada: string;
+  fechaCreacion: string;
+  idUsuarioCreacion: number;
+  nombreUsuarioCreacion: string | null;
 }
 
 export async function obtenerEstadoCache(): Promise<EstadoCache> {
@@ -57,4 +77,20 @@ export async function limpiarCache(
 ): Promise<{ mensaje: string; limpieza: LimpiezaCache }> {
   const respuesta = await API.post<ApiResponse<LimpiezaCache>>(`${BASE}/limpiar`, payload);
   return { mensaje: respuesta.data.message ?? 'Limpieza enviada.', limpieza: respuesta.data.data };
+}
+
+export async function programarLimpiezaCache(
+  payload: ProgramarLimpiezaPayload,
+): Promise<LimpiezaCacheProgramada> {
+  const respuesta = await API.post<ApiResponse<LimpiezaCacheProgramada>>(`${BASE}/programadas`, payload);
+  return respuesta.data.data;
+}
+
+export async function obtenerLimpiezasProgramadas(): Promise<LimpiezaCacheProgramada[]> {
+  const respuesta = await API.get<ApiResponse<LimpiezaCacheProgramada[]>>(`${BASE}/programadas`);
+  return respuesta.data.data ?? [];
+}
+
+export async function cancelarLimpiezaProgramada(idProgramada: number): Promise<void> {
+  await API.delete(`${BASE}/programadas/${idProgramada}`);
 }

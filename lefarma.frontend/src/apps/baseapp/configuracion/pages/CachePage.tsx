@@ -1,16 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Clock, HardDriveDownload, Loader2, RefreshCw, Users, Wifi } from 'lucide-react';
+import { CheckCircle2, Clock, HardDriveDownload, RefreshCw, Users, Wifi } from 'lucide-react';
 import { toast } from 'sonner';
 import { usePageTitle } from '@/hooks/usePageTitle';
 import { toApiError } from '@/utils/errors';
-import { useAuthStore } from '@/shared/auth/authStore';
-import { recargarSiHayVersionNueva } from '@/shared/version/deteccionVersion';
-import { recibirEpocaDelServidor, sincronizarEpocaConServidor } from '@/shared/version/limpiezaCache';
+import { sincronizarEpocaConServidor } from '@/shared/version/limpiezaCache';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
 import { InlineLoader } from '@/components/ui/inline-loader';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -18,17 +14,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { TablaServidor } from '@/components/table/TablaServidor';
 import { filaComo } from '@/components/table/filtrosTablaServidor';
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
+  EnviarLimpiezaDialog,
+  type DestinoLimpieza,
+  type EnvioLimpieza,
+} from '../components/EnviarLimpiezaDialog';
+import { LimpiezasProgramadasPanel } from '../components/LimpiezasProgramadasPanel';
 import {
-  limpiarCache,
   obtenerEstadoCache,
   obtenerHistorialCache,
   type EstadoCache,
@@ -44,7 +35,7 @@ import {
 } from '../cacheUsuariosTabla';
 
 const REFRESCO_MS = 30_000;
-const LARGO_MOTIVO = 300;
+const ESPERA_ACUSE_MS = 5_000;
 
 const FORMATO_FECHA = new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -53,8 +44,6 @@ function fecha(valor: string | null | undefined): string {
   const f = new Date(valor);
   return Number.isNaN(f.getTime()) ? valor : FORMATO_FECHA.format(f);
 }
-
-type Destino = { alcance: 'global' } | { alcance: 'usuario'; usuario: UsuarioCache };
 
 function EstadoLimpieza({ limpieza, conectado }: { limpieza: LimpiezaCache | null; conectado?: boolean }) {
   if (!limpieza) return <span className="text-xs text-muted-foreground">Nunca</span>;
@@ -77,7 +66,7 @@ function EstadoLimpieza({ limpieza, conectado }: { limpieza: LimpiezaCache | nul
         {limpieza.fechaAplicacion
           ? `el ${fecha(limpieza.fechaAplicacion)}`
           : conectado
-            ? `se aplica al cambiar de pantalla · ${fecha(limpieza.fechaCreacion)}`
+            ? `esperando a que actualice · ${fecha(limpieza.fechaCreacion)}`
             : `se aplicará al entrar · ${fecha(limpieza.fechaCreacion)}`}
       </span>
     </div>
@@ -104,9 +93,8 @@ export function CachePage() {
   const [recargas, setRecargas] = useState(0);
   const [historial, setHistorial] = useState<LimpiezaCache[] | null>(null);
   const [cargandoHistorial, setCargandoHistorial] = useState(false);
-  const [destino, setDestino] = useState<Destino | null>(null);
-  const [motivo, setMotivo] = useState('');
-  const [enviando, setEnviando] = useState(false);
+  const [destino, setDestino] = useState<DestinoLimpieza | null>(null);
+  const [pestana, setPestana] = useState('usuarios');
 
   const cargarEstado = useCallback(async (avisarError: boolean) => {
     try {
@@ -146,34 +134,17 @@ export function CachePage() {
 
   const conectados = estado?.usuariosConectados ?? 0;
 
-  const abrir = (nuevo: Destino) => {
-    setMotivo('');
-    setDestino(nuevo);
-  };
-
-  const confirmar = async () => {
-    if (!destino) return;
-    setEnviando(true);
-    try {
-      const { mensaje, limpieza } = await limpiarCache({
-        alcance: destino.alcance,
-        idUsuario: destino.alcance === 'usuario' ? destino.usuario.idUsuario : undefined,
-        motivo: motivo.trim() || undefined,
-      });
-      toast.success(mensaje);
-      setDestino(null);
-      // Quien se limpia a sí mismo está aquí, sin captura a medias: se aplica ya.
-      if (destino.alcance === 'usuario' && destino.usuario.idUsuario === useAuthStore.getState().user?.id) {
-        recibirEpocaDelServidor(limpieza.idCacheLimpieza);
-        recargarSiHayVersionNueva();
-      }
-      setRecargas((actual) => actual + 1);
-      await cargarEstado(false);
-      if (historial) void cargarHistorial();
-    } catch (error) {
-      toast.error(toApiError(error).message || 'No se pudo enviar la limpieza.');
-    } finally {
-      setEnviando(false);
+  const alEnviar = (envio: EnvioLimpieza, conectado: boolean) => {
+    setDestino(null);
+    setRecargas((actual) => actual + 1);
+    if (envio === 'programada') {
+      setPestana('programadas');
+      return;
+    }
+    void cargarEstado(false);
+    if (historial) void cargarHistorial();
+    if (envio === 'inmediata' && conectado) {
+      window.setTimeout(() => setRecargas((actual) => actual + 1), ESPERA_ACUSE_MS);
     }
   };
 
@@ -226,8 +197,8 @@ export function CachePage() {
             <CardTitle className="text-base">Limpiar la caché de todos</CardTitle>
             <CardDescription className="max-w-2xl">
               Úsalo después de publicar un cambio. Cada navegador borra sus datos temporales (conserva la sesión y
-              las preferencias) y recarga la versión publicada en su siguiente cambio de pantalla. Quien no esté
-              conectado lo aplica al volver a entrar.
+              las preferencias) y recarga la versión publicada: ahora mismo, con aviso o a la hora que programes.
+              Quien no esté conectado lo aplica al volver a entrar.
             </CardDescription>
           </div>
           <div className="flex shrink-0 gap-2">
@@ -235,7 +206,7 @@ export function CachePage() {
               <RefreshCw className={cargando ? 'mr-1.5 h-4 w-4 animate-spin' : 'mr-1.5 h-4 w-4'} />
               Actualizar
             </Button>
-            <Button size="sm" onClick={() => abrir({ alcance: 'global' })}>
+            <Button size="sm" onClick={() => setDestino({ alcance: 'global' })}>
               <HardDriveDownload className="mr-1.5 h-4 w-4" />
               Limpiar caché de todos
             </Button>
@@ -244,13 +215,15 @@ export function CachePage() {
       </Card>
 
       <Tabs
-        defaultValue="usuarios"
+        value={pestana}
         onValueChange={(valor) => {
+          setPestana(valor);
           if (valor === 'historial' && !historial && !cargandoHistorial) void cargarHistorial();
         }}
       >
         <TabsList>
           <TabsTrigger value="usuarios">Usuarios</TabsTrigger>
+          <TabsTrigger value="programadas">Programadas</TabsTrigger>
           <TabsTrigger value="historial">Historial</TabsTrigger>
         </TabsList>
 
@@ -290,7 +263,7 @@ export function CachePage() {
                 variant="outline"
                 size="sm"
                 className="h-8 whitespace-nowrap"
-                onClick={() => abrir({ alcance: 'usuario', usuario: filaComo<UsuarioCache>(fila) })}
+                onClick={() => setDestino({ alcance: 'usuario', usuario: filaComo<UsuarioCache>(fila) })}
               >
                 <HardDriveDownload className="mr-1.5 h-3.5 w-3.5" />
                 Limpiar caché
@@ -302,6 +275,10 @@ export function CachePage() {
               descripcion: 'No hay usuarios activos.',
             }}
           />
+        </TabsContent>
+
+        <TabsContent value="programadas">
+          <LimpiezasProgramadasPanel key={recargas} />
         </TabsContent>
 
         <TabsContent value="historial">
@@ -354,49 +331,9 @@ export function CachePage() {
         </TabsContent>
       </Tabs>
 
-      <AlertDialog open={destino !== null} onOpenChange={(abierto) => !abierto && !enviando && setDestino(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {destino?.alcance === 'usuario'
-                ? `Limpiar la caché de ${destino.usuario.nombreCompleto}`
-                : 'Limpiar la caché de todos los usuarios'}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {destino?.alcance === 'usuario'
-                ? destino.usuario.conectado
-                  ? 'Está conectado: su navegador recibe la orden ahora y la aplica en su siguiente cambio de pantalla.'
-                  : 'No está conectado: la orden queda guardada y la aplicará en cuanto vuelva a entrar.'
-                : 'Las pestañas abiertas reciben la orden ahora y la aplican en su siguiente cambio de pantalla; el resto, al volver a entrar.'}{' '}
-              Se borran los datos temporales del navegador; la sesión y las preferencias se conservan.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <div className="space-y-1.5">
-            <Label htmlFor="motivo-limpieza">Motivo (opcional)</Label>
-            <Textarea
-              id="motivo-limpieza"
-              value={motivo}
-              maxLength={LARGO_MOTIVO}
-              onChange={(e) => setMotivo(e.target.value)}
-              placeholder="Ej. Publicación 1.31.0: corrección en órdenes de compra"
-              rows={3}
-            />
-          </div>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={enviando}>Cancelar</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={enviando}
-              onClick={(evento) => {
-                evento.preventDefault();
-                void confirmar();
-              }}
-            >
-              {enviando && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
-              Limpiar caché
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {destino && (
+        <EnviarLimpiezaDialog destino={destino} onCerrar={() => setDestino(null)} onEnviada={alEnviar} />
+      )}
     </div>
   );
 }
