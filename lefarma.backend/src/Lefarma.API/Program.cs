@@ -33,6 +33,7 @@ using Lefarma.API.Features.Config.Workflows.Notification;
 using Lefarma.API.Features.Facturas;
 using Lefarma.API.Features.Help.Services;
 using Lefarma.API.Features.Logging;
+using Lefarma.API.Features.Mantenimiento;
 using Lefarma.API.Features.Notifications.Services;
 using Lefarma.API.Features.Notifications.Services.Channels;
 using Lefarma.API.Features.OrdenesCompra.Captura;
@@ -312,6 +313,8 @@ builder.Services.AddScoped<IAdminService, AdminService>();
     builder.Services.AddScoped<IFirmasService, FirmasService>();
     builder.Services.AddSingleton<ISseService, SseService>();
 builder.Services.AddSingleton<ISseTicketService, SseTicketService>();
+builder.Services.AddSingleton<AvisosMantenimientoServicio>();
+builder.Services.AddHostedService<VigilanteAvisosMantenimiento>();
 builder.Services.AddMemoryCache();
 
 builder.Services.AddScoped<Lefarma.API.Features.Configuracion.IConfiguracionService,

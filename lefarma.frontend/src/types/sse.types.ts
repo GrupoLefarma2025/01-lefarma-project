@@ -1,4 +1,9 @@
-﻿export type SseEventType = 'connected' | 'user.updated' | 'configuracion.changed' | 'cache.limpiar';
+﻿export type SseEventType =
+  | 'connected'
+  | 'user.updated'
+  | 'configuracion.changed'
+  | 'cache.limpiar'
+  | 'mantenimiento.changed';
 export type UpdateType = 'profile' | 'permissions';
 
 export interface SseConnectedEvent {
@@ -30,11 +35,16 @@ export interface SseCacheLimpiarEvent {
   alcance: 'global' | 'usuario';
 }
 
+export interface SseMantenimientoChangedEvent {
+  timestamp: string;
+}
+
 export type SseEvent =
   | SseConnectedEvent
   | SseUserUpdatedEvent
   | SseConfiguracionChangedEvent
-  | SseCacheLimpiarEvent;
+  | SseCacheLimpiarEvent
+  | SseMantenimientoChangedEvent;
 
 export interface SseConnectionState {
   isConnected: boolean;

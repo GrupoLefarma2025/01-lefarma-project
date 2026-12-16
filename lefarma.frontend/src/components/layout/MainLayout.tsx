@@ -5,6 +5,7 @@ import { ErrorBoundary } from '@/shared/telemetria/ErrorBoundary';
 import { InlineLoader } from '@/components/ui/inline-loader';
 import { SidebarProvider, SidebarInset } from '@/components/ui/sidebar';
 import { Header } from './Header';
+import { AvisoMantenimiento } from './AvisoMantenimiento';
 import { AyudaPdfModal } from '@/components/ayuda/AyudaPdfModal';
 import type { HelpMenuItem, SidebarMenuItemConfig } from '@/components/layout/sidebar-types';
 
@@ -40,6 +41,7 @@ export const MainLayout = ({ items, brandTitle, brandPath, configPath, showConte
           showHelp={!!helpPdf}
           onOpenHelp={openHelp}
         />
+        <AvisoMantenimiento />
         <main className="flex-1 overflow-y-auto p-6">
           <ErrorBoundary resetKey={pathname}>
             {/* Las páginas son lazy: sin este Suspense, al cargar una se ocultaría todo el layout. */}
