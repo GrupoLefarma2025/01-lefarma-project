@@ -3,6 +3,7 @@
   | 'user.updated'
   | 'configuracion.changed'
   | 'cache.limpiar'
+  | 'cache.programada'
   | 'mantenimiento.changed';
 export type UpdateType = 'profile' | 'permissions';
 
@@ -33,6 +34,12 @@ export interface SseConfiguracionChangedEvent {
 export interface SseCacheLimpiarEvent {
   epoca: number;
   alcance: 'global' | 'usuario';
+  modo?: 'aviso' | 'inmediata';
+  idProgramada?: number | null;
+}
+
+export interface SseCacheProgramadaEvent {
+  timestamp: string;
 }
 
 export interface SseMantenimientoChangedEvent {
@@ -44,6 +51,7 @@ export type SseEvent =
   | SseUserUpdatedEvent
   | SseConfiguracionChangedEvent
   | SseCacheLimpiarEvent
+  | SseCacheProgramadaEvent
   | SseMantenimientoChangedEvent;
 
 export interface SseConnectionState {

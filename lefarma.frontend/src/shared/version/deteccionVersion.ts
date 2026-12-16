@@ -4,6 +4,7 @@ import {
   hayLimpiezaPendiente,
   recibirEpocaDelServidor,
   sincronizarEpocaConServidor,
+  useAvisoLimpieza,
 } from './limpiezaCache';
 
 const CLAVE_VERSION = 'lefarma:recarga-por-version';
@@ -24,12 +25,18 @@ for (const tipo of ['keydown', 'pointerdown'] as const) {
     () => {
       huboInteraccion = true;
     },
-    { capture: true, once: true, passive: true },
+    { capture: true, passive: true },
   );
+}
+
+export function reiniciarInteraccion() {
+  huboInteraccion = false;
 }
 
 /** Se llama en cada cambio de pantalla: es el momento seguro para recargar. */
 export function recargarSiHayVersionNueva() {
+  if (useAvisoLimpieza.getState().pospuesta) return;
+
   // La limpieza también trae la versión publicada al recargar.
   if (hayLimpiezaPendiente() && aplicarLimpiezaPendiente()) {
     window.location.reload();

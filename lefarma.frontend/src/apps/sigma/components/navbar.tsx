@@ -35,6 +35,7 @@ import {
 import { useLocation, useNavigate } from "react-router-dom";
 import { useSigmaAuth } from "@/apps/sigma/store/sigmaAuth";
 import { ThemeToggle } from "@/apps/sigma/components/theme-toggle";
+import { AvisoLimpieza } from "@/components/layout/AvisoLimpieza";
 
 const BASE_PATH = "/SIGMA";
 
@@ -178,6 +179,7 @@ export function Navbar() {
           </DropdownMenu>
         </div>
       </div>
+      <AvisoLimpieza />
     </header>
   );
 }

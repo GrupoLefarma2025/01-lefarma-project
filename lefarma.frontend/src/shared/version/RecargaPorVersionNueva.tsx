@@ -3,8 +3,13 @@ import { useLocation } from 'react-router-dom';
 import { sseService } from '@/services/sseService';
 import { useAuthStore } from '@/shared/auth/authStore';
 import type { SseCacheLimpiarEvent } from '@/types/sse.types';
-import { recargarSiHayVersionNueva, recargarSiNoHayInteraccion, revisarVersionAhora } from './deteccionVersion';
-import { recibirEpocaDelServidor, sincronizarEpocaConServidor } from './limpiezaCache';
+import {
+  recargarSiHayVersionNueva,
+  recargarSiNoHayInteraccion,
+  reiniciarInteraccion,
+  revisarVersionAhora,
+} from './deteccionVersion';
+import { recibirOrdenDeLimpieza, sincronizarEpocaConServidor } from './limpiezaCache';
 
 export function RecargaPorVersionNueva() {
   const { pathname } = useLocation();
@@ -12,14 +17,13 @@ export function RecargaPorVersionNueva() {
 
   useEffect(() => {
     recargarSiHayVersionNueva();
+    reiniciarInteraccion();
   }, [pathname]);
 
   // La orden de limpiar la envía el servidor al instante a quien tiene sesión abierta.
+  useEffect(() => sseService.on<SseCacheLimpiarEvent>('cache.limpiar', recibirOrdenDeLimpieza), []);
   useEffect(
-    () =>
-      sseService.on<SseCacheLimpiarEvent>('cache.limpiar', (evento) => {
-        recibirEpocaDelServidor(evento.epoca);
-      }),
+    () => sseService.on('cache.programada', () => void sincronizarEpocaConServidor()),
     [],
   );
 

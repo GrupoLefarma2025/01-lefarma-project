@@ -11,11 +11,13 @@
 
 export const CLAVE_EPOCA = 'lefarma:cache-epoca';
 export const CLAVE_LIMPIAR_AL_ARRANCAR = 'lefarma:limpiar-al-arrancar';
+export const CLAVE_PROGRAMADA_ADELANTADA = 'lefarma:cache-programada-adelantada';
 
 // Sesión y preferencias de la persona: sobreviven a la limpieza. Todo lo demás
 // en localStorage se considera temporal (copias de datos que se vuelven a pedir).
 const CLAVES_QUE_SE_CONSERVAN = new Set([
   CLAVE_EPOCA,
+  CLAVE_PROGRAMADA_ADELANTADA,
   // sesión
   'accessToken',
   'refreshToken',

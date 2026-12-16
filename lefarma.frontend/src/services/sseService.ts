@@ -18,6 +18,7 @@ const SSE_EVENT_TYPES: readonly SseEventType[] = [
   'user.updated',
   'configuracion.changed',
   'cache.limpiar',
+  'cache.programada',
   'mantenimiento.changed',
 ];
 

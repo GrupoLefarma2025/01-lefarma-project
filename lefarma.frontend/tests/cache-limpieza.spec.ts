@@ -60,10 +60,10 @@ test.describe('Limpieza de caché de usuarios', () => {
 
     await expect.poll(() => leer(page, CLAVE_EPOCA), { timeout: 15_000 }).toBe('5');
     await expect.poll(() => cargas(page)).toBe(2);
-    expect(await leer(page, 'x-temporal')).toBeNull();
+    await expect.poll(() => leer(page, 'x-temporal')).toBeNull();
     expect(await leer(page, 'table-configs')).toBe('{"prueba":1}');
     // Cookies: se borran todas menos la de la interfaz (barra lateral).
-    expect(await cookies(page)).not.toContain('x-cookie-temporal');
+    await expect.poll(() => cookies(page)).not.toContain('x-cookie-temporal');
     expect(await cookies(page)).toContain('sidebar_state');
 
     // Sin recargas en bucle.
@@ -79,7 +79,7 @@ test.describe('Limpieza de caché de usuarios', () => {
 
     await expect.poll(() => leer(page, CLAVE_EPOCA), { timeout: 15_000 }).toBe('6');
     await expect.poll(() => cargas(page)).toBe(2);
-    expect(await cookies(page)).not.toContain('x-cookie-temporal');
+    await expect.poll(() => cookies(page)).not.toContain('x-cookie-temporal');
   });
 
   test('si este navegador ya aplicó la época no vuelve a limpiar', async ({ page }) => {
@@ -118,5 +118,151 @@ test.describe('Limpieza de caché de usuarios', () => {
 
     await expect.poll(() => leer(page, CLAVE_EPOCA)).toBe('7');
     expect(await leer(page, 'x-temporal')).toBeNull();
+  });
+});
+
+test.describe('Formas de enviar la limpieza a quien tiene sesión abierta', () => {
+  interface Servidor {
+    epoca: number;
+    programada: { idCacheLimpiezaProgramada: number; fechaProgramada: string } | null;
+  }
+
+  async function abrirHub(page: Page): Promise<Servidor> {
+    const servidor: Servidor = { epoca: 0, programada: null };
+    await prepararPagina(
+      page,
+      {
+        accessToken: 'sesion.de.prueba',
+        user: JSON.stringify({ id: 2, username: 'prueba', nombre: 'Persona Prueba', roles: [], permisos: [] }),
+        empresa: JSON.stringify({ idEmpresa: 1, nombre: 'Prueba' }),
+        sucursal: JSON.stringify({ idSucursal: 1, idEmpresa: 1, nombre: 'Prueba' }),
+      },
+      0,
+    );
+    const responder = (patron: string, data: () => unknown) =>
+      page.route(patron, (ruta) => ruta.fulfill({ json: { success: true, message: '', data: data() } }));
+    await responder('**/api/profile', () => ({ permissions: [], puedeSeleccionarEmpresas: false, detalle: {} }));
+    await page.route('**/api/auth/sse-ticket', (ruta) => ruta.fulfill({ json: { ticket: 'ticket' } }));
+    await responder('**/api/configuracion/cache/sincronizar', () => ({ ...servidor, reiniciar: false }));
+    await page.addInitScript(() => {
+      const ventana = window as unknown as Record<string, unknown>;
+      ventana.SharedWorker = undefined;
+      class CanalSimulado extends EventTarget {
+        readyState = 1;
+        onopen: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        constructor(url: string) {
+          super();
+          if (!String(url).includes('/auth/sse')) return;
+          ventana.__emitir = (tipo: string, datos: unknown) =>
+            this.dispatchEvent(new MessageEvent(tipo, { data: JSON.stringify(datos) }));
+          setTimeout(() => this.onopen?.());
+        }
+        close() {
+          this.readyState = 2;
+        }
+      }
+      ventana.EventSource = CanalSimulado;
+    });
+    await page.goto('/');
+    await page.waitForURL('**/hub');
+    await page.waitForFunction(() => '__emitir' in window);
+    await expect(page.getByRole('heading', { name: 'Aplicaciones' })).toBeVisible();
+    await page.evaluate(() => localStorage.setItem('x-temporal', 'viejo'));
+    return servidor;
+  }
+
+  const emitir = (page: Page, tipo: string, datos: object) =>
+    page.evaluate(
+      ([t, d]) => (window as unknown as { __emitir: (t: unknown, d: unknown) => void }).__emitir(t, d),
+      [tipo, datos] as const,
+    );
+
+  const ordenar = (page: Page, servidor: Servidor, epoca: number, extra: object) => {
+    servidor.epoca = epoca;
+    servidor.programada = null;
+    return emitir(page, 'cache.limpiar', { epoca, alcance: 'usuario', ...extra });
+  };
+
+  const navegar = (page: Page, ruta: string) =>
+    page.evaluate((r) => {
+      window.history.pushState({}, '', r);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }, ruta);
+
+  const aviso = (page: Page) => page.getByRole('status').filter({ hasText: 'interfaz' });
+
+  async function esperarRecargaLimpia(page: Page, total: number) {
+    await expect.poll(() => cargas(page).catch(() => 0), { timeout: 15_000 }).toBe(total);
+    await expect.poll(() => leer(page, 'x-temporal').catch(() => 'viejo')).toBeNull();
+  }
+
+  async function esperarLimpieza(page: Page, epoca: string) {
+    await esperarRecargaLimpia(page, 2);
+    expect(await leer(page, CLAVE_EPOCA)).toBe(epoca);
+  }
+
+  test('el aviso no recarga y «Esperar» se respeta hasta que la persona actualiza', async ({ page }) => {
+    const servidor = await abrirHub(page);
+    await ordenar(page, servidor, 8, { modo: 'aviso' });
+    await expect(aviso(page)).toBeVisible();
+
+    await aviso(page).getByRole('button', { name: 'Esperar a que yo actualice' }).click();
+    await expect(aviso(page)).toHaveCount(0);
+    await navegar(page, '/perfil');
+    await page.waitForTimeout(1_500);
+    expect(await cargas(page)).toBe(1);
+    expect(await leer(page, 'x-temporal')).toBe('viejo');
+
+    await page.goto('/');
+    await expect.poll(() => leer(page, 'x-temporal').catch(() => 'viejo'), { timeout: 15_000 }).toBeNull();
+    expect(await leer(page, CLAVE_EPOCA)).toBe('8');
+  });
+
+  test('«Actualizar ahora» limpia en ese momento', async ({ page }) => {
+    const servidor = await abrirHub(page);
+    await ordenar(page, servidor, 9, { modo: 'aviso' });
+    await aviso(page).getByRole('button', { name: 'Actualizar ahora' }).click();
+    await esperarLimpieza(page, '9');
+  });
+
+  test('un aviso sin respuesta se aplica al cambiar de pantalla', async ({ page }) => {
+    const servidor = await abrirHub(page);
+    await ordenar(page, servidor, 10, { modo: 'aviso' });
+    await expect(aviso(page)).toBeVisible();
+    await navegar(page, '/perfil');
+    await esperarLimpieza(page, '10');
+  });
+
+  test('la limpieza inmediata no espera aunque la persona esté usando la página', async ({ page }) => {
+    const servidor = await abrirHub(page);
+    await page.mouse.click(600, 600);
+    await page.keyboard.type('capturando');
+    await ordenar(page, servidor, 11, { modo: 'inmediata' });
+    await esperarLimpieza(page, '11');
+  });
+
+  test('quien se adelanta a la programada no se vuelve a recargar a la hora', async ({ page }) => {
+    const servidor = await abrirHub(page);
+    servidor.programada = { idCacheLimpiezaProgramada: 70, fechaProgramada: '2099-12-16T18:00:00' };
+    await emitir(page, 'cache.programada', {});
+    await expect(aviso(page)).toContainText('16 de diciembre a las 18:00');
+    expect(await cargas(page)).toBe(1);
+
+    await aviso(page).getByRole('button', { name: 'Actualizar ahora' }).click();
+    await esperarRecargaLimpia(page, 2);
+    await page.waitForFunction(() => '__emitir' in window);
+    await page.waitForTimeout(1_500);
+    await expect(aviso(page)).toHaveCount(0);
+
+    await page.evaluate(() => localStorage.setItem('x-temporal', 'nuevo'));
+    await ordenar(page, servidor, 12, { modo: 'inmediata', idProgramada: 70 });
+    await page.waitForTimeout(1_500);
+    expect(await cargas(page)).toBe(2);
+    expect(await leer(page, 'x-temporal')).toBe('nuevo');
+    expect(await leer(page, CLAVE_EPOCA)).toBe('12');
+
+    await ordenar(page, servidor, 13, { modo: 'inmediata', idProgramada: 71 });
+    await esperarRecargaLimpia(page, 3);
   });
 });

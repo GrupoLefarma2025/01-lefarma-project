@@ -1,7 +1,14 @@
+import { create } from 'zustand';
 import { API } from '@/shared/api/apiClient';
 import { useAuthStore } from '@/shared/auth/authStore';
 import type { ApiResponse } from '@/types/api.types';
-import { CLAVE_EPOCA, CLAVE_LIMPIAR_AL_ARRANCAR, hayDatosTemporales } from './limpiezaAlArrancar';
+import type { SseCacheLimpiarEvent } from '@/types/sse.types';
+import {
+  CLAVE_EPOCA,
+  CLAVE_LIMPIAR_AL_ARRANCAR,
+  CLAVE_PROGRAMADA_ADELANTADA,
+  hayDatosTemporales,
+} from './limpiezaAlArrancar';
 
 /**
  * "Limpiar caché de usuarios" (Configuración → Caché de usuarios).
@@ -9,16 +16,32 @@ import { CLAVE_EPOCA, CLAVE_LIMPIAR_AL_ARRANCAR, hayDatosTemporales } from './li
  * El servidor numera cada limpieza (la "época"). Este navegador guarda la última
  * que aplicó; si el servidor tiene una mayor —por /api/version, por /sincronizar
  * o por el evento SSE cache.limpiar— se marca como pendiente y se aplica al
- * arrancar (antes de que la persona interactúe) o en el siguiente cambio de
- * pantalla: recarga y, antes de que los stores lean localStorage, borra los datos
+ * arrancar (antes de que la persona interactúe), cuando la persona lo pide en el
+ * aviso o en el siguiente cambio de pantalla, salvo que haya elegido esperar:
+ * recarga y, antes de que los stores lean localStorage, borra los datos
  * temporales y las cookies (conserva sesión y configuración de la interfaz y de
  * las tablas; ver limpiezaAlArrancar.ts). La recarga trae además la versión
  * publicada: index.html va con no-cache y los assets cambian de nombre. Al
- * volver a entrar, /sincronizar confirma la época al servidor. Nunca recarga a
- * media captura.
+ * volver a entrar, /sincronizar confirma la época al servidor. Solo una limpieza
+ * inmediata o programada recarga sin esperar a la persona.
  */
 
-let epocaPendiente: number | null = null;
+export interface LimpiezaProgramada {
+  idCacheLimpiezaProgramada: number;
+  fechaProgramada: string;
+}
+
+interface AvisoLimpieza {
+  epoca: number | null;
+  pospuesta: boolean;
+  programada: LimpiezaProgramada | null;
+}
+
+export const useAvisoLimpieza = create<AvisoLimpieza>(() => ({
+  epoca: null,
+  pospuesta: false,
+  programada: null,
+}));
 
 function leerEpocaLocal(): number {
   try {
@@ -46,13 +69,49 @@ function guardarEpocaLocal(epoca: number): boolean {
 export function recibirEpocaDelServidor(epoca: unknown) {
   if (typeof epoca !== 'number' || !Number.isFinite(epoca) || epoca < 0) return;
 
-  if (epoca > leerEpocaLocal() && (epocaPendiente === null || epoca > epocaPendiente)) {
-    epocaPendiente = epoca;
+  const { epoca: pendiente } = useAvisoLimpieza.getState();
+  if (epoca > leerEpocaLocal() && (pendiente === null || epoca > pendiente)) {
+    useAvisoLimpieza.setState({ epoca, pospuesta: false });
   }
 }
 
 export function hayLimpiezaPendiente(): boolean {
-  return epocaPendiente !== null;
+  return useAvisoLimpieza.getState().epoca !== null;
+}
+
+export function posponerLimpieza() {
+  useAvisoLimpieza.setState({ pospuesta: true });
+}
+
+export function actualizarInterfazAhora() {
+  aplicarLimpiezaPendiente();
+  window.location.reload();
+}
+
+export function adelantarLimpiezaProgramada(idProgramada: number) {
+  try {
+    localStorage.setItem(CLAVE_PROGRAMADA_ADELANTADA, String(idProgramada));
+    sessionStorage.setItem(CLAVE_LIMPIAR_AL_ARRANCAR, 'programada');
+  } catch {}
+  window.location.reload();
+}
+
+export function fueAdelantada(idProgramada: number): boolean {
+  try {
+    return localStorage.getItem(CLAVE_PROGRAMADA_ADELANTADA) === String(idProgramada);
+  } catch {
+    return false;
+  }
+}
+
+export function recibirOrdenDeLimpieza({ epoca, modo, idProgramada }: SseCacheLimpiarEvent) {
+  if (idProgramada && fueAdelantada(idProgramada) && !hayLimpiezaPendiente()) {
+    if (guardarEpocaLocal(epoca)) void sincronizarEpocaConServidor();
+    return;
+  }
+
+  recibirEpocaDelServidor(epoca);
+  if (modo === 'inmediata') actualizarInterfazAhora();
 }
 
 /**
@@ -63,11 +122,11 @@ export async function sincronizarEpocaConServidor() {
   if (!useAuthStore.getState().isAuthenticated) return;
   try {
     const local = leerEpocaLocal();
-    const respuesta = await API.post<ApiResponse<{ epoca: number; reiniciar?: boolean }>>(
-      '/configuracion/cache/sincronizar',
-      { epocaLocal: local > 0 ? local : null },
-    );
+    const respuesta = await API.post<
+      ApiResponse<{ epoca: number; reiniciar?: boolean; programada?: LimpiezaProgramada | null }>
+    >('/configuracion/cache/sincronizar', { epocaLocal: local > 0 ? local : null });
     const datos = respuesta.data?.data;
+    useAvisoLimpieza.setState({ programada: datos?.programada ?? null });
     if (datos?.reiniciar) {
       // La época guardada es mayor que cualquier limpieza del servidor (tabla
       // recreada o base restaurada): se vuelve a empezar desde la vigente.
@@ -89,9 +148,9 @@ export async function sincronizarEpocaConServidor() {
  * si no puede guardar la época (evita recargas en bucle).
  */
 export function aplicarLimpiezaPendiente(): boolean {
-  if (epocaPendiente === null) return false;
-  const epoca = epocaPendiente;
-  epocaPendiente = null;
+  const { epoca } = useAvisoLimpieza.getState();
+  if (epoca === null) return false;
+  useAvisoLimpieza.setState({ epoca: null, pospuesta: false });
 
   // Otra pestaña ya la aplicó: comparten localStorage.
   if (leerEpocaLocal() >= epoca) return false;
