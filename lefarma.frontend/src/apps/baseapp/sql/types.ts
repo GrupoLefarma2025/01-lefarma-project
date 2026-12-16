@@ -22,6 +22,7 @@ export interface SqlConexion {
   ambiente: string;
   esProductivo: boolean;
   proyecto: string | null;
+  colorProyecto: string | null;
   activo: boolean;
   accesoLectura: CredencialInfo | null;
   accesoEjecucion: CredencialInfo | null;

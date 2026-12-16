@@ -3,6 +3,7 @@ import {
   Database,
   KeyRound,
   Loader2,
+  Palette,
   Pencil,
   PlugZap,
   Plus,
@@ -26,6 +27,7 @@ import {
   crearConexion,
   eliminarConexion,
   eliminarCredencial,
+  guardarColorProyecto,
   guardarCredencial,
   listarBasesConexion,
   mensajeErrorSql,
@@ -33,6 +35,8 @@ import {
   probarConexion,
 } from '../services/sqlApi';
 import type { CredencialInfo, SqlConexion, TipoAccesoSql } from '../types';
+import { COLOR_MODULO_POR_OMISION } from '../../configuracion/colores';
+import { ColorPickerModulo } from '../../configuracion/components/ColorPickerModulo';
 import { BadgeAmbiente, formatearFecha } from './sqlUi';
 
 const AMBIENTES = ['Produccion', 'Desarrollo', 'Pruebas'];
@@ -49,6 +53,35 @@ const CREDENCIALES_NUEVAS: { tipo: TipoAccesoSql; titulo: string; ayuda: string 
   { tipo: 'ejecucion', titulo: 'Credencial de ejecución', ayuda: 'Ejecuta la bandeja y sus rollbacks.' },
 ];
 const SIN_FILTRO = '__todos__';
+const SIN_PROYECTO = 'Sin proyecto';
+
+interface GrupoConexiones {
+  clave: string;
+  proyecto: string | null;
+  color: string | null;
+  conexiones: SqlConexion[];
+}
+
+function agruparPorProyecto(conexiones: SqlConexion[]): GrupoConexiones[] {
+  const grupos = new Map<string, GrupoConexiones>();
+  for (const conexion of conexiones) {
+    const clave = conexion.proyecto?.toLowerCase() ?? '';
+    const grupo = grupos.get(clave);
+    if (grupo) {
+      grupo.conexiones.push(conexion);
+    } else {
+      grupos.set(clave, {
+        clave,
+        proyecto: conexion.proyecto,
+        color: conexion.colorProyecto,
+        conexiones: [conexion],
+      });
+    }
+  }
+  return [...grupos.values()].sort(
+    (a, b) => Number(!a.proyecto) - Number(!b.proyecto) || a.clave.localeCompare(b.clave, 'es'),
+  );
+}
 
 interface ConexionesPanelProps {
   conexiones: SqlConexion[];
@@ -122,6 +155,9 @@ export function ConexionesPanel({ conexiones, cargando, puedeGestionar, onRecarg
   const [conexionAEliminar, setConexionAEliminar] = useState<SqlConexion | null>(null);
   const [eliminando, setEliminando] = useState(false);
   const [probando, setProbando] = useState<string | null>(null);
+  const [proyectoColor, setProyectoColor] = useState<{ proyecto: string; tieneColor: boolean } | null>(null);
+  const [colorElegido, setColorElegido] = useState(COLOR_MODULO_POR_OMISION);
+  const [guardandoColor, setGuardandoColor] = useState(false);
 
   const cargarBasesExistentes = async (idConexion: number) => {
     setCargandoBases(true);
@@ -315,6 +351,26 @@ export function ConexionesPanel({ conexiones, cargando, puedeGestionar, onRecarg
     }
   };
 
+  const abrirColor = (proyecto: string, color: string | null) => {
+    setColorElegido(color ?? COLOR_MODULO_POR_OMISION);
+    setProyectoColor({ proyecto, tieneColor: color !== null });
+  };
+
+  const guardarColor = async (color: string | null) => {
+    if (!proyectoColor || guardandoColor) return;
+    setGuardandoColor(true);
+    try {
+      await guardarColorProyecto(proyectoColor.proyecto, color);
+      toast.success(color ? 'Color del proyecto guardado.' : 'Color del proyecto quitado.');
+      setProyectoColor(null);
+      await onRecargar();
+    } catch (error) {
+      toast.error(mensajeErrorSql(error));
+    } finally {
+      setGuardandoColor(false);
+    }
+  };
+
   const cargarBases = async () => {
     if (cargandoBases) return;
     if (editando) {
@@ -367,6 +423,94 @@ export function ConexionesPanel({ conexiones, cargando, puedeGestionar, onRecarg
 
   const accesoCredencial = credencial ? accesoDe(credencial.conexion, credencial.tipo) : null;
 
+  const tarjeta = (conexion: SqlConexion) => (
+    <div
+      key={conexion.idConexion}
+      className={`rounded-lg border bg-muted/30 p-4 ${conexion.activo ? '' : 'opacity-60'}`}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="truncate font-semibold">{conexion.nombre}</p>
+          <p className="text-xs text-muted-foreground">
+            {conexion.servidor}:{conexion.puerto}
+            {conexion.baseDatos ? ` · ${conexion.baseDatos}` : ''}
+          </p>
+        </div>
+        <BadgeAmbiente ambiente={conexion.ambiente} esProductivo={conexion.esProductivo} />
+      </div>
+
+      <div className="mt-2 flex flex-wrap gap-1 text-[11px] text-muted-foreground">
+        <span>Ambiente: {conexion.ambiente}</span>
+          {!conexion.activo ? <span>· Inactiva</span> : null}
+        <span>· Actualizada {formatearFecha(conexion.fechaModificacion)}</span>
+      </div>
+
+      <div className="mt-3 space-y-2">
+        <CredencialFila
+          titulo="Lectura (agente/IA)"
+          descripcion="Solo SELECT, transacción revertida, tope de filas."
+          acceso={conexion.accesoLectura}
+        />
+        <CredencialFila
+          titulo="Ejecución (persona)"
+          descripcion="Ejecuta la bandeja y los rollbacks desde esta pantalla."
+          acceso={conexion.accesoEjecucion}
+        />
+      </div>
+
+      {puedeGestionar ? (
+        <div className="mt-3 flex flex-wrap gap-1">
+          <Button variant="outline" size="sm" onClick={() => abrirEditar(conexion)}>
+            <Pencil className="mr-1 h-3 w-3" /> Editar
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={probando !== null}
+            onClick={() => void probar(conexion, 'lectura')}
+          >
+            {probando === `${conexion.idConexion}:lectura` ? (
+              <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+            ) : (
+              <PlugZap className="mr-1 h-3 w-3" />
+            )}
+            Probar lectura
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={probando !== null}
+            onClick={() => void probar(conexion, 'ejecucion')}
+          >
+            {probando === `${conexion.idConexion}:ejecucion` ? (
+              <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+            ) : (
+              <PlugZap className="mr-1 h-3 w-3" />
+            )}
+            Probar ejecución
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => setCredencial({ conexion, tipo: 'lectura' })}>
+            <KeyRound className="mr-1 h-3 w-3" /> Lectura
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => setCredencial({ conexion, tipo: 'ejecucion' })}>
+            <KeyRound className="mr-1 h-3 w-3" /> Ejecución
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => void cambiarEstado(conexion)}>
+            {conexion.activo ? 'Desactivar' : 'Activar'}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+            onClick={() => setConexionAEliminar(conexion)}
+          >
+            <Trash2 className="mr-1 h-3 w-3" /> Eliminar
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -391,94 +535,36 @@ export function ConexionesPanel({ conexiones, cargando, puedeGestionar, onRecarg
           No hay conexiones capturadas. {puedeGestionar ? 'Crea la primera con «Nueva conexión».' : ''}
         </div>
       ) : (
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {conexiones.map((conexion) => (
-            <div
-              key={conexion.idConexion}
-              className={`rounded-lg border bg-muted/30 p-4 ${conexion.activo ? '' : 'opacity-60'}`}
+        <div className="space-y-4">
+          {agruparPorProyecto(conexiones).map(({ clave, proyecto: nombreProyecto, color, conexiones: delProyecto }) => (
+            <section
+              key={clave}
+              aria-label={nombreProyecto ?? SIN_PROYECTO}
+              className="overflow-hidden rounded-lg border"
+              style={color ? { borderColor: `${color}80` } : undefined}
             >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="truncate font-semibold">{conexion.nombre}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {conexion.servidor}:{conexion.puerto}
-                    {conexion.baseDatos ? ` · ${conexion.baseDatos}` : ''}
-                  </p>
-                </div>
-                <BadgeAmbiente ambiente={conexion.ambiente} esProductivo={conexion.esProductivo} />
-              </div>
-
-              <div className="mt-2 flex flex-wrap gap-1 text-[11px] text-muted-foreground">
-                <span>Ambiente: {conexion.ambiente}</span>
-                {conexion.proyecto ? <span>· Proyecto: {conexion.proyecto}</span> : null}
-                {!conexion.activo ? <span>· Inactiva</span> : null}
-                <span>· Actualizada {formatearFecha(conexion.fechaModificacion)}</span>
-              </div>
-
-              <div className="mt-3 space-y-2">
-                <CredencialFila
-                  titulo="Lectura (agente/IA)"
-                  descripcion="Solo SELECT, transacción revertida, tope de filas."
-                  acceso={conexion.accesoLectura}
-                />
-                <CredencialFila
-                  titulo="Ejecución (persona)"
-                  descripcion="Ejecuta la bandeja y los rollbacks desde esta pantalla."
-                  acceso={conexion.accesoEjecucion}
-                />
-              </div>
-
-              {puedeGestionar ? (
-                <div className="mt-3 flex flex-wrap gap-1">
-                  <Button variant="outline" size="sm" onClick={() => abrirEditar(conexion)}>
-                    <Pencil className="mr-1 h-3 w-3" /> Editar
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={probando !== null}
-                    onClick={() => void probar(conexion, 'lectura')}
-                  >
-                    {probando === `${conexion.idConexion}:lectura` ? (
-                      <Loader2 className="mr-1 h-3 w-3 animate-spin" />
-                    ) : (
-                      <PlugZap className="mr-1 h-3 w-3" />
-                    )}
-                    Probar lectura
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={probando !== null}
-                    onClick={() => void probar(conexion, 'ejecucion')}
-                  >
-                    {probando === `${conexion.idConexion}:ejecucion` ? (
-                      <Loader2 className="mr-1 h-3 w-3 animate-spin" />
-                    ) : (
-                      <PlugZap className="mr-1 h-3 w-3" />
-                    )}
-                    Probar ejecución
-                  </Button>
-                  <Button variant="outline" size="sm" onClick={() => setCredencial({ conexion, tipo: 'lectura' })}>
-                    <KeyRound className="mr-1 h-3 w-3" /> Lectura
-                  </Button>
-                  <Button variant="outline" size="sm" onClick={() => setCredencial({ conexion, tipo: 'ejecucion' })}>
-                    <KeyRound className="mr-1 h-3 w-3" /> Ejecución
-                  </Button>
-                  <Button variant="ghost" size="sm" onClick={() => void cambiarEstado(conexion)}>
-                    {conexion.activo ? 'Desactivar' : 'Activar'}
-                  </Button>
+              <header
+                className="flex min-h-11 items-center gap-2 border-b bg-muted/50 px-4 py-1.5"
+                style={color ? { backgroundColor: `${color}1f`, borderColor: `${color}80` } : undefined}
+              >
+                {color ? <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: color }} /> : null}
+                <h2 className="truncate text-sm font-semibold">{nombreProyecto ?? SIN_PROYECTO}</h2>
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  {delProyecto.length === 1 ? '1 conexión' : `${delProyecto.length} conexiones`}
+                </span>
+                {puedeGestionar && nombreProyecto ? (
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                    onClick={() => setConexionAEliminar(conexion)}
+                    className="ml-auto"
+                    onClick={() => abrirColor(nombreProyecto, color)}
                   >
-                    <Trash2 className="mr-1 h-3 w-3" /> Eliminar
+                    <Palette className="mr-1 h-3 w-3" /> Color
                   </Button>
-                </div>
-              ) : null}
-            </div>
+                ) : null}
+              </header>
+              <div className="grid grid-cols-1 gap-3 p-3 md:grid-cols-2 xl:grid-cols-3">{delProyecto.map(tarjeta)}</div>
+            </section>
           ))}
         </div>
       )}
@@ -578,8 +664,23 @@ export function ConexionesPanel({ conexiones, cargando, puedeGestionar, onRecarg
             </Select>
           </div>
           <div className="space-y-1">
-            <Label htmlFor="sql-con-proyecto">Proyecto (informativo)</Label>
-            <Input id="sql-con-proyecto" value={proyecto} onChange={(e) => setProyecto(e.target.value)} placeholder="core-manager" />
+            <Label htmlFor="sql-con-proyecto">Proyecto</Label>
+            <Input
+              id="sql-con-proyecto"
+              list="sql-con-proyectos"
+              value={proyecto}
+              onChange={(e) => setProyecto(e.target.value)}
+              placeholder="core-manager"
+              autoComplete="off"
+            />
+            <datalist id="sql-con-proyectos">
+              {agruparPorProyecto(conexiones).map((grupo) =>
+                grupo.proyecto ? <option key={grupo.clave} value={grupo.proyecto} /> : null,
+              )}
+            </datalist>
+            <p className="text-[11px] text-muted-foreground">
+              Las conexiones con el mismo proyecto se muestran juntas.
+            </p>
           </div>
           <label className="flex items-center gap-2 pt-6 text-sm">
             <Checkbox checked={esProductivo} onCheckedChange={(v) => setEsProductivo(v === true)} />
@@ -691,6 +792,41 @@ export function ConexionesPanel({ conexiones, cargando, puedeGestionar, onRecarg
               : 'Con esta credencial se ejecutan las consultas de la bandeja y sus rollbacks. Solo personas con permiso sql.ejecutar pueden dispararlas.'}
           </p>
         </div>
+      </Modal>
+
+      <Modal
+        id="sql-color-proyecto"
+        open={proyectoColor !== null}
+        setOpen={(open) => {
+          if (!open) setProyectoColor(null);
+        }}
+        title={`Color de ${proyectoColor?.proyecto ?? 'proyecto'}`}
+        subtitle="Identifica a todas las conexiones de este proyecto."
+        size="sm"
+        footer={
+          <>
+            {proyectoColor?.tieneColor ? (
+              <Button variant="ghost" onClick={() => void guardarColor(null)} disabled={guardandoColor}>
+                Quitar color
+              </Button>
+            ) : null}
+            <span className="flex-1" />
+            <Button variant="outline" onClick={() => setProyectoColor(null)} disabled={guardandoColor}>
+              Cancelar
+            </Button>
+            <Button onClick={() => void guardarColor(colorElegido)} disabled={guardandoColor}>
+              {guardandoColor ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : null}
+              Guardar
+            </Button>
+          </>
+        }
+      >
+        <ColorPickerModulo
+          value={colorElegido}
+          onChange={setColorElegido}
+          disabled={guardandoColor}
+          etiqueta="Color del proyecto"
+        />
       </Modal>
 
       <AlertDialog open={confirmarBorrarCred} onOpenChange={setConfirmarBorrarCred}>

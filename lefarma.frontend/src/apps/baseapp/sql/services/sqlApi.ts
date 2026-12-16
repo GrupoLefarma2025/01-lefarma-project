@@ -86,6 +86,13 @@ export async function actualizarConexion(id: number, payload: SqlConexionPayload
   return desenvuelve(respuesta);
 }
 
+export async function guardarColorProyecto(proyecto: string, color: string | null): Promise<void> {
+  const respuesta = await apiClient.put<ApiResponse<null>>(`${BASE}/proyectos/color`, { proyecto, color }, {
+    timeout: TIMEOUT_MS,
+  });
+  desenvuelve(respuesta);
+}
+
 export async function eliminarConexion(id: number): Promise<void> {
   const respuesta = await apiClient.delete<ApiResponse<null>>(`${BASE}/conexiones/${id}`, {
     timeout: TIMEOUT_MS,

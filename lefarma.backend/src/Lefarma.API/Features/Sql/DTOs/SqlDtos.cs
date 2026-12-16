@@ -29,6 +29,8 @@ public sealed class SqlConexionResponse
 
     public string? Proyecto { get; set; }
 
+    public string? ColorProyecto { get; set; }
+
     public bool Activo { get; set; }
 
     public CredencialInfoResponse? AccesoLectura { get; set; }
@@ -84,6 +86,13 @@ public sealed class GuardarCredencialRequest
 public sealed class CambiarEstadoConexionRequest
 {
     public bool Activo { get; set; }
+}
+
+public sealed class CambiarColorProyectoRequest
+{
+    public string Proyecto { get; set; } = string.Empty;
+
+    public string? Color { get; set; }
 }
 
 public sealed class ExplorarServidorConexionRequest

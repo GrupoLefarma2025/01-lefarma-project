@@ -21,6 +21,7 @@ interface ColorPickerModuloProps {
   value: string;
   onChange: (color: string) => void;
   disabled?: boolean;
+  etiqueta?: string;
 }
 
 export function ColorPickerModulo({
@@ -28,6 +29,7 @@ export function ColorPickerModulo({
   value,
   onChange,
   disabled,
+  etiqueta = 'Color del módulo',
 }: ColorPickerModuloProps) {
   const [abierto, setAbierto] = useState(false);
   const [texto, setTexto] = useState(value);
@@ -62,7 +64,7 @@ export function ColorPickerModulo({
             variant="outline"
             disabled={disabled}
             className="h-9 w-full justify-start gap-2 font-mono text-sm"
-            aria-label={`Color del módulo: ${colorActual}`}
+            aria-label={`${etiqueta}: ${colorActual}`}
           >
             <span
               className="h-4 w-4 shrink-0 rounded-full border border-black/10"

@@ -26,6 +26,10 @@ public interface ISqlConexionesService
         int? idUsuario,
         CancellationToken ct = default);
 
+    Task<ErrorOr<bool>> CambiarColorProyectoAsync(
+        CambiarColorProyectoRequest request,
+        CancellationToken ct = default);
+
     Task<ErrorOr<bool>> EliminarAsync(
         long id,
         int? idUsuario,

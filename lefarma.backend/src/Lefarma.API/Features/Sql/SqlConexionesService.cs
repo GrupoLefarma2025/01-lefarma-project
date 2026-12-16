@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using ErrorOr;
 using Lefarma.API.Domain.Entities.Sql;
 using Lefarma.API.Features.Sql.DTOs;
@@ -5,7 +6,7 @@ using Lefarma.API.Shared.Errors;
 
 namespace Lefarma.API.Features.Sql;
 
-public sealed class SqlConexionesService : ISqlConexionesService
+public sealed partial class SqlConexionesService : ISqlConexionesService
 {
     private static readonly HashSet<string> Ambientes =
         new(StringComparer.OrdinalIgnoreCase) { "Produccion", "Desarrollo", "Pruebas" };
@@ -26,25 +27,26 @@ public sealed class SqlConexionesService : ISqlConexionesService
 
     public async Task<ErrorOr<List<SqlConexionResponse>>> ListarAsync(bool? activo, CancellationToken ct = default)
     {
-        var conexiones = await _archivo.ListarAsync(ct);
+        var contenido = await _archivo.LeerAsync(ct);
 
-        return conexiones
+        return contenido.Conexiones
             .Where(c => !activo.HasValue || c.Activo == activo.Value)
             .OrderBy(c => c.EsProductivo ? 0 : 1)
             .ThenBy(c => c.Nombre, StringComparer.OrdinalIgnoreCase)
-            .Select(Mapear)
+            .Select(c => Mapear(c, contenido))
             .ToList();
     }
 
     public async Task<ErrorOr<SqlConexionResponse>> ObtenerAsync(long id, CancellationToken ct = default)
     {
-        var conexion = await _archivo.ObtenerAsync(id, ct);
+        var contenido = await _archivo.LeerAsync(ct);
+        var conexion = contenido.Conexiones.FirstOrDefault(c => c.IdConexion == id);
         if (conexion is null)
         {
             return CommonErrors.NotFound("SqlConexion", id.ToString());
         }
 
-        return Mapear(conexion);
+        return Mapear(conexion, contenido);
     }
 
     public Task<ErrorOr<SqlConexionResponse>> CrearAsync(
@@ -95,7 +97,7 @@ public sealed class SqlConexionesService : ISqlConexionesService
             };
             contenido.Conexiones.Add(entidad);
 
-            return Mapear(entidad);
+            return Mapear(entidad, contenido);
         }, ct);
     }
 
@@ -146,7 +148,7 @@ public sealed class SqlConexionesService : ISqlConexionesService
             entidad.FechaModificacion = DateTime.UtcNow;
             entidad.IdUsuarioModificacion = idUsuario;
 
-            return Mapear(entidad);
+            return Mapear(entidad, contenido);
         }, ct);
     }
 
@@ -167,8 +169,37 @@ public sealed class SqlConexionesService : ISqlConexionesService
             entidad.FechaModificacion = DateTime.UtcNow;
             entidad.IdUsuarioModificacion = idUsuario;
 
-            return Mapear(entidad);
+            return Mapear(entidad, contenido);
         }, ct);
+
+    public async Task<ErrorOr<bool>> CambiarColorProyectoAsync(
+        CambiarColorProyectoRequest request,
+        CancellationToken ct = default)
+    {
+        var proyecto = (request.Proyecto ?? string.Empty).Trim();
+        if (proyecto.Length == 0)
+        {
+            return CommonErrors.Validation("proyecto", "El proyecto es obligatorio.");
+        }
+
+        var color = string.IsNullOrWhiteSpace(request.Color) ? null : request.Color.Trim().ToLowerInvariant();
+        if (color is not null && !ColorHexRegex().IsMatch(color))
+        {
+            return CommonErrors.Validation("color", "El color debe tener formato hexadecimal #rrggbb.");
+        }
+
+        return await _archivo.ModificarAsync<bool>(contenido =>
+        {
+            var clave = SqlConexionesContenido.ClaveProyecto(proyecto);
+            if (!contenido.Conexiones.Any(c => c.Proyecto is not null && SqlConexionesContenido.ClaveProyecto(c.Proyecto) == clave))
+            {
+                return CommonErrors.NotFound("Proyecto", proyecto);
+            }
+
+            contenido.AsignarColor(proyecto, color);
+            return true;
+        }, ct);
+    }
 
     public async Task<ErrorOr<bool>> EliminarAsync(
         long id,
@@ -274,7 +305,7 @@ public sealed class SqlConexionesService : ISqlConexionesService
             conexion.IdUsuarioModificacion = idUsuario;
             nombreConexion = conexion.Nombre;
 
-            return Mapear(conexion);
+            return Mapear(conexion, contenido);
         }, ct);
 
         if (!resultado.IsError)
@@ -316,7 +347,7 @@ public sealed class SqlConexionesService : ISqlConexionesService
                 conexion.IdUsuarioModificacion = idUsuario;
             }
 
-            return Mapear(conexion);
+            return Mapear(conexion, contenido);
         }, ct);
     }
 
@@ -324,7 +355,10 @@ public sealed class SqlConexionesService : ISqlConexionesService
         => contenido.Conexiones.Any(c =>
             c.IdConexion != idExcluido && string.Equals(c.Nombre, nombre, StringComparison.OrdinalIgnoreCase));
 
-    private SqlConexionResponse Mapear(SqlConexion conexion)
+    [GeneratedRegex("^#[0-9a-f]{6}$", RegexOptions.CultureInvariant)]
+    private static partial Regex ColorHexRegex();
+
+    private SqlConexionResponse Mapear(SqlConexion conexion, SqlConexionesContenido contenido)
         => new()
         {
             IdConexion = conexion.IdConexion,
@@ -335,6 +369,7 @@ public sealed class SqlConexionesService : ISqlConexionesService
             Ambiente = conexion.Ambiente,
             EsProductivo = conexion.EsProductivo,
             Proyecto = conexion.Proyecto,
+            ColorProyecto = contenido.ColorDe(conexion.Proyecto),
             Activo = conexion.Activo,
             AccesoLectura = MapearAcceso(conexion, SqlAcceso.TipoLectura),
             AccesoEjecucion = MapearAcceso(conexion, SqlAcceso.TipoEjecucion),

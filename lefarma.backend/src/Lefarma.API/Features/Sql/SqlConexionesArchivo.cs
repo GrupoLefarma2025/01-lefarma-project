@@ -14,7 +14,25 @@ public sealed class SqlConexionesContenido
 
     public List<SqlConexion> Conexiones { get; set; } = new();
 
+    public Dictionary<string, string> ColoresProyecto { get; set; } = new();
+
     public long TomarId() => SiguienteId++;
+
+    public string? ColorDe(string? proyecto)
+        => proyecto is null ? null : ColoresProyecto.GetValueOrDefault(ClaveProyecto(proyecto));
+
+    public void AsignarColor(string proyecto, string? color)
+    {
+        if (color is null)
+        {
+            ColoresProyecto.Remove(ClaveProyecto(proyecto));
+            return;
+        }
+
+        ColoresProyecto[ClaveProyecto(proyecto)] = color;
+    }
+
+    public static string ClaveProyecto(string proyecto) => proyecto.Trim().ToLowerInvariant();
 }
 
 public sealed class SqlConexionesArchivo
@@ -40,11 +58,14 @@ public sealed class SqlConexionesArchivo
     public string Ruta { get; }
 
     public async Task<List<SqlConexion>> ListarAsync(CancellationToken ct = default)
+        => (await LeerAsync(ct)).Conexiones;
+
+    public async Task<SqlConexionesContenido> LeerAsync(CancellationToken ct = default)
     {
         await _candado.WaitAsync(ct);
         try
         {
-            return Clonar(await CargarAsync(ct)).Conexiones;
+            return Clonar(await CargarAsync(ct));
         }
         finally
         {

@@ -125,6 +125,26 @@ public class SqlController : ControllerBase
         }));
     }
 
+    [HttpPut("proyectos/color")]
+    [HasPermission(Permissions.Sql.VerTodas)]
+    [SwaggerOperation(Summary = "Cambiar el color de un proyecto", Description = "El color identifica a todas las conexiones del proyecto. Sin color, se quita el que tenía.")]
+    [SwaggerResponse(200, "Color actualizado", typeof(ApiResponse<object>))]
+    [SwaggerResponse(400, "Datos inválidos")]
+    [SwaggerResponse(404, "Ninguna conexión tiene ese proyecto")]
+    public async Task<IActionResult> CambiarColorProyecto(
+        [FromBody] CambiarColorProyectoRequest request,
+        CancellationToken ct)
+    {
+        var result = await _conexiones.CambiarColorProyectoAsync(request, ct);
+
+        return result.ToActionResult(this, _ => Ok(new ApiResponse<object>
+        {
+            Success = true,
+            Message = "Color del proyecto actualizado exitosamente.",
+            Data = null
+        }));
+    }
+
     [HttpDelete("conexiones/{id:long}")]
     [HasPermission(Permissions.Sql.VerTodas)]
     [SwaggerOperation(Summary = "Eliminar conexión SQL", Description = "Borra la conexión y sus 2 credenciales de la bóveda. Las consultas de la bandeja conservan su historial, pero las pendientes de esta conexión ya no se podrán ejecutar.")]
