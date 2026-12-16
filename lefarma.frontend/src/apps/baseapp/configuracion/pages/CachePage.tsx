@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Clock, HardDriveDownload, Loader2, RefreshCw, Search, Users, Wifi } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { CheckCircle2, Clock, HardDriveDownload, Loader2, RefreshCw, Users, Wifi } from 'lucide-react';
 import { toast } from 'sonner';
 import { usePageTitle } from '@/hooks/usePageTitle';
 import { toApiError } from '@/utils/errors';
@@ -9,13 +9,14 @@ import { recibirEpocaDelServidor, sincronizarEpocaConServidor } from '@/shared/v
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { InlineLoader } from '@/components/ui/inline-loader';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { TablaServidor } from '@/components/table/TablaServidor';
+import { filaComo } from '@/components/table/filtrosTablaServidor';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -34,9 +35,15 @@ import {
   type LimpiezaCache,
   type UsuarioCache,
 } from '../services/cacheUsuariosApi';
+import {
+  COLUMNAS_TECNICAS_CACHE,
+  DEFINICION_TABLA_CACHE,
+  FILTROS_BARRA_CACHE,
+  FUENTE_CACHE_USUARIOS,
+  TIPOS_FILTRO_CACHE,
+} from '../cacheUsuariosTabla';
 
 const REFRESCO_MS = 30_000;
-const MAXIMO_FILAS = 200;
 const LARGO_MOTIVO = 300;
 
 const FORMATO_FECHA = new Intl.DateTimeFormat('es-MX', { dateStyle: 'medium', timeStyle: 'short' });
@@ -94,7 +101,7 @@ export function CachePage() {
 
   const [estado, setEstado] = useState<EstadoCache | null>(null);
   const [cargando, setCargando] = useState(true);
-  const [buscar, setBuscar] = useState('');
+  const [recargas, setRecargas] = useState(0);
   const [historial, setHistorial] = useState<LimpiezaCache[] | null>(null);
   const [cargandoHistorial, setCargandoHistorial] = useState(false);
   const [destino, setDestino] = useState<Destino | null>(null);
@@ -113,6 +120,7 @@ export function CachePage() {
 
   const actualizar = () => {
     setCargando(true);
+    setRecargas((actual) => actual + 1);
     void cargarEstado(true);
   };
 
@@ -130,26 +138,13 @@ export function CachePage() {
   useEffect(() => {
     // Primero el acuse de este navegador, para que su propia fila salga al día.
     void sincronizarEpocaConServidor().finally(() => cargarEstado(true));
-    // La conexión y el acuse de cada usuario cambian solos: se refresca en silencio.
     const intervalo = window.setInterval(() => {
       if (document.visibilityState === 'visible') void cargarEstado(false);
     }, REFRESCO_MS);
     return () => window.clearInterval(intervalo);
   }, [cargarEstado]);
 
-  const filtrados = useMemo(() => {
-    const usuarios = estado?.usuarios ?? [];
-    const texto = buscar.trim().toLowerCase();
-    if (!texto) return usuarios;
-    return usuarios.filter(
-      (u) =>
-        u.nombreCompleto.toLowerCase().includes(texto) ||
-        (u.samAccountName ?? '').toLowerCase().includes(texto) ||
-        (u.correo ?? '').toLowerCase().includes(texto),
-    );
-  }, [estado, buscar]);
-
-  const conectados = useMemo(() => estado?.usuarios.filter((u) => u.conectado).length ?? 0, [estado]);
+  const conectados = estado?.usuariosConectados ?? 0;
 
   const abrir = (nuevo: Destino) => {
     setMotivo('');
@@ -172,6 +167,7 @@ export function CachePage() {
         recibirEpocaDelServidor(limpieza.idCacheLimpieza);
         recargarSiHayVersionNueva();
       }
+      setRecargas((actual) => actual + 1);
       await cargarEstado(false);
       if (historial) void cargarHistorial();
     } catch (error) {
@@ -259,75 +255,53 @@ export function CachePage() {
         </TabsList>
 
         <TabsContent value="usuarios" className="space-y-3">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <div className="relative w-full sm:max-w-sm">
-              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-              <Input
-                value={buscar}
-                onChange={(e) => setBuscar(e.target.value)}
-                placeholder="Buscar por nombre, usuario o correo"
-                className="pl-8"
-              />
-            </div>
-            <span className="text-xs text-muted-foreground">
-              {filtrados.length > MAXIMO_FILAS
-                ? `Mostrando ${MAXIMO_FILAS} de ${filtrados.length}; usa la búsqueda para acotar.`
-                : `${filtrados.length} usuarios`}
-            </span>
-          </div>
-
-          {filtrados.length === 0 ? (
-            <EmptyState
-              icon={<Users className="h-8 w-8" />}
-              title="Sin usuarios"
-              description={buscar ? 'Ningún usuario coincide con la búsqueda.' : 'No hay usuarios activos.'}
-            />
-          ) : (
-            <div className="rounded-md border">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Usuario</TableHead>
-                    <TableHead>Conexión</TableHead>
-                    <TableHead>Última limpieza personal</TableHead>
-                    <TableHead className="w-[1%] text-right">Acción</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {filtrados.slice(0, MAXIMO_FILAS).map((usuario) => (
-                    <TableRow key={usuario.idUsuario}>
-                      <TableCell>
-                        <div className="flex flex-col">
-                          <span className="text-sm font-medium">{usuario.nombreCompleto}</span>
-                          <span className="text-xs text-muted-foreground">
-                            {usuario.samAccountName ?? '—'}
-                            {usuario.correo ? ` · ${usuario.correo}` : ''}
-                          </span>
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <Conexion conectado={usuario.conectado} />
-                      </TableCell>
-                      <TableCell>
-                        <EstadoLimpieza limpieza={usuario.ultimaLimpieza} conectado={usuario.conectado} />
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="h-8 whitespace-nowrap"
-                          onClick={() => abrir({ alcance: 'usuario', usuario })}
-                        >
-                          <HardDriveDownload className="mr-1.5 h-3.5 w-3.5" />
-                          Limpiar caché
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          )}
+          <TablaServidor
+            definicion={DEFINICION_TABLA_CACHE}
+            fuente={FUENTE_CACHE_USUARIOS}
+            busqueda={{
+              placeholder: 'Buscar por nombre, usuario o correo',
+              ariaLabel: 'Buscar usuarios',
+            }}
+            filtrosBarra={FILTROS_BARRA_CACHE}
+            tiposFiltro={TIPOS_FILTRO_CACHE}
+            columnasTecnicas={COLUMNAS_TECNICAS_CACHE}
+            refreshKey={recargas}
+            renderers={{
+              nombreCompleto: (fila) => {
+                const usuario = filaComo<UsuarioCache>(fila);
+                return (
+                  <div className="flex flex-col">
+                    <span className="text-sm font-medium">{usuario.nombreCompleto}</span>
+                    <span className="text-xs text-muted-foreground">
+                      {usuario.samAccountName ?? '—'}
+                      {usuario.correo ? ` · ${usuario.correo}` : ''}
+                    </span>
+                  </div>
+                );
+              },
+              conectado: (fila) => <Conexion conectado={filaComo<UsuarioCache>(fila).conectado} />,
+              ultimaLimpieza: (fila) => {
+                const usuario = filaComo<UsuarioCache>(fila);
+                return <EstadoLimpieza limpieza={usuario.ultimaLimpieza} conectado={usuario.conectado} />;
+              },
+            }}
+            accionesExtra={(fila) => (
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 whitespace-nowrap"
+                onClick={() => abrir({ alcance: 'usuario', usuario: filaComo<UsuarioCache>(fila) })}
+              >
+                <HardDriveDownload className="mr-1.5 h-3.5 w-3.5" />
+                Limpiar caché
+              </Button>
+            )}
+            vacio={{
+              icono: <Users className="h-8 w-8" />,
+              titulo: 'Sin usuarios',
+              descripcion: 'No hay usuarios activos.',
+            }}
+          />
         </TabsContent>
 
         <TabsContent value="historial">

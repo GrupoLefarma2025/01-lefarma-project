@@ -30,8 +30,8 @@ export interface EstadoCache {
   version: string;
   epocaGlobal: number;
   conexionesActivas: number;
+  usuariosConectados: number;
   ultimaLimpiezaGlobal: LimpiezaCache | null;
-  usuarios: UsuarioCache[];
 }
 
 export interface LimpiarCachePayload {
