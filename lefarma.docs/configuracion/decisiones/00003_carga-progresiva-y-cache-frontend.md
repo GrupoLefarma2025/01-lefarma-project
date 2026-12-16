@@ -166,7 +166,8 @@ abierto cada minuto.
 |---|---|---|---|
 | GET | `/api/version` | anónimo | `{ version, epocaCache }` (época global), `no-store` |
 | POST | `/api/configuracion/cache/sincronizar` | sesión | Recibe `epocaLocal`; marca `fecha_aplicacion` de las limpiezas propias ≤ esa época; devuelve la época vigente de la persona. Si `epocaLocal` es mayor que cualquier limpieza registrada (tabla recreada, base restaurada) no confirma nada y responde `reiniciar: true` |
-| GET | `/api/configuracion/cache/estado` | `configuracion.update` | Versión, época global, conexiones activas, usuarios activos con conexión y última limpieza personal |
+| GET | `/api/configuracion/cache/estado` | `configuracion.update` | Versión, época global, última limpieza global, conexiones activas y cuántos usuarios están conectados |
+| POST | `/api/consultas/configuracion.cache-usuarios` | `configuracion.update` | Usuarios activos por página (motor de consultas): búsqueda, filtros, orden y total en el servidor; la última limpieza personal se agrega solo a la página pedida |
 | GET | `/api/configuracion/cache/historial?maximo=100` | `configuracion.update` | Últimas limpiezas (1–500) |
 | POST | `/api/configuracion/cache/limpiar` | `configuracion.update` | `{ alcance, idUsuario?, motivo? }`: inserta y avisa por SSE |
 
@@ -255,11 +256,15 @@ se agrega a la lista blanca de forma explícita.
 - Tarjetas: versión publicada, última limpieza global (quién y motivo), usuarios
   conectados ahora y conexiones abiertas.
 - Botón **Limpiar caché de todos** con confirmación y motivo opcional.
-- Pestaña **Usuarios**: buscador (nombre, cuenta, correo), punto de conexión,
-  última limpieza personal con estado *Aplicada* / *Pendiente* y botón
-  **Limpiar caché** por fila.
+- Pestaña **Usuarios**: la misma `TablaServidor` de Configuración, con 20 filas
+  por página pedidas al servidor, buscador (nombre, cuenta, correo), filtro y
+  orden por conexión, última limpieza personal con estado *Aplicada* /
+  *Pendiente* y botón **Limpiar caché** por fila.
 - Pestaña **Historial** (se carga al abrirla).
-- Se refresca sola cada 30 s mientras la pestaña está visible.
+- Las tarjetas se refrescan solas cada 30 s mientras la pestaña está visible. La
+  tabla no, porque al recargar muestra el esqueleto de carga e interrumpiría a
+  quien la usa: se actualiza al buscar, filtrar, cambiar de página, limpiar o con
+  **Actualizar**.
 
 ```mermaid
 sequenceDiagram
