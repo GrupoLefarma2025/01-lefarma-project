@@ -84,6 +84,12 @@ interface Confirmacion {
   accion: () => Promise<void>;
 }
 
+function valorCelda(valor: unknown): string {
+  if (valor === null || valor === undefined) return 'NULL';
+  if (typeof valor === 'object') return JSON.stringify(valor);
+  return String(valor);
+}
+
 function BloqueCodigo({ titulo, texto }: { titulo: string; texto: string }) {
   const copiar = async () => {
     try {
@@ -534,6 +540,8 @@ export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar, onAbri
   };
 
   const puedeEscribirHilo = detalle !== null && detalle.estado !== 'cancelada' && detalle.estado !== 'archivada';
+  const resultadosDetalle = detalle?.resultados ?? [];
+  const mensajesServidor = detalle?.mensajesEjecucion ?? [];
 
   const tarjeta = (item: SqlConsultaResumen, conEstado: boolean) => (
     <button
@@ -778,9 +786,9 @@ export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar, onAbri
           ) : (
             <div className="flex min-h-0 flex-1 flex-col">
               <div className="flex shrink-0 flex-wrap gap-1 border-b px-2.5 py-1.5 empty:hidden">
-                {puedeEjecutar && (detalle.estado === 'pendiente' || detalle.estado === 'error') ? (
+                {puedeEjecutar && (detalle.estado === 'pendiente' || detalle.estado === 'error' || detalle.estado === 'ejecutada') ? (
                   <Button size="sm" className="h-7 px-2 text-xs" onClick={confirmarEjecutar}>
-                    <Play className="mr-1 h-3.5 w-3.5" /> Ejecutar
+                    <Play className="mr-1 h-3.5 w-3.5" /> {detalle.estado === 'ejecutada' ? 'Volver a ejecutar' : 'Ejecutar'}
                   </Button>
                 ) : null}
                 {puedeEjecutar && detalle.estado === 'ejecutada' && detalle.rollbackSql ? (
@@ -802,14 +810,14 @@ export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar, onAbri
                   </>
                 ) : null}
                 {puedeGestionar && detalle.estado !== 'archivada' && detalle.estado !== 'cancelada' ? (
-                  <>
-                    <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => setArchivarOpen(true)}>
-                      <Archive className="mr-1 h-3.5 w-3.5" /> Archivar
-                    </Button>
-                    <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => setCancelarOpen(true)}>
-                      <Ban className="mr-1 h-3.5 w-3.5" /> Cancelar consulta
-                    </Button>
-                  </>
+                  <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => setArchivarOpen(true)}>
+                    <Archive className="mr-1 h-3.5 w-3.5" /> Archivar
+                  </Button>
+                ) : null}
+                {puedeGestionar && (detalle.estado === 'pendiente' || detalle.estado === 'error') ? (
+                  <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => setCancelarOpen(true)}>
+                    <Ban className="mr-1 h-3.5 w-3.5" /> Cancelar consulta
+                  </Button>
                 ) : null}
               </div>
 
@@ -917,11 +925,70 @@ export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar, onAbri
                 ) : null}
 
                 {vistaDetalle === 'resultado' ? (
-                  <div className="flex h-full flex-col p-2.5">
-                    {!detalle.resultado ? (
+                  <div className="flex h-full min-h-0 flex-col gap-2 overflow-auto p-2.5">
+                    {!detalle.resultado && resultadosDetalle.length === 0 ? (
                       <p className="p-6 text-center text-sm text-muted-foreground">
                         Aún no hay resultado. Cuando la persona ejecute la consulta, aquí aparecen el mensaje y las filas afectadas.
                       </p>
+                    ) : resultadosDetalle.length > 0 ? (
+                      resultadosDetalle.map((conjunto, indiceConjunto) => (
+                        <div key={indiceConjunto} className="overflow-hidden rounded-md border">
+                          <div className="flex items-center justify-between gap-2 border-b bg-muted/50 px-2.5 py-1 text-[11px] text-muted-foreground">
+                            <span className="font-semibold uppercase tracking-wide">
+                              Resultado{resultadosDetalle.length > 1 ? ` ${indiceConjunto + 1}` : ''}
+                            </span>
+                            <span>
+                              {conjunto.totalFilas} fila{conjunto.totalFilas === 1 ? '' : 's'}
+                              {conjunto.truncado ? ' · truncado al máximo' : ''}
+                            </span>
+                          </div>
+                          {conjunto.columnas.length === 0 ? (
+                            <p className="p-3 text-xs text-muted-foreground">Sin columnas.</p>
+                          ) : (
+                            <div className="overflow-auto">
+                              <table className="min-w-full text-left text-[11px]">
+                                <thead className="sticky top-0 bg-muted">
+                                  <tr>
+                                    <th className="border-b px-2 py-1 font-mono font-normal text-muted-foreground">#</th>
+                                    {conjunto.columnas.map((columna, indiceColumna) => (
+                                      <th key={`${columna}-${indiceColumna}`} className="whitespace-nowrap border-b px-2 py-1 font-mono font-semibold">
+                                        {columna}
+                                      </th>
+                                    ))}
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {conjunto.filas.length === 0 ? (
+                                    <tr>
+                                      <td colSpan={conjunto.columnas.length + 1} className="border-b px-2 py-2 text-muted-foreground">
+                                        Sin filas.
+                                      </td>
+                                    </tr>
+                                  ) : (
+                                    conjunto.filas.map((fila, indiceFila) => (
+                                      <tr key={indiceFila} className="odd:bg-muted/20">
+                                        <td className="border-b px-2 py-1 font-mono text-muted-foreground">{indiceFila + 1}</td>
+                                        {conjunto.columnas.map((columna, indiceColumna) => {
+                                          const valor = fila[columna] ?? Object.values(fila)[indiceColumna];
+                                          return (
+                                            <td
+                                              key={`${columna}-${indiceColumna}`}
+                                              className="max-w-[320px] truncate border-b px-2 py-1 font-mono"
+                                              title={valorCelda(valor)}
+                                            >
+                                              {valorCelda(valor)}
+                                            </td>
+                                          );
+                                        })}
+                                      </tr>
+                                    ))
+                                  )}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+                        </div>
+                      ))
                     ) : (
                       <div className="flex min-h-0 flex-1 flex-col rounded-md border px-3 py-2">
                         <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
@@ -943,6 +1010,18 @@ export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar, onAbri
                 {vistaDetalle === 'mensajes' ? (
                   <div className="flex h-full min-h-0 flex-col">
                     <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-2.5">
+                      {mensajesServidor.length > 0 ? (
+                        <div className="rounded-md border bg-muted/20 p-2">
+                          <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Mensajes de SQL Server</p>
+                          <div className="mt-1 space-y-0.5 font-mono text-[11px] leading-relaxed">
+                            {mensajesServidor.map((linea, indice) => (
+                              <p key={`${indice}-${linea.slice(0, 24)}`} className="whitespace-pre-wrap break-words">
+                                {linea}
+                              </p>
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
                       <p className="text-xs text-muted-foreground">
                         El hilo queda en la consulta. El agente que la creó responde por la API con tu API key personal (MCP sql-lefarma).
                       </p>

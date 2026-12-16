@@ -4,7 +4,12 @@ using Lefarma.API.Features.Sql.DTOs;
 
 namespace Lefarma.API.Features.Sql;
 
-public sealed record ResultadoLoteSql(bool Ok, string Mensaje, int? FilasAfectadas);
+public sealed record ResultadoLoteSql(
+    bool Ok,
+    string Mensaje,
+    int? FilasAfectadas,
+    List<SqlResultadoSetResponse>? Resultados = null,
+    List<string>? Mensajes = null);
 
 public interface ISqlEjecucionService
 {

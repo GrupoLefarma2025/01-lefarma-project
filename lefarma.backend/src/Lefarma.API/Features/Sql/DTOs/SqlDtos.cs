@@ -170,6 +170,26 @@ public sealed class SqlConsultaMensajeResponse
     public DateTime FechaCreacion { get; set; }
 }
 
+public sealed class SqlResultadoSetResponse
+{
+    public List<string> Columnas { get; set; } = new();
+
+    public List<Dictionary<string, object?>> Filas { get; set; } = new();
+
+    public int TotalFilas { get; set; }
+
+    public bool Truncado { get; set; }
+}
+
+public sealed class SqlResultadoEjecucionAlmacenado
+{
+    public string Mensaje { get; set; } = string.Empty;
+
+    public List<SqlResultadoSetResponse> Resultados { get; set; } = new();
+
+    public List<string> Mensajes { get; set; } = new();
+}
+
 public sealed class SqlConsultaDetalleResponse : SqlConsultaResumenResponse
 {
     public string Sql { get; set; } = string.Empty;
@@ -187,6 +207,10 @@ public sealed class SqlConsultaDetalleResponse : SqlConsultaResumenResponse
     public string? ParametrosJson { get; set; }
 
     public string? Resultado { get; set; }
+
+    public List<SqlResultadoSetResponse> Resultados { get; set; } = new();
+
+    public List<string> MensajesEjecucion { get; set; } = new();
 
     public int? FilasAfectadas { get; set; }
 

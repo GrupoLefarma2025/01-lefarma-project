@@ -355,24 +355,118 @@ public sealed class SqlEjecucionService : ISqlEjecucionService
         try
         {
             await using var conexionSql = new SqlConnection(cadena);
+            var mensajes = new List<string>();
+            conexionSql.InfoMessage += (_, evento) =>
+            {
+                if (!string.IsNullOrWhiteSpace(evento.Message))
+                {
+                    lock (mensajes)
+                    {
+                        mensajes.Add(evento.Message.Trim());
+                    }
+                }
+            };
             await conexionSql.OpenAsync(ct);
             await using var comando = new SqlCommand(sql, conexionSql)
             {
                 CommandTimeout = TiempoLimiteLoteSegundos
             };
 
-            var filas = await comando.ExecuteNonQueryAsync(ct);
-            var mensaje = filas >= 0
-                ? $"Ejecutado correctamente. Filas afectadas reportadas: {filas}."
-                : "Ejecutado correctamente, sin filas afectadas reportadas.";
+            var resultados = new List<SqlResultadoSetResponse>();
+            var truncado = false;
+            int? filasAfectadas;
+            await using (var lector = await comando.ExecuteReaderAsync(ct))
+            {
+                while (true)
+                {
+                    if (lector.FieldCount > 0)
+                    {
+                        var conjunto = new SqlResultadoSetResponse();
+                        for (var i = 0; i < lector.FieldCount; i++)
+                        {
+                            var baseNombre = lector.GetName(i);
+                            if (string.IsNullOrWhiteSpace(baseNombre))
+                            {
+                                baseNombre = "(Sin nombre)";
+                            }
 
-            return new ResultadoLoteSql(true, mensaje, filas >= 0 ? filas : null);
+                            var nombre = baseNombre;
+                            var sufijo = 2;
+                            while (conjunto.Columnas.Any(c => string.Equals(c, nombre, StringComparison.OrdinalIgnoreCase)))
+                            {
+                                nombre = $"{baseNombre} ({sufijo})";
+                                sufijo += 1;
+                            }
+
+                            conjunto.Columnas.Add(nombre);
+                        }
+
+                        while (await lector.ReadAsync(ct))
+                        {
+                            if (conjunto.Filas.Count >= MaximoFilas)
+                            {
+                                conjunto.Truncado = true;
+                                truncado = true;
+                                break;
+                            }
+
+                            var fila = new Dictionary<string, object?>(StringComparer.Ordinal);
+                            for (var i = 0; i < lector.FieldCount; i++)
+                            {
+                                fila[conjunto.Columnas[i]] = ConvertirValor(lector.IsDBNull(i) ? null : lector.GetValue(i));
+                            }
+
+                            conjunto.Filas.Add(fila);
+                        }
+
+                        conjunto.TotalFilas = conjunto.Filas.Count;
+                        resultados.Add(conjunto);
+                        if (truncado)
+                        {
+                            break;
+                        }
+                    }
+
+                    if (!await lector.NextResultAsync(ct))
+                    {
+                        break;
+                    }
+                }
+
+                filasAfectadas = lector.RecordsAffected >= 0 ? lector.RecordsAffected : null;
+            }
+
+            List<string> salidaMensajes;
+            lock (mensajes)
+            {
+                salidaMensajes = [.. mensajes];
+            }
+
+            if (filasAfectadas is >= 0)
+            {
+                salidaMensajes.Add(filasAfectadas == 1 ? "1 fila afectada." : $"{filasAfectadas} filas afectadas.");
+            }
+
+            var totalFilas = resultados.Sum(r => r.Filas.Count);
+            var mensaje = resultados.Count > 0
+                ? totalFilas == 1
+                    ? "Ejecutado correctamente. 1 fila en el resultado."
+                    : $"Ejecutado correctamente. {totalFilas} filas en el resultado."
+                : filasAfectadas is >= 0
+                    ? $"Ejecutado correctamente. Filas afectadas reportadas: {filasAfectadas}."
+                    : "Ejecutado correctamente.";
+            if (truncado)
+            {
+                mensaje += " Resultado truncado al máximo de filas.";
+            }
+
+            return new ResultadoLoteSql(true, mensaje, filasAfectadas, resultados, salidaMensajes);
         }
         catch (Exception ex) when (ex is SqlException or InvalidOperationException)
         {
             _logger.LogWarning(ex, "Falló la ejecución SQL de {Referencia}.", referencia);
 
-            return new ResultadoLoteSql(false, Recortar(ex.Message, 4000), null);
+            return new ResultadoLoteSql(false, Recortar(ex.Message, 4000), null, new(), new());
         }
     }
 

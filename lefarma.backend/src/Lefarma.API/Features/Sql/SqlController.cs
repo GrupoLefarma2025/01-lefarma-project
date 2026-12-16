@@ -377,7 +377,12 @@ public class SqlController : ControllerBase
     [SwaggerResponse(409, "La consulta no está pendiente ni en error")]
     public async Task<IActionResult> Ejecutar(long id, CancellationToken ct)
     {
-        var result = await _bandeja.EjecutarAsync(id, ObtenerAutor(), ObtenerIdUsuario(), ct);
+        var idUsuario = ObtenerIdUsuario();
+        var result = await _bandeja.EjecutarAsync(id, ObtenerAutor(), idUsuario, ct);
+        if (!result.IsError && idUsuario is { } usuario)
+        {
+            await _memoria.RegistrarEjecucionBandejaAsync(usuario, result.Value, false, ct);
+        }
 
         return result.ToActionResult(this, data => Ok(new ApiResponse<SqlConsultaDetalleResponse>
         {
@@ -393,7 +398,12 @@ public class SqlController : ControllerBase
     [SwaggerResponse(200, "Rollback registrado", typeof(ApiResponse<SqlConsultaDetalleResponse>))]
     public async Task<IActionResult> EjecutarRollback(long id, CancellationToken ct)
     {
-        var result = await _bandeja.EjecutarRollbackAsync(id, ObtenerAutor(), ObtenerIdUsuario(), ct);
+        var idUsuario = ObtenerIdUsuario();
+        var result = await _bandeja.EjecutarRollbackAsync(id, ObtenerAutor(), idUsuario, ct);
+        if (!result.IsError && idUsuario is { } usuario)
+        {
+            await _memoria.RegistrarEjecucionBandejaAsync(usuario, result.Value, true, ct);
+        }
 
         return result.ToActionResult(this, data => Ok(new ApiResponse<SqlConsultaDetalleResponse>
         {

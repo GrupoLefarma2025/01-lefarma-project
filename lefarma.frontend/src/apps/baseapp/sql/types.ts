@@ -80,6 +80,13 @@ export interface SqlConsultaMensaje {
   fechaCreacion: string;
 }
 
+export interface SqlResultadoSet {
+  columnas: string[];
+  filas: Array<Record<string, unknown>>;
+  totalFilas: number;
+  truncado: boolean;
+}
+
 export interface SqlConsultaDetalle extends SqlConsultaResumen {
   sql: string;
   rollbackSql: string | null;
@@ -89,6 +96,8 @@ export interface SqlConsultaDetalle extends SqlConsultaResumen {
   notasEjecucion: string | null;
   parametrosJson: string | null;
   resultado: string | null;
+  resultados?: SqlResultadoSet[];
+  mensajesEjecucion?: string[];
   filasAfectadas: number | null;
   idUsuarioEjecucion: number | null;
   motivoCancelacion: string | null;

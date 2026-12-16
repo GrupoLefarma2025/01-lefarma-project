@@ -1,10 +1,13 @@
 import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react';
+import DOMPurify from 'dompurify';
+import { marked } from 'marked';
 import { ArrowLeft, ArrowRight, BookOpen, List, Loader2, Network, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { cn } from '@/lib/utils';
 import { buscarConocimiento, mensajeErrorSql, obtenerConocimiento } from '../services/sqlApi';
 import type { SqlConocimiento, SqlConocimientoRelacion, SqlConocimientoResumen } from '../types';
 import { formatearFecha } from './sqlUi';
@@ -25,6 +28,25 @@ const GrafoConocimiento = lazy(() => import('./GrafoConocimiento').then((m) => (
 
 function nombreObjeto(c: { baseDatos: string; esquema: string; objeto: string }): string {
   return [c.baseDatos, c.esquema, c.objeto].filter(Boolean).join('.');
+}
+
+function Markdown({ texto, className }: { texto: string; className?: string }) {
+  const html = DOMPurify.sanitize(marked.parse(texto, { async: false }) as string);
+  return (
+    <div
+      className={cn(
+        'prose prose-sm max-w-none break-words rounded bg-muted/40 p-2 text-xs',
+        'prose-code:before:content-none prose-code:after:content-none',
+        '[&_h1]:my-1 [&_h1]:text-base [&_h2]:my-1 [&_h2]:text-sm [&_h3]:my-1 [&_h3]:text-xs',
+        '[&_p]:my-1 [&_ul]:my-1 [&_ul]:pl-4 [&_ol]:my-1 [&_ol]:pl-4 [&_li]:my-0.5',
+        '[&_code]:rounded [&_code]:bg-background [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-[11px]',
+        '[&_pre]:my-1 [&_pre]:overflow-auto [&_pre]:rounded [&_pre]:bg-background [&_pre]:p-2',
+        '[&_pre_code]:bg-transparent [&_pre_code]:p-0',
+        className,
+      )}
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
 }
 
 function Relaciones({ relaciones, onAbrir }: { relaciones: SqlConocimientoRelacion[]; onAbrir: (id: number) => void }) {
@@ -156,7 +178,7 @@ export function ConocimientoPanel() {
             </span>
           </div>
           <p className="text-sm font-semibold">{ficha.titulo}</p>
-          <pre className="max-h-80 overflow-auto whitespace-pre-wrap rounded bg-muted p-2 text-xs">{ficha.contenido}</pre>
+          <Markdown texto={ficha.contenido} className="max-h-80 overflow-auto" />
           <Relaciones relaciones={ficha.relaciones ?? []} onAbrir={setSeleccion} />
           {ficha.versiones.length > 1 ? (
             <details className="text-xs">
@@ -173,7 +195,7 @@ export function ConocimientoPanel() {
                       </span>
                     </div>
                     {v.nota ? <p className="mt-1 italic">{v.nota}</p> : null}
-                    <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap">{v.contenido}</pre>
+                    <Markdown texto={v.contenido} className="mt-1 max-h-48 overflow-auto" />
                   </div>
                 ))}
               </div>

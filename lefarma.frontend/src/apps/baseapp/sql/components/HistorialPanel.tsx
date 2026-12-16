@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { ChevronDown, ChevronRight, Loader2, Search, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { listarBitacora, listarConsultasAprendidas, mensajeErrorSql, type FuenteMemoriaSql } from '../services/sqlApi';
@@ -24,11 +25,14 @@ function Usuario({ id, nombres }: { id: number; nombres?: Record<number, string>
   return <Badge variant="outline">{nombres[id] ?? `Usuario ${id}`}</Badge>;
 }
 
+const LIMITE_INICIAL = 10;
+
 export function HistorialPanel({ fuente = {}, nombres }: HistorialPanelProps) {
   const [texto, setTexto] = useState('');
   const [buscar, setBuscar] = useState('');
   const [abierto, setAbierto] = useState<string | null>(null);
   const [datos, setDatos] = useState<DatosHistorial | null>(null);
+  const [limite, setLimite] = useState(LIMITE_INICIAL);
 
   const todos = fuente.todos ?? false;
   const idUsuario = fuente.idUsuario ?? null;
@@ -60,11 +64,14 @@ export function HistorialPanel({ fuente = {}, nombres }: HistorialPanelProps) {
   const enviar = (evento: FormEvent) => {
     evento.preventDefault();
     setBuscar(texto.trim());
+    setLimite(LIMITE_INICIAL);
   };
 
   const alternar = (id: string) => setAbierto((actual) => (actual === id ? null : id));
   const consultas = datos?.consultas ?? [];
   const bitacora = datos?.bitacora ?? [];
+  const consultasVisibles = consultas.slice(0, limite);
+  const bitacoraVisible = bitacora.slice(0, limite);
 
   return (
     <div className="space-y-4">
@@ -75,7 +82,10 @@ export function HistorialPanel({ fuente = {}, nombres }: HistorialPanelProps) {
           <Input
             autoFocus
             value={texto}
-            onChange={(e) => setTexto(e.target.value)}
+            onChange={(e) => {
+              setTexto(e.target.value);
+              setLimite(LIMITE_INICIAL);
+            }}
             placeholder="saldo de proveedores, facturas canceladas, dbo.Pedidos…"
             className="h-12 rounded-full pl-12 pr-12 text-base shadow-sm"
           />
@@ -88,6 +98,7 @@ export function HistorialPanel({ fuente = {}, nombres }: HistorialPanelProps) {
               onClick={() => {
                 setTexto('');
                 setBuscar('');
+                setLimite(LIMITE_INICIAL);
               }}
               className="absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
             >
@@ -114,7 +125,7 @@ export function HistorialPanel({ fuente = {}, nombres }: HistorialPanelProps) {
               Todavía no hay consultas aprendidas. Cada lectura SELECT (en el editor o desde el MCP) se guarda aquí sin repetirse.
             </p>
           ) : null}
-          {consultas.map((c) => {
+          {consultasVisibles.map((c) => {
             const id = `c-${c.idConsultaAprendida}`;
             return (
               <div key={id} className="rounded-md border">
@@ -145,13 +156,21 @@ export function HistorialPanel({ fuente = {}, nombres }: HistorialPanelProps) {
               </div>
             );
           })}
+          {consultas.length > limite ? (
+            <div className="flex justify-center pt-1">
+              <Button type="button" variant="outline" size="sm" onClick={() => setLimite((actual) => actual + LIMITE_INICIAL)}>
+                <ChevronDown className="mr-1 h-3.5 w-3.5" />
+                Ver más ({consultas.length - limite} restantes)
+              </Button>
+            </div>
+          ) : null}
         </TabsContent>
 
         <TabsContent value="bitacora" className="space-y-2">
           {!cargando && bitacora.length === 0 ? (
             <p className="py-6 text-center text-sm text-muted-foreground">Todavía no hay eventos en el historial.</p>
           ) : null}
-          {bitacora.map((b) => {
+          {bitacoraVisible.map((b) => {
             const id = `b-${b.idBitacora}`;
             return (
               <div key={id} className="rounded-md border">
@@ -177,6 +196,14 @@ export function HistorialPanel({ fuente = {}, nombres }: HistorialPanelProps) {
               </div>
             );
           })}
+          {bitacora.length > limite ? (
+            <div className="flex justify-center pt-1">
+              <Button type="button" variant="outline" size="sm" onClick={() => setLimite((actual) => actual + LIMITE_INICIAL)}>
+                <ChevronDown className="mr-1 h-3.5 w-3.5" />
+                Ver más ({bitacora.length - limite} restantes)
+              </Button>
+            </div>
+          ) : null}
         </TabsContent>
       </Tabs>
     </div>

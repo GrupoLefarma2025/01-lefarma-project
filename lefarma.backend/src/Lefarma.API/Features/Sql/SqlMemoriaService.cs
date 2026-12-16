@@ -318,6 +318,56 @@ public sealed partial class SqlMemoriaService : ISqlMemoriaService
         }
     }
 
+    public async Task RegistrarEjecucionBandejaAsync(
+        int idUsuario,
+        SqlConsultaDetalleResponse consulta,
+        bool esRollback,
+        CancellationToken ct = default)
+    {
+        var sql = (esRollback ? consulta.RollbackSql ?? string.Empty : consulta.Sql ?? string.Empty).Trim();
+        var resumen = (consulta.Resultado ?? string.Empty).Trim();
+        var mensajes = consulta.MensajesEjecucion is { Count: > 0 }
+            ? "\n" + string.Join("\n", consulta.MensajesEjecucion)
+            : string.Empty;
+        var contenido = NormalizarTexto($"{sql}\n\n{resumen}{mensajes}");
+        if (contenido.Length == 0)
+        {
+            return;
+        }
+
+        var ahora = DateTime.UtcNow;
+        var titulo = Recortar(
+            esRollback
+                ? $"Rollback de {consulta.Codigo}: {consulta.Nombre}"
+                : $"Resultado de {consulta.Codigo}: {consulta.Nombre}",
+            300);
+
+        try
+        {
+            _context.SqlBitacora.Add(new SqlBitacora
+            {
+                IdUsuario = idUsuario,
+                Tipo = "resultado",
+                BaseDatos = RecortarONulo(consulta.BaseDatos, 128),
+                Referencia = RecortarONulo(consulta.Codigo, 100),
+                Titulo = titulo,
+                Contenido = contenido,
+                Hash = Hash($"bandeja|{consulta.Codigo}|{ahora.Ticks}|{contenido}"),
+                FechaEvento = ahora,
+                FechaCreacion = ahora
+            });
+
+            await _context.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex)
+        {
+            _logger.LogWarning(
+                ex,
+                "No se pudo registrar la ejecución de bandeja del usuario {IdUsuario} en la memoria SQL.",
+                idUsuario);
+        }
+    }
+
     public async Task<List<SqlBitacoraResponse>> ListarBitacoraAsync(
         int? idUsuario,
         string? tipo,

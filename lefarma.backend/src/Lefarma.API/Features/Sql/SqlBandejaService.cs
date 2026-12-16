@@ -1,3 +1,4 @@
+using System.Text.Json;
 using ErrorOr;
 using Lefarma.API.Domain.Entities.Sql;
 using Lefarma.API.Features.Sql.DTOs;
@@ -457,30 +458,34 @@ public sealed class SqlBandejaService : ISqlBandejaService
             return CommonErrors.NotFound("SqlConsulta", id.ToString());
         }
 
-        if (entidad.Estado is not (SqlConsulta.EstadoPendiente or SqlConsulta.EstadoError))
+        if (entidad.Estado is not (SqlConsulta.EstadoPendiente or SqlConsulta.EstadoError or SqlConsulta.EstadoEjecutada))
         {
-            return CommonErrors.Conflict("SqlConsulta", "Solo una consulta pendiente o con error puede ejecutarse.");
+            return CommonErrors.Conflict("SqlConsulta", "Solo una consulta pendiente, con error o ya ejecutada puede ejecutarse.");
         }
 
         var resultado = await _ejecucion.EjecutarLoteAsync(entidad, entidad.SqlTexto, ct);
         var ahora = DateTime.UtcNow;
+        string detalleResultado;
 
         if (resultado.IsError)
         {
             entidad.Estado = SqlConsulta.EstadoError;
-            entidad.Resultado = resultado.FirstError.Description;
+            detalleResultado = resultado.FirstError.Description;
+            entidad.Resultado = detalleResultado;
             entidad.FilasAfectadas = null;
         }
         else if (resultado.Value.Ok)
         {
             entidad.Estado = SqlConsulta.EstadoEjecutada;
-            entidad.Resultado = resultado.Value.Mensaje;
+            detalleResultado = resultado.Value.Mensaje;
+            entidad.Resultado = SerializarResultado(resultado.Value);
             entidad.FilasAfectadas = resultado.Value.FilasAfectadas;
         }
         else
         {
             entidad.Estado = SqlConsulta.EstadoError;
-            entidad.Resultado = resultado.Value.Mensaje;
+            detalleResultado = resultado.Value.Mensaje;
+            entidad.Resultado = detalleResultado;
             entidad.FilasAfectadas = null;
         }
 
@@ -493,8 +498,8 @@ public sealed class SqlBandejaService : ISqlBandejaService
         {
             IdConsulta = entidad.IdConsulta,
             Texto = entidad.Estado == SqlConsulta.EstadoEjecutada
-                ? $"Consulta ejecutada por {autor}. {entidad.Resultado}"
-                : $"La ejecución falló ({autor}): {entidad.Resultado}",
+                ? $"Consulta ejecutada por {autor}."
+                : $"La ejecución falló ({autor}): {detalleResultado}",
             Autor = "Sistema",
             EsAgente = false,
             FechaCreacion = ahora,
@@ -542,9 +547,16 @@ public sealed class SqlBandejaService : ISqlBandejaService
         var ok = !resultado.IsError && resultado.Value.Ok;
 
         var textoResultado = $"Rollback {ahora:yyyy-MM-dd HH:mm} por {autor}: {detalleResultado}";
-        entidad.Resultado = string.IsNullOrWhiteSpace(entidad.Resultado)
+        var existente = LeerResultado(entidad.Resultado);
+        existente.Mensaje = string.IsNullOrWhiteSpace(existente.Mensaje)
             ? textoResultado
-            : Recortar($"{entidad.Resultado}\n{textoResultado}", 8000);
+            : Recortar($"{existente.Mensaje}\n{textoResultado}", 8000);
+        if (!resultado.IsError && resultado.Value.Ok)
+        {
+            existente.Resultados.AddRange(resultado.Value.Resultados ?? []);
+            existente.Mensajes.AddRange(resultado.Value.Mensajes ?? []);
+        }
+        entidad.Resultado = SerializarAlmacenado(existente);
         entidad.FechaModificacion = ahora;
         entidad.IdUsuarioModificacion = idUsuario;
 
@@ -612,6 +624,11 @@ public sealed class SqlBandejaService : ISqlBandejaService
         if (entidad.Estado is SqlConsulta.EstadoCancelada or SqlConsulta.EstadoArchivada)
         {
             return CommonErrors.Conflict("SqlConsulta", "La consulta ya está cancelada o archivada.");
+        }
+
+        if (entidad.Estado == SqlConsulta.EstadoEjecutada)
+        {
+            return CommonErrors.Conflict("SqlConsulta", "Una consulta ya ejecutada no puede cancelarse; puede archivarse.");
         }
 
         entidad.Estado = SqlConsulta.EstadoCancelada;
@@ -749,6 +766,7 @@ public sealed class SqlBandejaService : ISqlBandejaService
     private static SqlConsultaDetalleResponse MapearDetalle(SqlConsulta s)
     {
         var resumen = MapearResumen(s);
+        var resultado = LeerResultado(s.Resultado);
 
         return new SqlConsultaDetalleResponse
         {
@@ -780,7 +798,9 @@ public sealed class SqlBandejaService : ISqlBandejaService
             Puerto = s.Puerto,
             NotasEjecucion = s.NotasEjecucion,
             ParametrosJson = s.ParametrosJson,
-            Resultado = s.Resultado,
+            Resultado = string.IsNullOrEmpty(resultado.Mensaje) ? null : resultado.Mensaje,
+            Resultados = resultado.Resultados,
+            MensajesEjecucion = resultado.Mensajes,
             FilasAfectadas = s.FilasAfectadas,
             IdUsuarioEjecucion = s.IdUsuarioEjecucion,
             MotivoCancelacion = s.MotivoCancelacion,
@@ -809,6 +829,41 @@ public sealed class SqlBandejaService : ISqlBandejaService
                 })
                 .ToList()
         };
+    }
+
+    private static readonly JsonSerializerOptions OpcionesResultado = new(JsonSerializerDefaults.Web);
+
+    private static string SerializarResultado(ResultadoLoteSql resultado)
+        => SerializarAlmacenado(new SqlResultadoEjecucionAlmacenado
+        {
+            Mensaje = resultado.Mensaje,
+            Resultados = resultado.Resultados ?? new(),
+            Mensajes = resultado.Mensajes ?? new()
+        });
+
+    private static string SerializarAlmacenado(SqlResultadoEjecucionAlmacenado resultado)
+        => JsonSerializer.Serialize(resultado, OpcionesResultado);
+
+    private static SqlResultadoEjecucionAlmacenado LeerResultado(string? crudo)
+    {
+        if (string.IsNullOrWhiteSpace(crudo))
+        {
+            return new SqlResultadoEjecucionAlmacenado();
+        }
+
+        if (crudo.TrimStart().StartsWith('{'))
+        {
+            try
+            {
+                return JsonSerializer.Deserialize<SqlResultadoEjecucionAlmacenado>(crudo, OpcionesResultado)
+                    ?? new SqlResultadoEjecucionAlmacenado { Mensaje = crudo };
+            }
+            catch (JsonException)
+            {
+            }
+        }
+
+        return new SqlResultadoEjecucionAlmacenado { Mensaje = crudo };
     }
 
     private static string? RecortarONulo(string? texto, int maximo)

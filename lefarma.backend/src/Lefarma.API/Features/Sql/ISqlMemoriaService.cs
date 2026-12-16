@@ -40,6 +40,12 @@ public interface ISqlMemoriaService
         ConsultaLecturaResponse respuesta,
         CancellationToken ct = default);
 
+    Task RegistrarEjecucionBandejaAsync(
+        int idUsuario,
+        SqlConsultaDetalleResponse consulta,
+        bool esRollback,
+        CancellationToken ct = default);
+
     Task<List<SqlBitacoraResponse>> ListarBitacoraAsync(
         int? idUsuario,
         string? tipo,
