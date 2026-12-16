@@ -101,3 +101,14 @@
       `tests/cache-limpieza.spec.ts` (Playwright, 3 casos, pasan).
 - [ ] Probar la pantalla con sesión autorizada en pruebas tras publicar las
       correcciones.
+
+## Fase 9 — Tres formas de enviar la limpieza (16-dic-2026)
+
+- [x] Script `lefarma.database/configuracion/0010_20261216-1300_configuracion_cache-limpiezas-programadas.lefarma.sql`.
+- [x] `modo` en `limpiar`, alta, lista y cancelación de programadas, y `EjecutorLimpiezasProgramadas`.
+- [x] Franja `AvisoLimpieza` en `MainLayout` y en la barra de Sigma.
+- [x] Diálogo con **Limpiar ahora**, **Enviar aviso** y **Programar**; pestaña **Programadas**.
+- [x] Pruebas de integración y de navegador.
+- [x] Cada proceso avisa a sus conexiones las programadas ejecutadas por cualquiera.
+- [x] Aplicar 0010 en `Lefarma` (Brandom, 16-dic-2026, buzón `16122026-001`). Es
+      una sola vez: pruebas y producción comparten esa base.
