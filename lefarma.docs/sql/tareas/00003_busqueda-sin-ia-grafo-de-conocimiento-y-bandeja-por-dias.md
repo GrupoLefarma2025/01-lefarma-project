@@ -24,7 +24,7 @@ ADR: `decisiones/00003_busqueda-sin-ia-grafo-de-conocimiento-y-bandeja-por-dias.
 
 - [x] Conexiones agrupadas por proyecto, con color por proyecto y sugerencias de proyectos al capturar una conexión.
 - [x] `SqlConexionesColorTests` 7/7 sobre el archivo cifrado real y recorrido en navegador con la API local.
-- [ ] Publicar en pruebas.
+- [x] Publicado en pruebas 1.38.0-rc.1 (2026-12-16, run `20261216-234023-12ae95cd`): versión, pantalla y `PUT /api/sql/proyectos/color` (401 sin sesión) verificados.
 
 ## Búsqueda sin IA y consultas parecidas
 
