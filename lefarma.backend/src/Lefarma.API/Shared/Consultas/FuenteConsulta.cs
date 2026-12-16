@@ -151,7 +151,7 @@ public abstract class FuenteConsulta<T> : IFuenteConsulta where T : class
         _ordenDefaultDesc = desc;
     }
 
-    public async Task<ErrorOr<ConsultaResultado>> EjecutarAsync(
+    public virtual async Task<ErrorOr<ConsultaResultado>> EjecutarAsync(
         ConsultaRequest request,
         IReadOnlySet<string> permisosUsuario,
         CancellationToken ct = default)

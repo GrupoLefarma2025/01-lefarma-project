@@ -42,7 +42,7 @@ public class CacheUsuariosController : ControllerBase
     [HasPermission(Permissions.Configuracion.Update)]
     [SwaggerOperation(
         Summary = "Estado de la caché de usuarios",
-        Description = "Versión publicada, época global, conexiones activas y, por usuario, si está conectado y su última limpieza.")]
+        Description = "Versión publicada, época global, conexiones activas y usuarios conectados. La lista por usuario se pide paginada a la fuente configuracion.cache-usuarios.")]
     [SwaggerResponse(200, "Estado obtenido", typeof(ApiResponse<EstadoCacheResponse>))]
     [SwaggerResponse(403, "Sin permiso configuracion.update")]
     public async Task<IActionResult> Estado(CancellationToken ct)

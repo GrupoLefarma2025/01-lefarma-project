@@ -13,4 +13,5 @@ public interface ISseService
 
     int GetActiveConnectionsCount();
     bool IsUserConnected(int userId);
+    IReadOnlyCollection<int> GetConnectedUserIds();
 }

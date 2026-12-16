@@ -55,21 +55,6 @@ public sealed class LimpiezaCacheResponse
     public int? ConexionesAvisadas { get; set; }
 }
 
-public sealed class UsuarioCacheResponse
-{
-    public int IdUsuario { get; set; }
-
-    public string? SamAccountName { get; set; }
-
-    public string NombreCompleto { get; set; } = string.Empty;
-
-    public string? Correo { get; set; }
-
-    public bool Conectado { get; set; }
-
-    public LimpiezaCacheResponse? UltimaLimpieza { get; set; }
-}
-
 public sealed class EstadoCacheResponse
 {
     public string Version { get; set; } = string.Empty;
@@ -78,7 +63,7 @@ public sealed class EstadoCacheResponse
 
     public int ConexionesActivas { get; set; }
 
-    public LimpiezaCacheResponse? UltimaLimpiezaGlobal { get; set; }
+    public int UsuariosConectados { get; set; }
 
-    public List<UsuarioCacheResponse> Usuarios { get; set; } = new();
+    public LimpiezaCacheResponse? UltimaLimpiezaGlobal { get; set; }
 }

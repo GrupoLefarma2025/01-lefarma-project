@@ -345,6 +345,8 @@ builder.Services.AddScoped<Lefarma.API.Features.Sql.ISqlMemoriaService,
 builder.Services.AddScoped<Lefarma.API.Shared.Consultas.IFuenteConsulta,
                            Lefarma.API.Features.Configuracion.Consultas.ConfigVariablesFuente>();
 builder.Services.AddScoped<Lefarma.API.Shared.Consultas.IFuenteConsulta,
+                           Lefarma.API.Features.Configuracion.Cache.CacheUsuariosFuente>();
+builder.Services.AddScoped<Lefarma.API.Shared.Consultas.IFuenteConsulta,
                            Lefarma.API.Features.Catalogos.RegimenesFiscales.RegimenesFiscalesFuente>();
 builder.Services.AddScoped<Lefarma.API.Shared.Consultas.IFuenteConsulta,
                            Lefarma.API.Features.Catalogos.Empresas.EmpresasFuente>();

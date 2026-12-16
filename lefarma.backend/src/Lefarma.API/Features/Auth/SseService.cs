@@ -140,6 +140,9 @@ public class SseService : ISseService
     public bool IsUserConnected(int userId)
         => _connections.TryGetValue(userId, out var conexiones) && !conexiones.IsEmpty;
 
+    public IReadOnlyCollection<int> GetConnectedUserIds()
+        => _connections.Where(c => !c.Value.IsEmpty).Select(c => c.Key).ToList();
+
 private async Task EnviarAUsuarioAsync(
         int userId,
         string eventType,

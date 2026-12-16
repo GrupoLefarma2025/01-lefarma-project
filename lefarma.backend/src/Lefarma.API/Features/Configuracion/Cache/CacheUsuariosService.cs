@@ -21,6 +21,8 @@ public interface ICacheUsuariosService
 
     Task<ErrorOr<EstadoCacheResponse>> ObtenerEstadoAsync(CancellationToken ct = default);
 
+    Task<IReadOnlyDictionary<int, LimpiezaCacheResponse>> ObtenerUltimasPersonalesAsync(IReadOnlyCollection<int> idsUsuario, CancellationToken ct = default);
+
     Task<ErrorOr<List<LimpiezaCacheResponse>>> ObtenerHistorialAsync(int maximo, CancellationToken ct = default);
 }
 
@@ -219,21 +221,10 @@ public sealed class CacheUsuariosService : ICacheUsuariosService
 
     public async Task<ErrorOr<EstadoCacheResponse>> ObtenerEstadoAsync(CancellationToken ct = default)
     {
-        var usuarios = await _asokam.Usuarios
+        var idsConectados = _sse.GetConnectedUserIds();
+        var usuariosConectados = await _asokam.Usuarios
             .AsNoTracking()
-            .Where(u => u.EsActivo && !u.EsAnonimo && !u.EsRobot)
-            .OrderBy(u => u.NombreCompleto)
-            .Select(u => new { u.IdUsuario, u.SamAccountName, u.NombreCompleto, u.Correo })
-            .ToListAsync(ct);
-
-        var personales = await _context.CacheLimpiezas
-            .AsNoTracking()
-            .Where(c => c.Alcance == CacheLimpieza.AlcanceUsuario)
-            .ToListAsync(ct);
-
-        var ultimaPorUsuario = personales
-            .GroupBy(c => c.IdUsuarioObjetivo!.Value)
-            .ToDictionary(g => g.Key, g => g.MaxBy(c => c.IdCacheLimpieza)!);
+            .CountAsync(u => u.EsActivo && !u.EsAnonimo && !u.EsRobot && idsConectados.Contains(u.IdUsuario), ct);
 
         var ultimaGlobal = await _context.CacheLimpiezas
             .AsNoTracking()
@@ -241,28 +232,42 @@ public sealed class CacheUsuariosService : ICacheUsuariosService
             .OrderByDescending(c => c.IdCacheLimpieza)
             .FirstOrDefaultAsync(ct);
 
-        var nombres = usuarios.ToDictionary(u => u.IdUsuario, u => u.NombreCompleto ?? u.SamAccountName);
+        var nombreCreacion = ultimaGlobal is null
+            ? null
+            : await _asokam.Usuarios
+                .AsNoTracking()
+                .Where(u => u.IdUsuario == ultimaGlobal.IdUsuarioCreacion)
+                .Select(u => u.NombreCompleto ?? u.SamAccountName)
+                .FirstOrDefaultAsync(ct);
 
         return new EstadoCacheResponse
         {
             Version = VersionApp,
             EpocaGlobal = ultimaGlobal?.IdCacheLimpieza ?? 0,
             ConexionesActivas = _sse.GetActiveConnectionsCount(),
-            UltimaLimpiezaGlobal = ultimaGlobal is null
-                ? null
-                : Mapear(ultimaGlobal, null, nombres.GetValueOrDefault(ultimaGlobal.IdUsuarioCreacion)),
-            Usuarios = usuarios.Select(u => new UsuarioCacheResponse
-            {
-                IdUsuario = u.IdUsuario,
-                SamAccountName = u.SamAccountName,
-                NombreCompleto = u.NombreCompleto ?? u.SamAccountName ?? $"Usuario {u.IdUsuario}",
-                Correo = u.Correo,
-                Conectado = _sse.IsUserConnected(u.IdUsuario),
-                UltimaLimpieza = ultimaPorUsuario.TryGetValue(u.IdUsuario, out var ultima)
-                    ? Mapear(ultima, nombres.GetValueOrDefault(u.IdUsuario), nombres.GetValueOrDefault(ultima.IdUsuarioCreacion))
-                    : null
-            }).ToList()
+            UsuariosConectados = usuariosConectados,
+            UltimaLimpiezaGlobal = ultimaGlobal is null ? null : Mapear(ultimaGlobal, null, nombreCreacion)
         };
+    }
+
+    public async Task<IReadOnlyDictionary<int, LimpiezaCacheResponse>> ObtenerUltimasPersonalesAsync(
+        IReadOnlyCollection<int> idsUsuario,
+        CancellationToken ct = default)
+    {
+        if (idsUsuario.Count == 0)
+        {
+            return new Dictionary<int, LimpiezaCacheResponse>();
+        }
+
+        var idsUltimas = _context.CacheLimpiezas
+            .Where(c => c.Alcance == CacheLimpieza.AlcanceUsuario && idsUsuario.Contains(c.IdUsuarioObjetivo!.Value))
+            .GroupBy(c => c.IdUsuarioObjetivo)
+            .Select(g => g.Max(c => c.IdCacheLimpieza));
+
+        return await _context.CacheLimpiezas
+            .AsNoTracking()
+            .Where(c => idsUltimas.Contains(c.IdCacheLimpieza))
+            .ToDictionaryAsync(c => c.IdUsuarioObjetivo!.Value, c => Mapear(c, null, null), ct);
     }
 
     public async Task<ErrorOr<List<LimpiezaCacheResponse>>> ObtenerHistorialAsync(

@@ -31,6 +31,7 @@ public sealed class CatalogosFuentesTests : IClassFixture<WebApplicationFactory<
         "catalogos.estatus-orden",
         "catalogos.proveedores",
         "catalogos.regimenes-fiscales",
+        "configuracion.cache-usuarios",
     ];
 
     [Theory]

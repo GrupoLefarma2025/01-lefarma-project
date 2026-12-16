@@ -98,6 +98,8 @@ public sealed class CacheUsuariosTests : IClassFixture<CacheUsuariosTests.Fabric
         }
     }
 
+    private const string RutaListado = "/api/consultas/configuracion.cache-usuarios";
+
     private readonly Fabrica _fabrica;
     private readonly List<long> _creadas = new();
     private readonly List<long> _pendientesPrevias = new();
@@ -156,6 +158,11 @@ public sealed class CacheUsuariosTests : IClassFixture<CacheUsuariosTests.Fabric
         return JsonDocument.Parse(cuerpo).RootElement.GetProperty("data").Clone();
     }
 
+    private static async Task<JsonElement> ListarAsync(HttpClient cliente, object consulta)
+        => await DataAsync(await cliente.PostAsJsonAsync(RutaListado, consulta));
+
+    private static object PorId(int idUsuario) => new { campo = "idUsuario", op = "eq", valor = idUsuario };
+
     private async Task<long> LimpiarAsync(HttpClient cliente, object cuerpo)
     {
         var data = await DataAsync(await cliente.PostAsJsonAsync("/api/configuracion/cache/limpiar", cuerpo));
@@ -208,6 +215,7 @@ public sealed class CacheUsuariosTests : IClassFixture<CacheUsuariosTests.Fabric
     [InlineData("POST", "/api/configuracion/cache/limpiar")]
     [InlineData("GET", "/api/configuracion/cache/estado")]
     [InlineData("GET", "/api/configuracion/cache/historial")]
+    [InlineData("POST", RutaListado)]
     public async Task Sin_sesion_responde_401(string metodo, string ruta)
     {
         var peticion = new HttpRequestMessage(new HttpMethod(metodo), ruta);
@@ -229,6 +237,7 @@ public sealed class CacheUsuariosTests : IClassFixture<CacheUsuariosTests.Fabric
 
         (await cliente.GetAsync("/api/configuracion/cache/estado")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await cliente.GetAsync("/api/configuracion/cache/historial")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await cliente.PostAsJsonAsync(RutaListado, new { })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await cliente.PostAsJsonAsync("/api/configuracion/cache/limpiar", new { alcance = "global" }))
             .StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await cliente.PostAsJsonAsync("/api/configuracion/cache/limpiar", new { alcance = "usuario", idUsuario = sinPermiso.IdUsuario }))
@@ -294,15 +303,89 @@ public sealed class CacheUsuariosTests : IClassFixture<CacheUsuariosTests.Fabric
         (await SincronizarCompletoAsync(destino, epoca)).Should().Be((epoca, false));
         (await FechaAplicacionAsync(epoca)).Should().NotBeNull();
 
-        var estado = await DataAsync(await admin.GetAsync("/api/configuracion/cache/estado"));
-        var fila = estado.GetProperty("usuarios").EnumerateArray()
-            .Single(u => u.GetProperty("idUsuario").GetInt32() == sinPermiso.IdUsuario);
+        var listado = await ListarAsync(admin, new { filtros = new[] { PorId(sinPermiso.IdUsuario) } });
+        var fila = listado.GetProperty("filas").EnumerateArray().Single();
         fila.GetProperty("conectado").GetBoolean().Should().BeFalse();
         fila.GetProperty("ultimaLimpieza").GetProperty("idCacheLimpieza").GetInt64().Should().Be(epoca);
         fila.GetProperty("ultimaLimpieza").GetProperty("fechaAplicacion").ValueKind.Should().Be(JsonValueKind.String);
 
         var historial = await DataAsync(await admin.GetAsync("/api/configuracion/cache/historial?maximo=20"));
         historial.EnumerateArray().Should().Contain(h => h.GetProperty("idCacheLimpieza").GetInt64() == epoca);
+
+        var siguiente = await LimpiarAsync(admin, new { alcance = "usuario", idUsuario = sinPermiso.IdUsuario });
+        var actualizado = await ListarAsync(admin, new { filtros = new[] { PorId(sinPermiso.IdUsuario) } });
+        var ultima = actualizado.GetProperty("filas").EnumerateArray().Single().GetProperty("ultimaLimpieza");
+        ultima.GetProperty("idCacheLimpieza").GetInt64().Should().Be(siguiente);
+        ultima.GetProperty("fechaAplicacion").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task Listado_pagina_en_el_servidor_y_recorre_a_todos_los_activos_sin_repetir()
+    {
+        var (conPermiso, _) = await _fabrica.UsuariosAsync();
+        var admin = await ClienteComoAsync(conPermiso);
+        using var scope = _fabrica.Services.CreateScope();
+        var esperados = await scope.ServiceProvider.GetRequiredService<AsokamDbContext>().Usuarios.AsNoTracking()
+            .Where(u => u.EsActivo && !u.EsAnonimo && !u.EsRobot)
+            .Select(u => u.IdUsuario)
+            .ToListAsync();
+        const int tamano = 20;
+
+        var vistos = new List<int>();
+        for (var pagina = 1; pagina <= (esperados.Count + tamano - 1) / tamano; pagina++)
+        {
+            var data = await ListarAsync(admin, new { pagina, tamano });
+            data.GetProperty("totalCount").GetInt32().Should().Be(esperados.Count);
+            var ids = data.GetProperty("filas").EnumerateArray().Select(f => f.GetProperty("idUsuario").GetInt32()).ToList();
+            ids.Count.Should().Be(Math.Min(tamano, esperados.Count - vistos.Count));
+            vistos.AddRange(ids);
+        }
+
+        vistos.Should().OnlyHaveUniqueItems().And.BeEquivalentTo(esperados);
+    }
+
+    [Fact]
+    public async Task Listado_busca_por_nombre_cuenta_y_correo()
+    {
+        var (conPermiso, _) = await _fabrica.UsuariosAsync();
+        var admin = await ClienteComoAsync(conPermiso);
+
+        foreach (var texto in new[] { conPermiso.NombreCompleto, conPermiso.SamAccountName, conPermiso.Correo }
+            .Where(t => !string.IsNullOrWhiteSpace(t)))
+        {
+            var data = await ListarAsync(admin, new { buscar = texto, tamano = 500 });
+            data.GetProperty("filas").EnumerateArray()
+                .Should().Contain(f => f.GetProperty("idUsuario").GetInt32() == conPermiso.IdUsuario, texto);
+        }
+
+        (await ListarAsync(admin, new { buscar = "zzz-no-existe-zzz" })).GetProperty("totalCount").GetInt32().Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Listado_filtra_y_ordena_por_conexion_y_estado_cuenta_a_los_conectados()
+    {
+        var (conPermiso, sinPermiso) = await _fabrica.UsuariosAsync();
+        var admin = await ClienteComoAsync(conPermiso);
+        var destino = await ClienteComoAsync(sinPermiso);
+        using var corte = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var flujo = await destino.SendAsync(
+            new HttpRequestMessage(HttpMethod.Get, "/api/auth/sse"),
+            HttpCompletionOption.ResponseHeadersRead,
+            corte.Token);
+        using var lector = new StreamReader(await flujo.Content.ReadAsStreamAsync(corte.Token));
+        (await lector.ReadLineAsync(corte.Token)).Should().Be("event: connected");
+
+        var conectados = await ListarAsync(admin, new { filtros = new[] { new { campo = "conectado", op = "eq", valor = true } }, tamano = 500 });
+        conectados.GetProperty("filas").EnumerateArray()
+            .Should().OnlyContain(f => f.GetProperty("conectado").GetBoolean())
+            .And.Contain(f => f.GetProperty("idUsuario").GetInt32() == sinPermiso.IdUsuario);
+
+        var ordenados = await ListarAsync(admin, new { orden = new[] { new { campo = "conectado", desc = true } }, tamano = 1 });
+        ordenados.GetProperty("filas")[0].GetProperty("conectado").GetBoolean().Should().BeTrue();
+
+        var estado = await DataAsync(await admin.GetAsync("/api/configuracion/cache/estado"));
+        estado.GetProperty("usuariosConectados").GetInt32().Should().Be(conectados.GetProperty("totalCount").GetInt32());
+        estado.TryGetProperty("usuarios", out _).Should().BeFalse();
     }
 
     [Fact]
