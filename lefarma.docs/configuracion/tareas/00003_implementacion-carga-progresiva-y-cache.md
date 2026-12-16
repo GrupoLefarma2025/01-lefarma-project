@@ -123,4 +123,4 @@
       cerrada* en la tabla y el historial.
 - [x] Pruebas de integración (22) y de navegador (13).
 - [x] Aplicar 0011 en `Lefarma` (Brandom, 16-dic-2026, buzón `16122026-002`), antes de publicar.
-- [ ] Publicar en pruebas.
+- [x] Publicado en pruebas: 1.37.0-rc.1 (16-dic-2026).
