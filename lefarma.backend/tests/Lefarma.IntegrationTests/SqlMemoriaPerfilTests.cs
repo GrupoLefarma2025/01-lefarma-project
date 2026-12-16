@@ -63,6 +63,7 @@ public class SqlMemoriaPerfilTests
             Nombre = "LefarmaDev",
             Servidor = "192.168.4.2",
             Puerto = 1433,
+            BaseDatos = "LefarmaDev",
             Ambiente = "Desarrollo",
             EsProductivo = false
         }, idUsuario: Ana);
