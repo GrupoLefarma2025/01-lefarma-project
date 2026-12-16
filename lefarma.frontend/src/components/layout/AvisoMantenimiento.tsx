@@ -25,8 +25,7 @@ export function AvisoMantenimiento() {
   const enCurso = ahora >= programado.getTime();
   const duracion = aviso.duracionMinutos;
   const textoDuracion = `${duracion} ${duracion === 1 ? 'minuto' : 'minutos'}`;
-  const fecha = formatoFecha.format(programado);
-  const fechaCapitalizada = fecha.charAt(0).toUpperCase() + fecha.slice(1);
+  const fecha = formatoFecha.format(programado).replace(',', '');
   const hora = formatoHora.format(programado);
 
   return (
@@ -38,7 +37,7 @@ export function AvisoMantenimiento() {
       <p className="min-w-0 leading-snug">
         {enCurso
           ? `La actualización está en curso. El sistema puede dejar de estar disponible durante aproximadamente ${textoDuracion}.`
-          : `Actualización programada para el ${fechaCapitalizada} a las ${hora}. El sistema dejará de estar disponible aproximadamente ${textoDuracion}.`}
+          : `La actualización está programada para el ${fecha} a las ${hora}. El sistema dejará de estar disponible durante aproximadamente ${textoDuracion}.`}
       </p>
     </div>
   );
