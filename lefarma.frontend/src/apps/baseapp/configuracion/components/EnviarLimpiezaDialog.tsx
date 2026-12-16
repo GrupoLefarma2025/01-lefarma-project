@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Bell, CalendarClock, Loader2, Zap } from 'lucide-react';
+import { Bell, CalendarClock, Loader2, LogOut, Zap } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { toApiError } from '@/utils/errors';
@@ -19,7 +19,7 @@ import { TimePicker } from '@/components/ui/time-picker';
 import { limpiarCache, programarLimpiezaCache, type UsuarioCache } from '../services/cacheUsuariosApi';
 
 export type DestinoLimpieza = { alcance: 'global' } | { alcance: 'usuario'; usuario: UsuarioCache };
-export type EnvioLimpieza = 'inmediata' | 'aviso' | 'programada';
+export type EnvioLimpieza = 'inmediata' | 'aviso' | 'programada' | 'sesion';
 
 const LARGO_MOTIVO = 300;
 
@@ -29,11 +29,19 @@ const TEXTOS = {
       'Todas las páginas abiertas se recargan en este momento. Quien esté capturando pierde lo que no haya guardado.',
     aviso: 'A cada quien le aparece un aviso para actualizar ahora o esperar a su próxima recarga.',
     programada: 'Se les avisa desde ahora y, a la hora que elijas, se limpia solo.',
+    sesion: 'Saca a todas las personas, también a ti, y borra todo lo guardado en sus navegadores.',
+    confirmacion:
+      'Todos tendrán que volver a entrar. Se pierde lo que no hayan guardado, sus preferencias y lo que tengan en el editor SQL. No se puede deshacer.',
+    confirmar: 'Cerrar la sesión de todos y borrar todo',
   },
   usuario: {
     inmediata: 'Su página se recarga en este momento. Si está capturando, pierde lo que no haya guardado.',
     aviso: 'Le aparece un aviso para actualizar ahora o esperar a su próxima recarga.',
     programada: 'Se le avisa desde ahora y, a la hora que elijas, se limpia solo.',
+    sesion: 'Cierra su sesión en este momento y borra todo lo guardado en su navegador.',
+    confirmacion:
+      'Tendrá que volver a entrar. Se pierde lo que no haya guardado, sus preferencias y lo que tenga en el editor SQL. No se puede deshacer.',
+    confirmar: 'Cerrar su sesión y borrar todo',
   },
 };
 
@@ -48,12 +56,22 @@ interface OpcionEnvioProps {
   titulo: string;
   descripcion: string;
   activa?: boolean;
+  destructiva?: boolean;
   enviando?: boolean;
   disabled: boolean;
   onClick: () => void;
 }
 
-function OpcionEnvio({ icono, titulo, descripcion, activa, enviando, disabled, onClick }: OpcionEnvioProps) {
+function OpcionEnvio({
+  icono,
+  titulo,
+  descripcion,
+  activa,
+  destructiva,
+  enviando,
+  disabled,
+  onClick,
+}: OpcionEnvioProps) {
   return (
     <Button
       type="button"
@@ -64,11 +82,12 @@ function OpcionEnvio({ icono, titulo, descripcion, activa, enviando, disabled, o
       className={cn(
         'h-auto w-full items-start justify-start gap-3 whitespace-normal px-4 py-3 text-left hover:bg-muted hover:text-foreground',
         activa && 'border-primary bg-muted',
+        activa && destructiva && 'border-destructive',
       )}
     >
-      <span className="mt-0.5 text-primary">{enviando ? <Loader2 className="animate-spin" /> : icono}</span>
+      <span className={cn('mt-0.5', destructiva ? 'text-destructive' : 'text-primary')}>{enviando ? <Loader2 className="animate-spin" /> : icono}</span>
       <span className="space-y-0.5">
-        <span className="block text-sm font-medium">{titulo}</span>
+        <span className={cn('block text-sm font-medium', destructiva && 'text-destructive')}>{titulo}</span>
         <span className="block text-xs font-normal text-muted-foreground">{descripcion}</span>
       </span>
     </Button>
@@ -84,12 +103,15 @@ interface EnviarLimpiezaDialogProps {
 export function EnviarLimpiezaDialog({ destino, onCerrar, onEnviada }: EnviarLimpiezaDialogProps) {
   const [motivo, setMotivo] = useState('');
   const [enviando, setEnviando] = useState<EnvioLimpieza | null>(null);
-  const [programando, setProgramando] = useState(false);
+  const [abierta, setAbierta] = useState<'programada' | 'sesion' | null>(null);
   const [fecha, setFecha] = useState<string | null>(null);
   const [hora, setHora] = useState<string | null>(null);
 
   const usuario = destino.alcance === 'usuario' ? destino.usuario : null;
   const textos = TEXTOS[destino.alcance];
+
+  const alternar = (opcion: 'programada' | 'sesion') =>
+    setAbierta((actual) => (actual === opcion ? null : opcion));
 
   const enviar = async (envio: EnvioLimpieza) => {
     const momento = new Date(`${fecha}T${hora}:00`);
@@ -128,7 +150,8 @@ export function EnviarLimpiezaDialog({ destino, onCerrar, onEnviada }: EnviarLim
             {usuario ? `Limpiar la caché de ${usuario.nombreCompleto}` : 'Limpiar la caché de todos los usuarios'}
           </DialogTitle>
           <DialogDescription>
-            Se borran los datos temporales del navegador; la sesión y las preferencias se conservan.{' '}
+            Se borran los datos temporales del navegador; la sesión y las preferencias se conservan, salvo que
+            elijas cerrar la sesión.{' '}
             {usuario
               ? !usuario.conectado && 'No está conectado: se aplicará en cuanto vuelva a entrar.'
               : 'Quien no esté conectado la aplica al volver a entrar.'}
@@ -168,11 +191,11 @@ export function EnviarLimpiezaDialog({ destino, onCerrar, onEnviada }: EnviarLim
             icono={<CalendarClock />}
             titulo="Programar"
             descripcion={textos.programada}
-            activa={programando}
+            activa={abierta === 'programada'}
             disabled={enviando !== null}
-            onClick={() => setProgramando((actual) => !actual)}
+            onClick={() => alternar('programada')}
           />
-          {programando && (
+          {abierta === 'programada' && (
             <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-2 rounded-md border p-3">
               <DatePicker
                 value={fecha}
@@ -196,6 +219,29 @@ export function EnviarLimpiezaDialog({ destino, onCerrar, onEnviada }: EnviarLim
               >
                 {enviando === 'programada' && <Loader2 className="animate-spin" />}
                 Programar limpieza
+              </Button>
+            </div>
+          )}
+          <OpcionEnvio
+            icono={<LogOut />}
+            titulo="Cerrar sesión y borrar todo"
+            descripcion={textos.sesion}
+            activa={abierta === 'sesion'}
+            destructiva
+            disabled={enviando !== null}
+            onClick={() => alternar('sesion')}
+          />
+          {abierta === 'sesion' && (
+            <div className="space-y-3 rounded-md border border-destructive/50 p-3">
+              <p className="text-xs text-muted-foreground">{textos.confirmacion}</p>
+              <Button
+                variant="destructive"
+                className="w-full"
+                disabled={enviando !== null}
+                onClick={() => void enviar('sesion')}
+              >
+                {enviando === 'sesion' && <Loader2 className="animate-spin" />}
+                {textos.confirmar}
               </Button>
             </div>
           )}

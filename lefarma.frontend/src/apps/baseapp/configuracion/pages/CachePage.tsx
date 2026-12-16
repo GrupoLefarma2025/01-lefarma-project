@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Clock, HardDriveDownload, RefreshCw, Users, Wifi } from 'lucide-react';
+import { CheckCircle2, Clock, HardDriveDownload, LogOut, RefreshCw, Users, Wifi } from 'lucide-react';
 import { toast } from 'sonner';
 import { usePageTitle } from '@/hooks/usePageTitle';
 import { toApiError } from '@/utils/errors';
@@ -47,6 +47,21 @@ function fecha(valor: string | null | undefined): string {
 
 function EstadoLimpieza({ limpieza, conectado }: { limpieza: LimpiezaCache | null; conectado?: boolean }) {
   if (!limpieza) return <span className="text-xs text-muted-foreground">Nunca</span>;
+  if (limpieza.cierraSesion) {
+    return (
+      <div className="flex flex-col gap-1">
+        <Badge variant="outline" className="w-fit gap-1 border-destructive/40 text-destructive">
+          <LogOut className="h-3 w-3" />
+          Sesión cerrada
+        </Badge>
+        <span className="text-xs text-muted-foreground">
+          {`el ${fecha(limpieza.fechaCreacion)}`}
+          {limpieza.alcance === 'usuario' &&
+            (limpieza.fechaAplicacion ? ` · volvió a entrar el ${fecha(limpieza.fechaAplicacion)}` : ' · no ha vuelto a entrar')}
+        </span>
+      </div>
+    );
+  }
   if (limpieza.alcance === 'global') return <span className="text-xs text-muted-foreground">—</span>;
 
   return (
@@ -143,7 +158,7 @@ export function CachePage() {
     }
     void cargarEstado(false);
     if (historial) void cargarHistorial();
-    if (envio === 'inmediata' && conectado) {
+    if (envio !== 'aviso' && conectado) {
       window.setTimeout(() => setRecargas((actual) => actual + 1), ESPERA_ACUSE_MS);
     }
   };
@@ -198,7 +213,7 @@ export function CachePage() {
             <CardDescription className="max-w-2xl">
               Úsalo después de publicar un cambio. Cada navegador borra sus datos temporales (conserva la sesión y
               las preferencias) y recarga la versión publicada: ahora mismo, con aviso o a la hora que programes.
-              Quien no esté conectado lo aplica al volver a entrar.
+              También puedes cerrar la sesión y borrar todo. Quien no esté conectado lo aplica al volver a entrar.
             </CardDescription>
           </div>
           <div className="flex shrink-0 gap-2">

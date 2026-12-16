@@ -9,6 +9,7 @@ export interface LimpiezaCache {
   idUsuarioObjetivo: number | null;
   nombreUsuarioObjetivo: string | null;
   motivo: string | null;
+  cierraSesion: boolean;
   fechaCreacion: string;
   fechaAplicacion: string | null;
   idUsuarioCreacion: number;
@@ -38,7 +39,7 @@ export interface LimpiarCachePayload {
   alcance: 'global' | 'usuario';
   idUsuario?: number;
   motivo?: string;
-  modo: 'aviso' | 'inmediata';
+  modo: 'aviso' | 'inmediata' | 'sesion';
 }
 
 export interface ProgramarLimpiezaPayload {
