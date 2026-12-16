@@ -86,6 +86,17 @@ public sealed class CambiarEstadoConexionRequest
     public bool Activo { get; set; }
 }
 
+public sealed class ExplorarServidorConexionRequest
+{
+    public string Servidor { get; set; } = string.Empty;
+
+    public int Puerto { get; set; } = 1433;
+
+    public string Usuario { get; set; } = string.Empty;
+
+    public string Contrasena { get; set; } = string.Empty;
+}
+
 public sealed class PruebaConexionResponse
 {
     public bool Ok { get; set; }

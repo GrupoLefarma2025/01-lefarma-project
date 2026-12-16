@@ -6,6 +6,7 @@ import {
   Pencil,
   PlugZap,
   Plus,
+  RefreshCw,
   ShieldCheck,
   ShieldAlert,
   Trash2,
@@ -26,7 +27,9 @@ import {
   eliminarConexion,
   eliminarCredencial,
   guardarCredencial,
+  listarBasesConexion,
   mensajeErrorSql,
+  obtenerServidorExplorador,
   probarConexion,
 } from '../services/sqlApi';
 import type { CredencialInfo, SqlConexion, TipoAccesoSql } from '../types';
@@ -99,6 +102,9 @@ export function ConexionesPanel({ conexiones, cargando, puedeGestionar, onRecarg
   const [servidor, setServidor] = useState('');
   const [puerto, setPuerto] = useState('1433');
   const [baseDatos, setBaseDatos] = useState('');
+  const [basesDisponibles, setBasesDisponibles] = useState<string[]>([]);
+  const [cargandoBases, setCargandoBases] = useState(false);
+  const [avisoBases, setAvisoBases] = useState<string | null>(null);
   const [ambiente, setAmbiente] = useState('Produccion');
   const [esProductivo, setEsProductivo] = useState(true);
   const [proyecto, setProyecto] = useState('');
@@ -117,6 +123,21 @@ export function ConexionesPanel({ conexiones, cargando, puedeGestionar, onRecarg
   const [eliminando, setEliminando] = useState(false);
   const [probando, setProbando] = useState<string | null>(null);
 
+  const cargarBasesExistentes = async (idConexion: number) => {
+    setCargandoBases(true);
+    setAvisoBases(null);
+    try {
+      const datos = await obtenerServidorExplorador(idConexion);
+      setBasesDisponibles(datos.bases.map((base) => base.nombre));
+      if (datos.aviso) setAvisoBases(datos.aviso);
+    } catch (error) {
+      setBasesDisponibles([]);
+      setAvisoBases(mensajeErrorSql(error));
+    } finally {
+      setCargandoBases(false);
+    }
+  };
+
   useEffect(() => {
     if (!editorAbierto) return;
     setNombre(editando?.nombre ?? '');
@@ -128,6 +149,12 @@ export function ConexionesPanel({ conexiones, cargando, puedeGestionar, onRecarg
     setProyecto(editando?.proyecto ?? '');
     setCredencialesNuevas({ lectura: CREDENCIAL_VACIA, ejecucion: CREDENCIAL_VACIA });
     setGuardando(false);
+    setCargandoBases(false);
+    setBasesDisponibles([]);
+    setAvisoBases(null);
+    if (editando) {
+      void cargarBasesExistentes(editando.idConexion);
+    }
   }, [editorAbierto, editando]);
 
   useEffect(() => {
@@ -288,6 +315,56 @@ export function ConexionesPanel({ conexiones, cargando, puedeGestionar, onRecarg
     }
   };
 
+  const cargarBases = async () => {
+    if (cargandoBases) return;
+    if (editando) {
+      await cargarBasesExistentes(editando.idConexion);
+      return;
+    }
+    if (!servidor.trim()) {
+      toast.error('Captura el servidor primero.');
+      return;
+    }
+    const lectura = credencialesNuevas.lectura;
+    const ejecucion = credencialesNuevas.ejecucion;
+    const credencial = lectura.usuario.trim() && lectura.contrasena
+      ? lectura
+      : ejecucion.usuario.trim() && ejecucion.contrasena
+        ? ejecucion
+        : null;
+    if (!credencial) {
+      toast.error('Captura usuario y contraseña de lectura (o ejecución) para cargar las bases.');
+      return;
+    }
+    setCargandoBases(true);
+    setAvisoBases(null);
+    try {
+      const datos = await listarBasesConexion({
+        servidor: servidor.trim(),
+        puerto: Number(puerto) || 1433,
+        usuario: credencial.usuario.trim(),
+        contrasena: credencial.contrasena,
+      });
+      setBasesDisponibles(datos.bases.map((base) => base.nombre));
+      if (datos.aviso) setAvisoBases(datos.aviso);
+      if (!baseDatos.trim()) {
+        const candidata = datos.bases.find((base) => !base.esSistema)?.nombre;
+        if (candidata) setBaseDatos(candidata);
+      }
+    } catch (error) {
+      setBasesDisponibles([]);
+      setAvisoBases(mensajeErrorSql(error));
+      toast.error(mensajeErrorSql(error));
+    } finally {
+      setCargandoBases(false);
+    }
+  };
+
+  const opcionesBase = Array.from(new Set([
+    ...basesDisponibles,
+    ...(baseDatos.trim() ? [baseDatos.trim()] : []),
+  ])).sort((a, b) => a.localeCompare(b, 'es'));
+
   const accesoCredencial = credencial ? accesoDe(credencial.conexion, credencial.tipo) : null;
 
   return (
@@ -443,15 +520,39 @@ export function ConexionesPanel({ conexiones, cargando, puedeGestionar, onRecarg
             <Input id="sql-con-puerto" value={puerto} onChange={(e) => setPuerto(e.target.value)} inputMode="numeric" />
           </div>
           <div className="space-y-1 sm:col-span-2">
-            <Label htmlFor="sql-con-base">Base de datos principal *</Label>
-            <Input
-              id="sql-con-base"
-              value={baseDatos}
-              onChange={(e) => setBaseDatos(e.target.value)}
-              placeholder="Lefarma"
-            />
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor="sql-con-base">Base de datos principal *</Label>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 px-2 text-[11px]"
+                onClick={() => void cargarBases()}
+                disabled={cargandoBases}
+              >
+                {cargandoBases ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <RefreshCw className="mr-1 h-3 w-3" />}
+                {editando ? 'Recargar bases' : 'Cargar bases'}
+              </Button>
+            </div>
+            <Select value={baseDatos || undefined} onValueChange={setBaseDatos} disabled={cargandoBases || opcionesBase.length === 0}>
+              <SelectTrigger id="sql-con-base">
+                <SelectValue placeholder={cargandoBases ? 'Cargando bases…' : opcionesBase.length === 0 ? 'Sin bases cargadas' : 'Elige la base principal'} />
+              </SelectTrigger>
+              <SelectContent>
+                {opcionesBase.map((base) => (
+                  <SelectItem key={base} value={base}>
+                    {base}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {avisoBases ? (
+              <p className="text-[11px] text-amber-700 dark:text-amber-400">{avisoBases}</p>
+            ) : null}
             <p className="text-[11px] text-muted-foreground">
-              Es la base por defecto para el editor, la bandeja y el agente cuando no se elige otra.
+              {editando
+                ? 'Es la base por defecto para el editor, la bandeja y el agente cuando no se elige otra.'
+                : 'Captura la credencial de lectura y pulsa «Cargar bases». Es la base por defecto para el editor, la bandeja y el agente.'}
             </p>
           </div>
           <div className="space-y-1">

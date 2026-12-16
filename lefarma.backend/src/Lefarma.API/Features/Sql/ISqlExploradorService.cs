@@ -9,6 +9,10 @@ public interface ISqlExploradorService
         long idConexion,
         CancellationToken ct = default);
 
+    Task<ErrorOr<ExploradorServidorResponse>> ObtenerServidorConCredencialesAsync(
+        ExplorarServidorConexionRequest request,
+        CancellationToken ct = default);
+
     Task<ErrorOr<ExploradorListaResponse>> ListarAsync(
         long idConexion,
         string ambito,

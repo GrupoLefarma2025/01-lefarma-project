@@ -148,6 +148,18 @@ export async function consultarLectura(
   return desenvuelve(respuesta);
 }
 
+export async function listarBasesConexion(payload: {
+  servidor: string;
+  puerto: number;
+  usuario: string;
+  contrasena: string;
+}): Promise<ExploradorServidor> {
+  const respuesta = await apiClient.post<ApiResponse<ExploradorServidor>>(`${BASE}/conexiones/bases`, payload, {
+    timeout: TIMEOUT_MS,
+  });
+  return desenvuelve(respuesta);
+}
+
 export async function obtenerServidorExplorador(idConexion: number): Promise<ExploradorServidor> {
   const respuesta = await apiClient.get<ApiResponse<ExploradorServidor>>(
     `${BASE}/conexiones/${idConexion}/explorador/servidor`,

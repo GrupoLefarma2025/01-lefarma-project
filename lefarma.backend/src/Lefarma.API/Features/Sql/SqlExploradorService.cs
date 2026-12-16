@@ -81,6 +81,77 @@ public sealed class SqlExploradorService : ISqlExploradorService
         return respuesta;
     }
 
+    public async Task<ErrorOr<ExploradorServidorResponse>> ObtenerServidorConCredencialesAsync(
+        ExplorarServidorConexionRequest request,
+        CancellationToken ct = default)
+    {
+        var servidor = (request.Servidor ?? string.Empty).Trim();
+        var usuario = (request.Usuario ?? string.Empty).Trim();
+        var contrasena = request.Contrasena ?? string.Empty;
+        if (servidor.Length == 0)
+        {
+            return CommonErrors.Validation("servidor", "El servidor SQL es obligatorio.");
+        }
+
+        if (servidor.Length > 255)
+        {
+            return CommonErrors.Validation("servidor", "El servidor SQL no puede exceder 255 caracteres.");
+        }
+
+        if (request.Puerto is < 0 or > 65535)
+        {
+            return CommonErrors.Validation("puerto", "El puerto debe estar entre 1 y 65535.");
+        }
+
+        if (usuario.Length == 0)
+        {
+            return CommonErrors.Validation("usuario", "El usuario SQL es obligatorio.");
+        }
+
+        if (contrasena.Length == 0)
+        {
+            return CommonErrors.Validation("contrasena", "La contraseña es obligatoria.");
+        }
+
+        var puerto = request.Puerto <= 0 ? 1433 : request.Puerto;
+        var cadena = ConstruirCadena(servidor, puerto, "master", usuario, contrasena);
+        var respuesta = new ExploradorServidorResponse
+        {
+            Servidor = servidor,
+            Puerto = puerto
+        };
+
+        try
+        {
+            await using var conexionSql = new SqlConnection(cadena);
+            await conexionSql.OpenAsync(ct);
+            respuesta.Version = await LeerEscalarTextoAsync(
+                conexionSql,
+                "SELECT CAST(SERVERPROPERTY('ProductVersion') AS nvarchar(128))",
+                ct);
+
+            var filas = await LeerFilasAsync(
+                conexionSql,
+                "SELECT name AS nombre, state_desc AS estado, CAST(CASE WHEN database_id <= 4 OR is_distributor = 1 THEN 1 ELSE 0 END AS bit) AS es_sistema FROM sys.databases ORDER BY name",
+                ct);
+            foreach (var fila in filas)
+            {
+                respuesta.Bases.Add(new ExploradorBaseResponse
+                {
+                    Nombre = Texto(fila, "nombre"),
+                    Estado = Texto(fila, "estado"),
+                    EsSistema = Convert.ToBoolean(fila.TryGetValue("es_sistema", out var valor) ? valor ?? false : false)
+                });
+            }
+        }
+        catch (Exception ex) when (ex is SqlException or InvalidOperationException)
+        {
+            return Error.Failure("Sql.BasesFallidas", Recortar(ex.Message, 1000));
+        }
+
+        return respuesta;
+    }
+
     public async Task<ErrorOr<ExploradorListaResponse>> ListarAsync(
         long idConexion,
         string ambito,

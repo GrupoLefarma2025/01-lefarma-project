@@ -42,6 +42,24 @@ public class SqlExploradorController : ControllerBase
         }));
     }
 
+    [HttpPost("conexiones/bases")]
+    [HasPermission(Permissions.Sql.VerTodas)]
+    [SwaggerOperation(Summary = "Listar bases de un servidor con una credencial", Description = "Se usa al crear o editar conexiones para elegir la base de datos principal. No guarda la credencial.")]
+    [SwaggerResponse(200, "Bases obtenidas", typeof(ApiResponse<ExploradorServidorResponse>))]
+    public async Task<IActionResult> ObtenerBasesConCredenciales(
+        [FromBody] ExplorarServidorConexionRequest request,
+        CancellationToken ct)
+    {
+        var result = await _explorador.ObtenerServidorConCredencialesAsync(request, ct);
+
+        return result.ToActionResult(this, data => Ok(new ApiResponse<ExploradorServidorResponse>
+        {
+            Success = true,
+            Message = "Bases de datos obtenidas exitosamente.",
+            Data = data
+        }));
+    }
+
     [HttpGet("conexiones/{id:long}/explorador/lista")]
     [HasPermission(Permissions.Sql.Ver)]
     [SwaggerOperation(Summary = "Lista de objetos de una categoría", Description = "Ambito base|servidor, base y categoria (tablas, vistas, procedimientos, logins…). Solo lectura, con queries fijas del servidor.")]
