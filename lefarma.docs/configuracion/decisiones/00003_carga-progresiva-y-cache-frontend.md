@@ -1,7 +1,7 @@
 ---
 fecha_creacion: 2026-12-14 17:11
-fecha_modificacion: 2026-12-16 13:12
-resumen: Carga progresiva del frontend (login ligero con 3 archivos, precarga en segundo plano del armazón y de las apps permitidas mientras se escribe la contraseña, sin Service Worker por ser HTTP sin TLS), assets precomprimidos con gzip 9 en el build y servidos por un middleware, y pantalla Configuración → Caché de usuarios con limpieza global o por usuario: el servidor numera cada limpieza (época) en config.cache_limpiezas, la avisa por SSE (cache.limpiar) y el navegador borra sus datos temporales, conserva sesión y preferencias, confirma y recarga. Quien la ordena elige: inmediata, con aviso (la persona decide cuándo) o programada (config.cache_limpiezas_programadas).
+fecha_modificacion: 2026-12-16 17:08
+resumen: Carga progresiva del frontend (login ligero con 3 archivos, precarga en segundo plano del armazón y de las apps permitidas mientras se escribe la contraseña, sin Service Worker por ser HTTP sin TLS), assets precomprimidos con gzip 9 en el build y servidos por un middleware, y pantalla Configuración → Caché de usuarios con limpieza global o por usuario: el servidor numera cada limpieza (época) en config.cache_limpiezas, la avisa por SSE (cache.limpiar) y el navegador borra sus datos temporales, conserva sesión y preferencias, confirma y recarga. Quien la ordena elige: inmediata, con aviso (la persona decide cuándo), programada (config.cache_limpiezas_programadas) o cerrando la sesión y borrando todo (cierra_sesion).
 ---
 
 # 00003 — Carga progresiva del frontend y limpieza de caché de usuarios
@@ -63,6 +63,10 @@ Proposed
    - **Programar**: la franja anuncia la fecha y hora desde que se programa, y a
      la hora se aplica sola. Quien se adelanta con «Actualizar ahora» ya no se
      recarga a la hora.
+   - **Cerrar sesión y borrar todo**: saca a la persona en ese momento, en todas
+     sus pestañas y equipos, y borra también la sesión, las preferencias y el
+     trabajo local (editor SQL). Pide una segunda confirmación y no se puede
+     deshacer. El punto 6 no aplica en este caso.
 8. **Sin permiso nuevo y en una sola base.** La pantalla y los endpoints de
    administración usan `configuracion.update` (ya existe en Asokam). Así toda la
    funcionalidad se instala con un solo script en Lefarma; decisión de Brandom
@@ -155,6 +159,7 @@ y quita ese trabajo al IIS en cada petición.
 | `fecha_aplicacion` | `DATETIME2 NULL` | Acuse del navegador; solo alcance usuario |
 | `fecha_creacion` | `DATETIME2` | DEFAULT `SYSUTCDATETIME()` |
 | `id_usuario_creacion` | `INT` | Quién ordenó la limpieza |
+| `cierra_sesion` | `BIT` | DEFAULT 0; 1 = cierra la sesión y borra todo (script `0011_20261216-1650_configuracion_cache-limpiezas-cierre-sesion.lefarma.sql`) |
 
 Índice filtrado `IX_cache_limpiezas_usuario (id_usuario_objetivo, id_cache_limpieza)`
 para alcance usuario.
@@ -181,12 +186,12 @@ abierto cada minuto.
 
 | Método | Ruta | Permiso | Qué hace |
 |---|---|---|---|
-| GET | `/api/version` | anónimo | `{ version, epocaCache }` (época global), `no-store` |
-| POST | `/api/configuracion/cache/sincronizar` | sesión | Recibe `epocaLocal`; marca `fecha_aplicacion` de las limpiezas propias ≤ esa época; devuelve la época vigente de la persona. Si `epocaLocal` es mayor que cualquier limpieza registrada (tabla recreada, base restaurada) no confirma nada y responde `reiniciar: true`. Incluye `programada` (la próxima que le toca) o `null` |
+| GET | `/api/version` | anónimo | `{ version, epocaCache, cierre }` (época global y último cierre de sesión global, o `null`), `no-store` |
+| POST | `/api/configuracion/cache/sincronizar` | sesión | Recibe `epocaLocal`; marca `fecha_aplicacion` de las limpiezas propias ≤ esa época; devuelve la época vigente de la persona. Si `epocaLocal` es mayor que cualquier limpieza registrada (tabla recreada, base restaurada) no confirma nada y responde `reiniciar: true`. Incluye `programada` (la próxima que le toca) y `cierre` (el último cierre de sesión que le toca; el navegador lo ignora si ya lo aplicó), o `null` |
 | GET | `/api/configuracion/cache/estado` | `configuracion.update` | Versión, época global, última limpieza global, conexiones activas y cuántos usuarios están conectados |
 | POST | `/api/consultas/configuracion.cache-usuarios` | `configuracion.update` | Usuarios activos por página (motor de consultas): búsqueda, filtros, orden y total en el servidor; la última limpieza personal se agrega solo a la página pedida |
 | GET | `/api/configuracion/cache/historial?maximo=100` | `configuracion.update` | Últimas limpiezas (1–500) |
-| POST | `/api/configuracion/cache/limpiar` | `configuracion.update` | `{ alcance, idUsuario?, motivo?, modo? }`: inserta y avisa por SSE. `modo`: `aviso` (por omisión) o `inmediata` |
+| POST | `/api/configuracion/cache/limpiar` | `configuracion.update` | `{ alcance, idUsuario?, motivo?, modo? }`: inserta y avisa por SSE. `modo`: `aviso` (por omisión), `inmediata` o `sesion` (cierra la sesión y borra todo) |
 | GET | `/api/configuracion/cache/programadas` | `configuracion.update` | Programadas vigentes, la más próxima primero |
 | POST | `/api/configuracion/cache/programadas` | `configuracion.update` | `{ alcance, idUsuario?, motivo?, fechaProgramada }`; la fecha debe ser futura |
 | DELETE | `/api/configuracion/cache/programadas/{id}` | `configuracion.update` | Cancela; 409 si ya se ejecutó o ya estaba cancelada |
@@ -213,6 +218,20 @@ abierto cada minuto.
 - Usuario → `NotifyAsync(idUsuario, …)` a todas sus pestañas y equipos; la
   respuesta dice si estaba conectado para que la pantalla muestre «Enviada» o
   «Pendiente: se aplicará al entrar».
+- **Cierre de sesión** (`modo: sesion`). No basta con borrar el navegador: una
+  copia del token seguiría sirviendo hasta 20 horas. Por eso el servidor:
+  1. guarda la limpieza con `cierra_sesion = 1`;
+  2. revoca los `app.RefreshTokens` y cierra las `app.Sesiones` de Asokam de la
+     persona (o de todos) que sean de Lefarma (`ClientId` nulo); las de otros
+     sistemas no se tocan;
+  3. rechaza con 401 todo token emitido antes del cierre (`OnTokenValidated`
+     compara `iat`; el cierre vigente se guarda 30 s en memoria) y manda la
+     cabecera `X-Cierre-Sesion: <época> <fecha>` para que el navegador borre todo
+     aunque no haya recibido el aviso SSE.
+
+  Quien vuelve a entrar recibe un token posterior al cierre y ya no se ve
+  afectado. Las llaves de API no son sesiones y siguen sirviendo. «Todos» incluye
+  a quien lo ordena.
 - `sincronizar` sirve a la vez de consulta y de acuse: un solo endpoint para el
   navegador.
 - Mientras el script 0007 no se aplique, la API tolera la tabla ausente:
@@ -246,6 +265,15 @@ abierto cada minuto.
    recarga.
 6. El acuse lo hace el siguiente `sincronizar` (al entrar), con la época ya
    guardada: el servidor solo confirma lo que este navegador aplicó.
+7. Si la limpieza cierra la sesión no hay franja ni espera: en cuanto llega (SSE,
+   `sincronizar` o un 401 con `X-Cierre-Sesion`) la página se recarga y al
+   arrancar borra todo `localStorage` menos la época, `sessionStorage`, todas las
+   cookies visibles (también `sidebar_state`) y la base IndexedDB
+   `lefarma-telemetria`. Las claves de sesión solo se conservan si el token es
+   posterior al cierre, la misma regla que usa el servidor. Quien estaba
+   desconectado queda en el login, sin datos, al abrir la página. La caché HTTP de
+   los assets no se borra (JavaScript no puede), pero no contiene datos de la
+   persona.
 
 **Inventario de `localStorage` (14-dic-2026).**
 
@@ -269,7 +297,7 @@ abierto cada minuto.
 | `documents` | `apps/sigma/lib/documents.ts` | **No** | Sin uso en el código |
 | Cualquier clave nueva | — | **No** | Temporal por omisión |
 
-`sessionStorage` no se toca: solo guarda marcas anti-bucle de recarga y la
+`sessionStorage` no se toca, salvo al cerrar la sesión: solo guarda marcas anti-bucle de recarga y la
 sesión de visitante de Sigma, y muere al cerrar la pestaña.
 
 **Cookies (16-dic-2026).** La única cookie del frontend es `sidebar_state`
@@ -298,8 +326,11 @@ se agrega a la lista blanca de forma explícita.
 - Tarjetas: versión publicada, última limpieza global (quién y motivo), usuarios
   conectados ahora y conexiones abiertas.
 - Botón **Limpiar caché de todos**. Abre el mismo diálogo que el de cada usuario:
-  motivo opcional y tres botones, **Limpiar ahora**, **Enviar aviso** y
-  **Programar** (pide fecha y hora).
+  motivo opcional y cuatro botones, **Limpiar ahora**, **Enviar aviso**,
+  **Programar** (pide fecha y hora) y **Cerrar sesión y borrar todo** (en rojo;
+  explica qué se pierde y pide confirmar con un segundo botón). La tabla y el
+  historial lo muestran como *Sesión cerrada*, con la fecha en que la persona
+  volvió a entrar.
 - Pestaña **Usuarios**: la misma `TablaServidor` de Configuración, con 20 filas
   por página pedidas al servidor, buscador (nombre, cuenta, correo), filtro y
   orden por conexión, última limpieza personal con estado *Aplicada* /
@@ -362,6 +393,12 @@ sequenceDiagram
   propósito, todas detectadas. Recorrido en navegador con dos sesiones reales y
   el build de producción: aviso, esperar, adelantarse, programada a la hora,
   cancelar, desconectado, global y Sigma.
+- Cerrar sesión y borrar todo (16-dic-2026): `CacheUsuariosTests` sube a 22 casos
+  (usuario y global: token anterior → 401, refresh tokens y sesiones de Lefarma
+  revocados, los de otro sistema intactos, token nuevo aceptado) sobre bases
+  locales desechables; `cache-limpieza.spec.ts` sube a 13. Cinco alteraciones a
+  propósito, todas detectadas. Recorrido con dos sesiones reales: conectado y
+  escribiendo, segunda pestaña, Sigma, desconectado y global.
 - Prueba adversarial (15-dic-2026, otro agente sin el contexto del autor): 12
   hallazgos. Corregidos: navegador sin época que se saltaba la limpieza y daba
   un acuse falso; pantalla en blanco si fallaba un chunk durante la precarga
@@ -406,6 +443,11 @@ sequenceDiagram
   pierde lo que no haya guardado.
 - Mientras pruebas y producción compartan base, «Limpiar caché de todos» desde
   pruebas también limpia a las personas de producción.
+- Lo mismo pasa al cerrar la sesión de todos: desde pruebas también se revocan las
+  renovaciones de producción. Mientras producción tenga una versión sin este
+  cambio, ahí la persona sale al vencer o renovar su token, no al instante.
+- Cada petición con sesión compara su token con el último cierre; con la copia de
+  30 s en memoria son a lo más dos consultas chicas por persona cada 30 s.
 
 **Neutrales**
 - Al limpiar se pierde el estado temporal (filtros no guardados, copias de

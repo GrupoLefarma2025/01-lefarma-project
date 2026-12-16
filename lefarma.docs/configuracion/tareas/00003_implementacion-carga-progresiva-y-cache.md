@@ -112,3 +112,15 @@
 - [x] Cada proceso avisa a sus conexiones las programadas ejecutadas por cualquiera.
 - [x] Aplicar 0010 en `Lefarma` (Brandom, 16-dic-2026, buzón `16122026-001`). Es
       una sola vez: pruebas y producción comparten esa base.
+
+## Fase 10 — Cerrar sesión y borrar todo (16-dic-2026)
+
+- [x] Script `lefarma.database/configuracion/0011_20261216-1650_configuracion_cache-limpiezas-cierre-sesion.lefarma.sql`.
+- [x] Modo `sesion` en `limpiar`: revoca refresh tokens y sesiones de Lefarma y
+      rechaza los tokens anteriores al cierre (`X-Cierre-Sesion`).
+- [x] El navegador borra sesión, preferencias, `sessionStorage`, cookies e IndexedDB.
+- [x] Cuarto botón con confirmación, para una persona y para todos; *Sesión
+      cerrada* en la tabla y el historial.
+- [x] Pruebas de integración (22) y de navegador (13).
+- [x] Aplicar 0011 en `Lefarma` (Brandom, 16-dic-2026, buzón `16122026-002`), antes de publicar.
+- [ ] Publicar en pruebas.
