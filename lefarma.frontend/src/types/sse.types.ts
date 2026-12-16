@@ -30,12 +30,18 @@ export interface SseConfiguracionChangedEvent {
   revision: number;
 }
 
+export interface CierreSesion {
+  epoca: number;
+  fecha: string;
+}
+
 /** Orden del servidor de limpiar la caché del navegador (Configuración → Caché de usuarios). */
 export interface SseCacheLimpiarEvent {
   epoca: number;
   alcance: 'global' | 'usuario';
-  modo?: 'aviso' | 'inmediata';
+  modo?: 'aviso' | 'inmediata' | 'sesion';
   idProgramada?: number | null;
+  cierre?: CierreSesion | null;
 }
 
 export interface SseCacheProgramadaEvent {

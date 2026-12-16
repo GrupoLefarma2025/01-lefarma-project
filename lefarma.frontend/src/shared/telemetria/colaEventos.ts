@@ -1,7 +1,7 @@
+import { BD_TELEMETRIA } from '@/shared/version/limpiezaAlArrancar';
 import { DIAS_RETENCION, MAXIMO_PENDIENTES } from './config';
 import type { EventoTelemetria } from './tipos';
 
-const NOMBRE_BD = 'lefarma-telemetria';
 const ALMACEN = 'pendientes';
 const VERSION_BD = 1;
 
@@ -36,7 +36,7 @@ function abrirBd(): Promise<IDBDatabase | null> {
     }
 
     try {
-      const solicitud = indexedDB.open(NOMBRE_BD, VERSION_BD);
+      const solicitud = indexedDB.open(BD_TELEMETRIA, VERSION_BD);
       solicitud.onupgradeneeded = () => {
         const bd = solicitud.result;
         if (!bd.objectStoreNames.contains(ALMACEN)) {

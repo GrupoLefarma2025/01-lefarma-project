@@ -125,6 +125,7 @@ test.describe('Formas de enviar la limpieza a quien tiene sesión abierta', () =
   interface Servidor {
     epoca: number;
     programada: { idCacheLimpiezaProgramada: number; fechaProgramada: string } | null;
+    cierre?: { epoca: number; fecha: string };
   }
 
   async function abrirHub(page: Page): Promise<Servidor> {
@@ -264,5 +265,110 @@ test.describe('Formas de enviar la limpieza a quien tiene sesión abierta', () =
 
     await ordenar(page, servidor, 13, { modo: 'inmediata', idProgramada: 71 });
     await esperarRecargaLimpia(page, 3);
+  });
+
+  test('cerrar la sesión saca a la persona y borra todo lo del navegador', async ({ page }) => {
+    await abrirHub(page);
+    await sembrarCookies(page, ['sidebar_state', 'x-cookie-temporal']);
+    await page.evaluate(async () => {
+      localStorage.setItem('table-configs', '{"prueba":1}');
+      sessionStorage.setItem('x-de-la-pestana', '1');
+      await new Promise<void>((listo, fallo) => {
+        const solicitud = indexedDB.open('lefarma-telemetria');
+        solicitud.onerror = () => fallo(solicitud.error);
+        solicitud.onsuccess = () => {
+          const bd = solicitud.result;
+          const tx = bd.transaction('pendientes', 'readwrite');
+          tx.objectStore('pendientes').add({ creadoEn: Date.now(), evento: { marca: 'x-telemetria' } });
+          tx.oncomplete = () => {
+            bd.close();
+            listo();
+          };
+        };
+      });
+    });
+    await page.mouse.click(600, 600);
+    await page.keyboard.type('capturando');
+
+    const cierre = { epoca: 14, fecha: new Date().toISOString() };
+    await emitir(page, 'cache.limpiar', { epoca: 14, alcance: 'usuario', modo: 'sesion', cierre });
+
+    await page.waitForURL(/\/login/);
+    const claves = await page.evaluate(() => Object.keys(localStorage));
+    for (const clave of ['accessToken', 'user', 'empresa', 'sucursal', 'x-temporal', 'table-configs']) {
+      expect(claves).not.toContain(clave);
+    }
+    expect(await leer(page, CLAVE_EPOCA)).toBe('14');
+    expect(await page.evaluate(() => sessionStorage.getItem('x-de-la-pestana'))).toBeNull();
+    await expect.poll(() => cookies(page)).toEqual([]);
+    const marcas = await page.evaluate(
+      () =>
+        new Promise<string>((listo) => {
+          const solicitud = indexedDB.open('lefarma-telemetria');
+          solicitud.onsuccess = () => {
+            const bd = solicitud.result;
+            if (!bd.objectStoreNames.contains('pendientes')) return listo('[]');
+            const todos = bd.transaction('pendientes').objectStore('pendientes').getAll();
+            todos.onsuccess = () => listo(JSON.stringify(todos.result));
+          };
+        }),
+    );
+    expect(marcas).not.toContain('x-telemetria');
+  });
+
+  test('quien ya volvió a entrar conserva su sesión nueva y pierde lo demás, una sola vez', async ({ page }) => {
+    const servidor = await abrirHub(page);
+    const carga = Buffer.from(JSON.stringify({ iat: Math.floor(Date.now() / 1000) })).toString('base64url');
+    const token = `x.${carga}.x`;
+    await page.evaluate((t) => {
+      localStorage.setItem('accessToken', t);
+      localStorage.setItem('table-configs', '{"prueba":1}');
+    }, token);
+    let recargas = 0;
+    page.on('load', () => (recargas += 1));
+
+    servidor.epoca = 15;
+    servidor.cierre = { epoca: 15, fecha: new Date(Date.now() - 60_000).toISOString() };
+    await emitir(page, 'cache.programada', {});
+
+    await expect.poll(() => leer(page, CLAVE_EPOCA).catch(() => null), { timeout: 15_000 }).toBe('15');
+    await expect.poll(() => leer(page, 'table-configs').catch(() => '')).toBeNull();
+    await page.waitForTimeout(2_000);
+    expect(await leer(page, 'accessToken')).toBe(token);
+    expect(page.url()).not.toContain('/login');
+    expect(recargas).toBe(1);
+  });
+
+  test('si la sesión se cerró mientras no estaba, al abrir se borra todo y queda en el login', async ({ page }) => {
+    await abrirHub(page);
+    await page.evaluate(() => localStorage.setItem('table-configs', '{"prueba":1}'));
+    await page.route('**/api/configuracion/cache/sincronizar', (ruta) =>
+      ruta.fulfill({
+        status: 401,
+        headers: { 'X-Cierre-Sesion': `18 ${new Date().toISOString()}` },
+        json: {},
+      }),
+    );
+
+    await page.reload();
+
+    await page.waitForURL(/\/login/);
+    const claves = await page.evaluate(() => Object.keys(localStorage));
+    for (const clave of ['accessToken', 'user', 'empresa', 'sucursal', 'x-temporal', 'table-configs']) {
+      expect(claves).not.toContain(clave);
+    }
+    expect(await leer(page, CLAVE_EPOCA)).toBe('18');
+  });
+
+  test('el cierre para todos llega sin sesión y borra también la sesión anterior', async ({ page }) => {
+    await prepararPagina(page, { empresa: '{"idEmpresa":1}', 'table-configs': '{"prueba":1}' }, 0);
+    const cierre = { epoca: 16, fecha: new Date().toISOString() };
+    await page.route('**/api/version', (ruta) => ruta.fulfill({ json: { epocaCache: 17, cierre } }));
+
+    await page.goto('/');
+
+    await expect.poll(() => leer(page, CLAVE_EPOCA), { timeout: 15_000 }).toBe('17');
+    await expect.poll(() => leer(page, 'empresa')).toBeNull();
+    expect(await leer(page, 'table-configs')).toBeNull();
   });
 });

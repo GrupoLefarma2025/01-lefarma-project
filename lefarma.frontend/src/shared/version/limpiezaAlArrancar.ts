@@ -4,7 +4,8 @@
  * (Configuración → Caché de usuarios), aquí se borran los datos temporales de
  * localStorage y las cookies que JavaScript puede ver, así ningún store los vuelve
  * a cargar ni a escribir con su copia vieja en memoria. Se conservan la sesión, la
- * configuración de la interfaz y la de las tablas.
+ * configuración de la interfaz y la de las tablas, salvo que la limpieza cierre la
+ * sesión: entonces se borra todo, y solo se respeta una sesión iniciada después.
  *
  * Sin importaciones a propósito: importar un store aquí lo cargaría antes de limpiar.
  */
@@ -12,13 +13,10 @@
 export const CLAVE_EPOCA = 'lefarma:cache-epoca';
 export const CLAVE_LIMPIAR_AL_ARRANCAR = 'lefarma:limpiar-al-arrancar';
 export const CLAVE_PROGRAMADA_ADELANTADA = 'lefarma:cache-programada-adelantada';
+const MARCA_CIERRE_SESION = 'cierre:';
+export const BD_TELEMETRIA = 'lefarma-telemetria';
 
-// Sesión y preferencias de la persona: sobreviven a la limpieza. Todo lo demás
-// en localStorage se considera temporal (copias de datos que se vuelven a pedir).
-const CLAVES_QUE_SE_CONSERVAN = new Set([
-  CLAVE_EPOCA,
-  CLAVE_PROGRAMADA_ADELANTADA,
-  // sesión
+const CLAVES_DE_SESION = [
   'accessToken',
   'refreshToken',
   'token',
@@ -26,6 +24,14 @@ const CLAVES_QUE_SE_CONSERVAN = new Set([
   'empresa',
   'sucursal',
   'area',
+];
+
+// Sesión y preferencias de la persona: sobreviven a la limpieza. Todo lo demás
+// en localStorage se considera temporal (copias de datos que se vuelven a pedir).
+const CLAVES_QUE_SE_CONSERVAN = new Set([
+  CLAVE_EPOCA,
+  CLAVE_PROGRAMADA_ADELANTADA,
+  ...CLAVES_DE_SESION,
   // tema y preferencias de interfaz
   'theme',
   'app-theme-preference',
@@ -45,20 +51,20 @@ const CLAVES_QUE_SE_CONSERVAN = new Set([
 // son visibles para JavaScript (hoy el servidor no pone ninguna).
 const COOKIES_QUE_SE_CONSERVAN = new Set(['sidebar_state']);
 
-export function clavesTemporales(): string[] {
+export function clavesTemporales(conservadas = CLAVES_QUE_SE_CONSERVAN): string[] {
   const claves: string[] = [];
   for (let i = 0; i < localStorage.length; i += 1) {
     const clave = localStorage.key(i);
-    if (clave !== null && !CLAVES_QUE_SE_CONSERVAN.has(clave)) claves.push(clave);
+    if (clave !== null && !conservadas.has(clave)) claves.push(clave);
   }
   return claves;
 }
 
-function cookiesTemporales(): string[] {
+function cookiesTemporales(conservadas = COOKIES_QUE_SE_CONSERVAN): string[] {
   return document.cookie
     .split(';')
     .map((par) => par.split('=')[0].trim())
-    .filter((nombre) => nombre.length > 0 && !COOKIES_QUE_SE_CONSERVAN.has(nombre));
+    .filter((nombre) => nombre.length > 0 && !conservadas.has(nombre));
 }
 
 /** Expira la cookie en la raíz y en cada carpeta de la ruta actual, por si se creó ahí. */
@@ -75,10 +81,48 @@ export function hayDatosTemporales(): boolean {
   return clavesTemporales().length > 0 || cookiesTemporales().length > 0;
 }
 
+export function marcarCierreDeSesion(fecha: string) {
+  sessionStorage.setItem(CLAVE_LIMPIAR_AL_ARRANCAR, `${MARCA_CIERRE_SESION}${Date.parse(fecha)}`);
+}
+
+export function cerrarSesionYBorrarTodo(epoca: number, fecha: string) {
+  try {
+    marcarCierreDeSesion(fecha);
+    localStorage.setItem(CLAVE_EPOCA, String(epoca));
+  } catch {}
+  window.location.reload();
+}
+
+function haySesionPosteriorA(cierre: number): boolean {
+  try {
+    const carga = (localStorage.getItem('accessToken') ?? '').split('.')[1];
+    const { iat } = JSON.parse(atob(carga.replace(/-/g, '+').replace(/_/g, '/')));
+    return iat * 1000 >= cierre;
+  } catch {
+    return false;
+  }
+}
+
+function borrarTodo(cierre: number) {
+  const conservadas = new Set([
+    CLAVE_EPOCA,
+    ...(haySesionPosteriorA(cierre) ? CLAVES_DE_SESION : []),
+  ]);
+  for (const clave of clavesTemporales(conservadas)) localStorage.removeItem(clave);
+  for (const nombre of cookiesTemporales(new Set())) borrarCookie(nombre);
+  sessionStorage.clear();
+  indexedDB.deleteDatabase(BD_TELEMETRIA);
+}
+
 function aplicarLimpiezaAlArrancar() {
   try {
-    if (sessionStorage.getItem(CLAVE_LIMPIAR_AL_ARRANCAR) === null) return;
+    const marca = sessionStorage.getItem(CLAVE_LIMPIAR_AL_ARRANCAR);
+    if (marca === null) return;
     sessionStorage.removeItem(CLAVE_LIMPIAR_AL_ARRANCAR);
+    if (marca.startsWith(MARCA_CIERRE_SESION)) {
+      borrarTodo(Number(marca.slice(MARCA_CIERRE_SESION.length)));
+      return;
+    }
     for (const clave of clavesTemporales()) localStorage.removeItem(clave);
     for (const nombre of cookiesTemporales()) borrarCookie(nombre);
   } catch {

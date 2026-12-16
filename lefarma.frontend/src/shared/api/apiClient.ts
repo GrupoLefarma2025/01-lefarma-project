@@ -4,6 +4,7 @@ import { useAuthStore } from '@/shared/auth/authStore';
 import { ApiError } from '@/types/api.types';
 import { navigateTo } from '@/lib/navigation';
 import { useConnectionStore } from '@/shared/connection/connectionStore';
+import { cerrarSesionYBorrarTodo } from '@/shared/version/limpiezaAlArrancar';
 import {
   registrarFalloDeRed,
   registrarFalloHttp,
@@ -76,6 +77,13 @@ apiClient.interceptors.response.use(
       if (consecutiveConnectionFailures === CONNECTION_FAILURE_THRESHOLD) {
         useConnectionStore.getState().markLost();
       }
+    }
+
+    const cierre = error.response?.status === 401 && error.response.headers['x-cierre-sesion'];
+    if (cierre) {
+      const [epoca, fecha] = String(cierre).split(' ');
+      cerrarSesionYBorrarTodo(Number(epoca), fecha);
+      return Promise.reject({ message: 'Tu sesión se cerró.', statusCode: 401 } as ApiError);
     }
 
     if (error.response?.status === 401 && !originalRequest._retry) {

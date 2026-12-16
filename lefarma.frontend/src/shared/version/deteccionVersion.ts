@@ -1,4 +1,5 @@
 import { EVENTO_PANTALLA_NO_CARGO, hayPrecargaEnCurso } from '@/shared/precarga/precarga';
+import type { CierreSesion } from '@/types/sse.types';
 import {
   aplicarLimpiezaPendiente,
   hayLimpiezaPendiente,
@@ -60,11 +61,12 @@ async function revisarVersion() {
   try {
     const respuesta = await fetch(`${import.meta.env.VITE_API_URL}/version`, { cache: 'no-store' });
     if (respuesta.ok) {
-      const { version, epocaCache } = (await respuesta.json()) as {
+      const { version, epocaCache, cierre } = (await respuesta.json()) as {
         version?: string;
         epocaCache?: number;
+        cierre?: CierreSesion | null;
       };
-      recibirEpocaDelServidor(epocaCache);
+      recibirEpocaDelServidor(epocaCache, cierre);
       if (
         version &&
         version !== import.meta.env.VITE_APP_VERSION &&

@@ -2,12 +2,14 @@ import { create } from 'zustand';
 import { API } from '@/shared/api/apiClient';
 import { useAuthStore } from '@/shared/auth/authStore';
 import type { ApiResponse } from '@/types/api.types';
-import type { SseCacheLimpiarEvent } from '@/types/sse.types';
+import type { CierreSesion, SseCacheLimpiarEvent } from '@/types/sse.types';
 import {
   CLAVE_EPOCA,
   CLAVE_LIMPIAR_AL_ARRANCAR,
   CLAVE_PROGRAMADA_ADELANTADA,
+  cerrarSesionYBorrarTodo,
   hayDatosTemporales,
+  marcarCierreDeSesion,
 } from './limpiezaAlArrancar';
 
 /**
@@ -23,7 +25,8 @@ import {
  * las tablas; ver limpiezaAlArrancar.ts). La recarga trae además la versión
  * publicada: index.html va con no-cache y los assets cambian de nombre. Al
  * volver a entrar, /sincronizar confirma la época al servidor. Solo una limpieza
- * inmediata o programada recarga sin esperar a la persona.
+ * inmediata, programada o que cierra la sesión recarga sin esperar a la persona; la
+ * última borra también la sesión y las preferencias.
  */
 
 export interface LimpiezaProgramada {
@@ -33,12 +36,14 @@ export interface LimpiezaProgramada {
 
 interface AvisoLimpieza {
   epoca: number | null;
+  cierre: CierreSesion | null;
   pospuesta: boolean;
   programada: LimpiezaProgramada | null;
 }
 
 export const useAvisoLimpieza = create<AvisoLimpieza>(() => ({
   epoca: null,
+  cierre: null,
   pospuesta: false,
   programada: null,
 }));
@@ -66,13 +71,15 @@ function guardarEpocaLocal(epoca: number): boolean {
  * navegador sin época guardada cuenta como época 0: puede traer datos de antes
  * de que existiera la limpieza, así que también limpia.
  */
-export function recibirEpocaDelServidor(epoca: unknown) {
+export function recibirEpocaDelServidor(epoca: unknown, cierre?: CierreSesion | null) {
   if (typeof epoca !== 'number' || !Number.isFinite(epoca) || epoca < 0) return;
 
+  const local = leerEpocaLocal();
   const { epoca: pendiente } = useAvisoLimpieza.getState();
-  if (epoca > leerEpocaLocal() && (pendiente === null || epoca > pendiente)) {
+  if (epoca > local && (pendiente === null || epoca > pendiente)) {
     useAvisoLimpieza.setState({ epoca, pospuesta: false });
   }
+  if (cierre && cierre.epoca > local) useAvisoLimpieza.setState({ cierre });
 }
 
 export function hayLimpiezaPendiente(): boolean {
@@ -104,7 +111,12 @@ export function fueAdelantada(idProgramada: number): boolean {
   }
 }
 
-export function recibirOrdenDeLimpieza({ epoca, modo, idProgramada }: SseCacheLimpiarEvent) {
+export function recibirOrdenDeLimpieza({ epoca, modo, idProgramada, cierre }: SseCacheLimpiarEvent) {
+  if (cierre) {
+    cerrarSesionYBorrarTodo(cierre.epoca, cierre.fecha);
+    return;
+  }
+
   if (idProgramada && fueAdelantada(idProgramada) && !hayLimpiezaPendiente()) {
     if (guardarEpocaLocal(epoca)) void sincronizarEpocaConServidor();
     return;
@@ -123,7 +135,12 @@ export async function sincronizarEpocaConServidor() {
   try {
     const local = leerEpocaLocal();
     const respuesta = await API.post<
-      ApiResponse<{ epoca: number; reiniciar?: boolean; programada?: LimpiezaProgramada | null }>
+      ApiResponse<{
+        epoca: number;
+        reiniciar?: boolean;
+        programada?: LimpiezaProgramada | null;
+        cierre?: CierreSesion | null;
+      }>
     >('/configuracion/cache/sincronizar', { epocaLocal: local > 0 ? local : null });
     const datos = respuesta.data?.data;
     useAvisoLimpieza.setState({ programada: datos?.programada ?? null });
@@ -136,7 +153,8 @@ export async function sincronizarEpocaConServidor() {
         return;
       }
     }
-    recibirEpocaDelServidor(datos?.epoca);
+    recibirEpocaDelServidor(datos?.epoca, datos?.cierre);
+    if (useAvisoLimpieza.getState().cierre && aplicarLimpiezaPendiente()) window.location.reload();
   } catch {
     // Sin red o sin la tabla todavía: se reintenta en la siguiente revisión.
   }
@@ -148,14 +166,14 @@ export async function sincronizarEpocaConServidor() {
  * si no puede guardar la época (evita recargas en bucle).
  */
 export function aplicarLimpiezaPendiente(): boolean {
-  const { epoca } = useAvisoLimpieza.getState();
+  const { epoca, cierre } = useAvisoLimpieza.getState();
   if (epoca === null) return false;
-  useAvisoLimpieza.setState({ epoca: null, pospuesta: false });
+  useAvisoLimpieza.setState({ epoca: null, cierre: null, pospuesta: false });
 
   // Otra pestaña ya la aplicó: comparten localStorage.
   if (leerEpocaLocal() >= epoca) return false;
 
-  if (!hayDatosTemporales()) {
+  if (!cierre && !hayDatosTemporales()) {
     // Nada temporal que borrar (p. ej. un navegador nuevo): basta con registrarla
     // y confirmarla.
     if (guardarEpocaLocal(epoca)) void sincronizarEpocaConServidor();
@@ -163,7 +181,8 @@ export function aplicarLimpiezaPendiente(): boolean {
   }
 
   try {
-    sessionStorage.setItem(CLAVE_LIMPIAR_AL_ARRANCAR, String(epoca));
+    if (cierre) marcarCierreDeSesion(cierre.fecha);
+    else sessionStorage.setItem(CLAVE_LIMPIAR_AL_ARRANCAR, String(epoca));
   } catch {
     return false;
   }
