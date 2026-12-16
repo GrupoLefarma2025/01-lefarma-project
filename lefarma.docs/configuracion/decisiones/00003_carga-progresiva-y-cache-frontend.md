@@ -158,7 +158,7 @@ de solo inserción (no maestra): sin `activo` ni columnas de modificación.
 
 **Época de un usuario** = máx(última global, última personal). La global se
 guarda 30 s en `IMemoryCache` porque `/api/version` la consulta todo navegador
-abierto cada 5 minutos.
+abierto cada minuto.
 
 ## Fase 5 — API y aviso por SSE
 
@@ -198,8 +198,10 @@ abierto cada 5 minutos.
    - si no, guarda la época, deja una marca en `sessionStorage` y recarga. Si no
      puede guardar la época no recarga, para evitar recargas en bucle.
 5. Al arrancar la página nueva, `limpiezaAlArrancar.ts` (primera importación de
-   `main.tsx`) borra `localStorage` salvo la lista blanca **antes** de que los
-   stores lo lean; así ninguno vuelve a escribir su copia vieja.
+   `main.tsx`) borra `localStorage` salvo la lista blanca y las cookies salvo
+   `sidebar_state` **antes** de que los stores lo lean; así ninguno vuelve a
+   escribir su copia vieja. Un navegador que solo tenga cookies también limpia y
+   recarga.
 6. El acuse lo hace el siguiente `sincronizar` (al entrar), con la época ya
    guardada: el servidor solo confirma lo que este navegador aplicó.
 
@@ -226,6 +228,20 @@ abierto cada 5 minutos.
 
 `sessionStorage` no se toca: solo guarda marcas anti-bucle de recarga y la
 sesión de visitante de Sigma, y muere al cerrar la pestaña.
+
+**Cookies (16-dic-2026).** La única cookie del frontend es `sidebar_state`
+(barra lateral abierta o cerrada, `components/ui/sidebar.tsx`): es configuración
+de la interfaz y se conserva. Cualquier otra cookie visible para JavaScript se
+expira en `/` y en cada carpeta de la ruta actual. Las `HttpOnly` (hoy el
+servidor no pone ninguna) no las puede borrar JavaScript.
+
+**Ver la versión publicada sin `?v=`.** `index.html` sale con `no-cache` en
+todas las rutas (verificado en pruebas: `/`, `/login`, `/hub`, `/index.html`) y
+los assets cambian de nombre en cada build; cualquier recarga trae la versión
+nueva. Lo que se acortó es cuánto tarda una pestaña abierta en enterarse:
+revisa `/api/version` cada minuto (antes 5) y en cuanto el canal SSE se
+reconecta, que es lo que pasa al publicar porque el sitio se reinicia. La
+recarga sigue siendo al arrancar o en el siguiente cambio de pantalla.
 
 **Por qué lista blanca y no lista negra.** Una clave nueva que alguien agregue
 mañana queda como temporal sin tocar este archivo; si guarda algo de la persona,

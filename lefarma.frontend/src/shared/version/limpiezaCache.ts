@@ -1,7 +1,7 @@
 import { API } from '@/shared/api/apiClient';
 import { useAuthStore } from '@/shared/auth/authStore';
 import type { ApiResponse } from '@/types/api.types';
-import { CLAVE_EPOCA, CLAVE_LIMPIAR_AL_ARRANCAR, clavesTemporales } from './limpiezaAlArrancar';
+import { CLAVE_EPOCA, CLAVE_LIMPIAR_AL_ARRANCAR, hayDatosTemporales } from './limpiezaAlArrancar';
 
 /**
  * "Limpiar caché de usuarios" (Configuración → Caché de usuarios).
@@ -11,7 +11,9 @@ import { CLAVE_EPOCA, CLAVE_LIMPIAR_AL_ARRANCAR, clavesTemporales } from './limp
  * o por el evento SSE cache.limpiar— se marca como pendiente y se aplica al
  * arrancar (antes de que la persona interactúe) o en el siguiente cambio de
  * pantalla: recarga y, antes de que los stores lean localStorage, borra los datos
- * temporales (conserva sesión y preferencias; ver limpiezaAlArrancar.ts). Al
+ * temporales y las cookies (conserva sesión y configuración de la interfaz y de
+ * las tablas; ver limpiezaAlArrancar.ts). La recarga trae además la versión
+ * publicada: index.html va con no-cache y los assets cambian de nombre. Al
  * volver a entrar, /sincronizar confirma la época al servidor. Nunca recarga a
  * media captura.
  */
@@ -94,7 +96,7 @@ export function aplicarLimpiezaPendiente(): boolean {
   // Otra pestaña ya la aplicó: comparten localStorage.
   if (leerEpocaLocal() >= epoca) return false;
 
-  if (clavesTemporales().length === 0) {
+  if (!hayDatosTemporales()) {
     // Nada temporal que borrar (p. ej. un navegador nuevo): basta con registrarla
     // y confirmarla.
     if (guardarEpocaLocal(epoca)) void sincronizarEpocaConServidor();

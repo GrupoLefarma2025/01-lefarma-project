@@ -9,7 +9,10 @@ import {
 const CLAVE_VERSION = 'lefarma:recarga-por-version';
 const CLAVE_CHUNK = 'lefarma:recarga-por-chunk';
 const ESPERA_ENTRE_RECARGAS_MS = 30_000;
-const INTERVALO_REVISION_MS = 5 * 60_000;
+// index.html va con no-cache y los assets cambian de nombre en cada build: para ver
+// una versión publicada basta recargar. Lo que hay que acortar es cuánto tarda una
+// pestaña abierta en enterarse.
+const INTERVALO_REVISION_MS = 60_000;
 
 let versionNueva: string | null = null;
 
@@ -67,6 +70,14 @@ async function revisarVersion() {
 
   // Aunque /api/version falle, con sesión la época se pide aparte.
   await sincronizarEpocaConServidor();
+}
+
+/**
+ * Revisa ya. Se llama cada vez que el canal SSE se (re)conecta: al publicar se
+ * reinicia el sitio, el canal se cae y al volver la pestaña se entera en segundos.
+ */
+export function revisarVersionAhora() {
+  if (import.meta.env.PROD) void revisarVersion();
 }
 
 function recargarPorArchivoPerdido(evento?: Event) {

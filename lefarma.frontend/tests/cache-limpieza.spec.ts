@@ -38,6 +38,14 @@ async function prepararPagina(
   }, datos);
 }
 
+async function sembrarCookies(page: Page, nombres: string[]) {
+  await page.context().addCookies(nombres.map((name) => ({ name, value: '1', url: URL_PREVIEW! })));
+}
+
+async function cookies(page: Page): Promise<string[]> {
+  return (await page.context().cookies()).map((c) => c.name);
+}
+
 const cargas = (page: Page) => page.evaluate(() => Number(sessionStorage.getItem('__cargas')));
 const leer = (page: Page, clave: string) => page.evaluate((c) => localStorage.getItem(c), clave);
 
@@ -45,18 +53,33 @@ test.describe('Limpieza de caché de usuarios', () => {
   test('un navegador sin época guardada limpia al arrancar y conserva la lista blanca', async ({
     page,
   }) => {
-    await prepararPagina(page, { 'x-temporal': 'viejo', 'viaticos.config': '{"prueba":1}' }, 5);
+    await prepararPagina(page, { 'x-temporal': 'viejo', 'table-configs': '{"prueba":1}' }, 5);
+    await sembrarCookies(page, ['x-cookie-temporal', 'sidebar_state']);
 
     await page.goto('/');
 
     await expect.poll(() => leer(page, CLAVE_EPOCA), { timeout: 15_000 }).toBe('5');
     await expect.poll(() => cargas(page)).toBe(2);
     expect(await leer(page, 'x-temporal')).toBeNull();
-    expect(await leer(page, 'viaticos.config')).toBe('{"prueba":1}');
+    expect(await leer(page, 'table-configs')).toBe('{"prueba":1}');
+    // Cookies: se borran todas menos la de la interfaz (barra lateral).
+    expect(await cookies(page)).not.toContain('x-cookie-temporal');
+    expect(await cookies(page)).toContain('sidebar_state');
 
     // Sin recargas en bucle.
     await page.waitForTimeout(2_000);
     expect(await cargas(page)).toBe(2);
+  });
+
+  test('con solo una cookie temporal también limpia y recarga', async ({ page }) => {
+    await prepararPagina(page, {}, 6);
+    await sembrarCookies(page, ['x-cookie-temporal']);
+
+    await page.goto('/');
+
+    await expect.poll(() => leer(page, CLAVE_EPOCA), { timeout: 15_000 }).toBe('6');
+    await expect.poll(() => cargas(page)).toBe(2);
+    expect(await cookies(page)).not.toContain('x-cookie-temporal');
   });
 
   test('si este navegador ya aplicó la época no vuelve a limpiar', async ({ page }) => {

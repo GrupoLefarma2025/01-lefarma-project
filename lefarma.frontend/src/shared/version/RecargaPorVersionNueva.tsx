@@ -3,7 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { sseService } from '@/services/sseService';
 import { useAuthStore } from '@/shared/auth/authStore';
 import type { SseCacheLimpiarEvent } from '@/types/sse.types';
-import { recargarSiHayVersionNueva, recargarSiNoHayInteraccion } from './deteccionVersion';
+import { recargarSiHayVersionNueva, recargarSiNoHayInteraccion, revisarVersionAhora } from './deteccionVersion';
 import { recibirEpocaDelServidor, sincronizarEpocaConServidor } from './limpiezaCache';
 
 export function RecargaPorVersionNueva() {
@@ -22,6 +22,10 @@ export function RecargaPorVersionNueva() {
       }),
     [],
   );
+
+  // Al publicar se reinicia el sitio y el canal SSE se reconecta: es la señal para
+  // buscar la versión nueva sin esperar la revisión periódica.
+  useEffect(() => sseService.on('connected', () => revisarVersionAhora()), []);
 
   // Al entrar: recoge una limpieza personal que se ordenó mientras no estaba
   // conectado y confirma las que este navegador ya aplicó. Si la página acaba de
