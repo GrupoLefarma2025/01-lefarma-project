@@ -74,6 +74,7 @@ interface BandejaPanelProps {
   puedeGestionar: boolean;
   puedeEjecutar: boolean;
   onAbrirEnEditor: (detalle: SqlConsultaDetalle) => void;
+  onBandejaCambiada?: () => void;
 }
 
 interface Confirmacion {
@@ -114,7 +115,7 @@ function BloqueCodigo({ titulo, texto }: { titulo: string; texto: string }) {
   );
 }
 
-export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar, onAbrirEnEditor }: BandejaPanelProps) {
+export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar, onAbrirEnEditor, onBandejaCambiada }: BandejaPanelProps) {
   const [items, setItems] = useState<SqlConsultaResumen[]>([]);
   const [cargando, setCargando] = useState(true);
   const [errorLista, setErrorLista] = useState<string | null>(null);
@@ -188,12 +189,13 @@ export function BandejaPanel({ conexiones, puedeGestionar, puedeEjecutar, onAbri
         soloActualizaciones,
       });
       setItems(lista);
+      onBandejaCambiada?.();
     } catch (error) {
       setErrorLista(mensajeErrorSql(error));
     } finally {
       setCargando(false);
     }
-  }, [buscar, proyecto, riesgo, tipoCambio, idConexionFiltro, ambiente, soloActualizaciones]);
+  }, [buscar, proyecto, riesgo, tipoCambio, idConexionFiltro, ambiente, soloActualizaciones, onBandejaCambiada]);
 
   useEffect(() => {
     const temporizador = setTimeout(() => setBuscar(buscarInput.trim()), 400);

@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom';
 import { Database, Eye, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -13,7 +14,7 @@ import { BandejaPanel } from '../components/BandejaPanel';
 import { ConexionesPanel } from '../components/ConexionesPanel';
 import { ConocimientoPanel } from '../components/ConocimientoPanel';
 import { HistorialPanel } from '../components/HistorialPanel';
-import { listarConexiones, mensajeErrorSql } from '../services/sqlApi';
+import { listarBandeja, listarConexiones, mensajeErrorSql } from '../services/sqlApi';
 import type { SqlConexion, SqlConsultaDetalle } from '../types';
 import type { SolicitudAperturaEditor } from '../components/SqlEditorPanel';
 
@@ -35,6 +36,7 @@ export function SqlPage() {
   const [cargando, setCargando] = useState(true);
   const [pestanaActiva, setPestanaActiva] = useState('editor');
   const [solicitudEditor, setSolicitudEditor] = useState<SolicitudAperturaEditor | null>(null);
+  const [pendientesBandeja, setPendientesBandeja] = useState<number | null>(null);
   const secuenciaApertura = useRef(0);
 
   const recargarConexiones = useCallback(async () => {
@@ -51,6 +53,18 @@ export function SqlPage() {
   useEffect(() => {
     void recargarConexiones();
   }, [recargarConexiones]);
+
+  const recargarPendientes = useCallback(async () => {
+    try {
+      const lista = await listarBandeja();
+      setPendientesBandeja(lista.filter((item) => item.estado === 'pendiente').length);
+    } catch {
+    }
+  }, []);
+
+  useEffect(() => {
+    void recargarPendientes();
+  }, [recargarPendientes]);
 
   const abrirEnEditor = useCallback((detalle: SqlConsultaDetalle) => {
     setSolicitudEditor({
@@ -86,7 +100,14 @@ export function SqlPage() {
           </div>
           <TabsList>
             <TabsTrigger value="editor">Editor SQL</TabsTrigger>
-            <TabsTrigger value="bandeja">Bandeja del agente</TabsTrigger>
+            <TabsTrigger value="bandeja">
+              Bandeja del agente
+              {pendientesBandeja !== null ? (
+                <Badge variant="secondary" className="ml-1.5 h-4 px-1.5 text-[10px] font-semibold">
+                  {pendientesBandeja}
+                </Badge>
+              ) : null}
+            </TabsTrigger>
             <TabsTrigger value="historial">Mi historial</TabsTrigger>
             <TabsTrigger value="conocimiento">Conocimiento</TabsTrigger>
             {puedeVerTodas ? <TabsTrigger value="conexiones">Conexiones y bóveda</TabsTrigger> : null}
@@ -125,6 +146,7 @@ export function SqlPage() {
               puedeGestionar={puedeGestionar}
               puedeEjecutar={puedeEjecutar}
               onAbrirEnEditor={abrirEnEditor}
+              onBandejaCambiada={recargarPendientes}
             />
           </CardContent>
         </Card>
