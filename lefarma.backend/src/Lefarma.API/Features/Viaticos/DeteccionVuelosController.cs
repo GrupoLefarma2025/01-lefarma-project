@@ -154,6 +154,16 @@ public class DeteccionVuelosController : ControllerBase
         }
 
         var contexto = ContextoDeteccion.Leer(solicitud, opcion);
+        if (ContextoDeteccion.MotivoFechaPasada(contexto.Fecha) is { } fechaPasada)
+        {
+            return Ok(new ApiResponse<DeteccionPrecioResponse>
+            {
+                Success = true,
+                Message = fechaPasada,
+                Data = new DeteccionPrecioResponse { Aplicado = false, Motivo = fechaPasada },
+            });
+        }
+
         var nombre = CapturasService.NombreSugerido(
             solicitud.Folio,
             solicitud.IdSolicitud,
@@ -351,6 +361,16 @@ public class DeteccionVuelosController : ControllerBase
                 FueElegida = true,
             };
             var contexto = ContextoDeteccion.Leer(solicitud, opcion);
+            if (ContextoDeteccion.MotivoFechaPasada(contexto.Fecha) is { } fechaPasada)
+            {
+                return Ok(new ApiResponse<DeteccionPrecioPreviewResponse>
+                {
+                    Success = true,
+                    Message = fechaPasada,
+                    Data = new DeteccionPrecioPreviewResponse { Detectado = false, Motivo = fechaPasada },
+                });
+            }
+
             var nombre = string.IsNullOrWhiteSpace(request.Nombre)
                 ? $"preview-{tipo}-{DateTime.UtcNow:yyyyMMddHHmmssfff}"
                 : request.Nombre.Trim();

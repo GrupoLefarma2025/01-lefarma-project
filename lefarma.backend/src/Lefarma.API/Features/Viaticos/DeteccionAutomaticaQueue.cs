@@ -195,6 +195,13 @@ public sealed class DeteccionAutomaticaHostedService : BackgroundService
         await db.SaveChangesAsync(ct);
 
         var contexto = ContextoDeteccion.Leer(solicitud, opcion);
+        if (ContextoDeteccion.MotivoFechaPasada(contexto.Fecha) is { } fechaPasada)
+        {
+            opcion.DatosJson = TotalesCotizacion.MarcarEstadoDeteccion(opcion.DatosJson, "sin_opcion", fechaPasada);
+            await db.SaveChangesAsync(ct);
+            return;
+        }
+
         var nombre = CapturasService.NombreSugerido(
             solicitud.Folio,
             solicitud.IdSolicitud,

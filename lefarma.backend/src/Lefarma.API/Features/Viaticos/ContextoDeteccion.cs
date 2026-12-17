@@ -9,6 +9,15 @@ public sealed record ContextoDeteccionOpcion(DateOnly Fecha, DateTime? Deadline,
 
 public static class ContextoDeteccion
 {
+    // Kayak, ClickBus y Google Travel no muestran tarifas de fechas pasadas (Kayak redirige con errorOccurred=true).
+    public static string? MotivoFechaPasada(DateOnly fecha)
+    {
+        var hoyMexico = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(-6));
+        return fecha < hoyMexico
+            ? $"La fecha del viaje ({fecha.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}) ya pasó y los sitios no muestran precios de fechas pasadas. Cambia la fecha del viaje para consultar el precio real; se conserva el precio estimado."
+            : null;
+    }
+
     public static ContextoDeteccionOpcion Leer(Solicitud solicitud, SolicitudOpcion opcion)
     {
         var fecha = DateOnly.FromDateTime(DateTime.UtcNow);

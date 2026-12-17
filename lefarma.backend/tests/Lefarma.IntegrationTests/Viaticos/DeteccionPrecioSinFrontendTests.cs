@@ -127,6 +127,25 @@ public sealed class DeteccionPrecioSinFrontendTests : IClassFixture<DeteccionPre
     }
 
     [Fact]
+    public async Task Vista_previa_avisa_que_la_fecha_del_viaje_ya_paso()
+    {
+        var respuesta = await _client.PostAsJsonAsync("/api/viaticos/opciones/detectar-precio", new
+        {
+            tipo = "vuelo",
+            linea = "Vuelo (estimado)",
+            url_compra = "https://www.kayak.com.mx/flights/MEX-MTY/2026-11-11?sort=bestflight_a&fs=cabin=e",
+            capturar = false,
+        });
+
+        Assert.Equal(HttpStatusCode.OK, respuesta.StatusCode);
+        using var cuerpo = await JsonDocument.ParseAsync(await respuesta.Content.ReadAsStreamAsync());
+        var data = cuerpo.RootElement.GetProperty("data");
+        Assert.False(data.GetProperty("detectado").GetBoolean());
+        Assert.Contains("11/11/2026", data.GetProperty("motivo").GetString());
+        Assert.Contains("ya pasó", data.GetProperty("motivo").GetString());
+    }
+
+    [Fact]
     public async Task Consultar_una_captura_inexistente_no_devuelve_500()
     {
         var respuesta = await _client.GetAsync("/api/viaticos/capturas/no-existe.png");
