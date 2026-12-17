@@ -108,9 +108,9 @@ public class SolicitudesController : ControllerBase
         var personaSnapshot = LeerPersonaDelSnapshot(request.Datos);
         var personas = await ResolverPersonasAsync(userId, personaSnapshot, ct);
 
-        var numeroFolio = await SiguienteNumeroFolioAsync(ct);
-        var samFolio = personas.SamViajero.Length > 40 ? personas.SamViajero[..40] : personas.SamViajero;
-        var folio = $"VIA-{samFolio}-{numeroFolio:D4}";
+        var anioFolio = DateTime.Now.Year;
+        var numeroFolio = await SiguienteNumeroFolioAsync(anioFolio, ct);
+        var folio = $"VIA-{anioFolio}-{numeroFolio:D4}";
 
         var solicitud = new Solicitud
         {
@@ -380,9 +380,9 @@ public class SolicitudesController : ControllerBase
 
         var personaSnapshot = LeerPersonaDelSnapshot(request.Datos);
         var personas = await ResolverPersonasAsync(userId, personaSnapshot, ct);
-        var numeroFolio = await SiguienteNumeroFolioAsync(ct);
-        var samFolio = personas.SamViajero.Length > 40 ? personas.SamViajero[..40] : personas.SamViajero;
-        var folioNuevo = $"VIA-{samFolio}-{numeroFolio:D4}";
+        var anioFolio = DateTime.Now.Year;
+        var numeroFolio = await SiguienteNumeroFolioAsync(anioFolio, ct);
+        var folioNuevo = $"VIA-{anioFolio}-{numeroFolio:D4}";
 
         var solicitud = new Solicitud
         {
@@ -1605,8 +1605,9 @@ private static void AplicarCalculo(Solicitud solicitud, JsonElement? calculo)
         return elegidas > 0 ? elegidas : null;
     }
 
-    private async Task<int> SiguienteNumeroFolioAsync(CancellationToken ct)
+    private async Task<int> SiguienteNumeroFolioAsync(int anio, CancellationToken ct)
     {
+        var prefijo = $"VIA-{anio}-";
         if (!_context.Database.IsSqlServer())
         {
             var folios = await _context.Solicitudes
@@ -1616,7 +1617,8 @@ private static void AplicarCalculo(Solicitud solicitud, JsonElement? calculo)
                 .ToListAsync(ct);
 
             return folios
-                .Select(f => f is not null && int.TryParse(f[(f.LastIndexOf('-') + 1)..], out var numero) ? numero : 0)
+                .Select(f => f is not null && f.StartsWith(prefijo, StringComparison.Ordinal)
+                    && int.TryParse(f[prefijo.Length..], out var numero) ? numero : 0)
                 .DefaultIfEmpty(0)
                 .Max() + 1;
         }
@@ -1631,7 +1633,39 @@ private static void AplicarCalculo(Solicitud solicitud, JsonElement? calculo)
         try
         {
             await using var comando = conexion.CreateCommand();
-            comando.CommandText = "SELECT NEXT VALUE FOR [viaticos].[seq_folio_viaje];";
+            comando.CommandText = @"
+DECLARE @maxActual INT = (
+    SELECT ISNULL(MAX(TRY_CAST(SUBSTRING(folio, LEN(@prefijo) + 1, 20) AS INT)), 0)
+    FROM viaticos.solicitudes WITH (HOLDLOCK)
+    WHERE folio LIKE @patron
+);
+MERGE viaticos.config_parametros WITH (HOLDLOCK) AS destino
+USING (SELECT @clave AS clave) AS origen
+ON destino.clave = origen.clave
+WHEN MATCHED THEN
+    UPDATE SET valor = CAST(
+        CASE WHEN TRY_CAST(destino.valor AS INT) > @maxActual
+            THEN TRY_CAST(destino.valor AS INT) + 1
+            ELSE @maxActual + 1 END AS NVARCHAR(20))
+WHEN NOT MATCHED THEN
+    INSERT (clave, valor, descripcion, fecha_creacion)
+    VALUES (@clave, CAST(@maxActual + 1 AS NVARCHAR(20)), N'Consecutivo anual de folios de viaticos', SYSUTCDATETIME())
+OUTPUT CAST(inserted.valor AS INT);";
+
+            var parametroPrefijo = comando.CreateParameter();
+            parametroPrefijo.ParameterName = "@prefijo";
+            parametroPrefijo.Value = prefijo;
+            comando.Parameters.Add(parametroPrefijo);
+
+            var parametroPatron = comando.CreateParameter();
+            parametroPatron.ParameterName = "@patron";
+            parametroPatron.Value = $"{prefijo}%";
+            comando.Parameters.Add(parametroPatron);
+
+            var parametroClave = comando.CreateParameter();
+            parametroClave.ParameterName = "@clave";
+            parametroClave.Value = $"folio.secuencia.{anio}";
+            comando.Parameters.Add(parametroClave);
 
             var transaccionActual = _context.Database.CurrentTransaction;
             if (transaccionActual is not null)
