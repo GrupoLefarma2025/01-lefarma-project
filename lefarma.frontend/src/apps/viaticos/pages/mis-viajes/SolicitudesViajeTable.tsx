@@ -234,7 +234,7 @@ export function SolicitudesViajeTable({
         header: 'Creada',
         accessorFn: (fila) => fila.solicitud.fecha_creacion,
         cell: ({ row }) => (
-          <span className="whitespace-nowrap text-xs text-muted-foreground">
+          <span className="text-xs text-muted-foreground">
             {fechaLarga(row.original.solicitud.fecha_creacion)}
           </span>
         ),
@@ -244,7 +244,7 @@ export function SolicitudesViajeTable({
         header: 'Última actualización',
         accessorFn: (fila) => fila.solicitud.fecha_modificacion || fila.solicitud.fecha_creacion,
         cell: ({ getValue }) => (
-          <span className="whitespace-nowrap text-xs text-muted-foreground">
+          <span className="text-xs text-muted-foreground">
             {fechaLarga(getValue<string>())}
           </span>
         ),

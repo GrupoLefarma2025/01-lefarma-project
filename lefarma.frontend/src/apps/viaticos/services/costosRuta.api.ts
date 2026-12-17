@@ -13,7 +13,7 @@ const BASE = '/viaticos/costos-ruta';
 
 export const costosRutaApi = {
   calcular: (payload: CostosRutaRequest) =>
-    API.post<ApiResponse<CostosRutaResponse>>(`${BASE}/calcular`, payload),
+    API.post<ApiResponse<CostosRutaResponse>>(`${BASE}/calcular`, payload, { timeout: 120_000 }),
   trazo: (puntos: CoordenadaRuta[]) =>
     API.post<ApiResponse<TrazoRuta>>(`${BASE}/trazo`, { puntos }),
   ubicarCaseta: (payload: UbicacionCasetaPayload) =>

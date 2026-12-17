@@ -107,4 +107,11 @@ test('la tabla de mis viajes no tiene scroll horizontal en pantalla de escritori
   });
 
   expect(desbordes).toEqual([]);
+
+  const cortados = await page.evaluate(() =>
+    [...document.querySelectorAll('tbody td')]
+      .filter((celda) => celda.scrollWidth > celda.clientWidth + 1)
+      .map((celda) => celda.textContent?.trim() ?? ''),
+  );
+  expect(cortados).toEqual([]);
 });
