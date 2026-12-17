@@ -67,6 +67,7 @@ import { FilterConfig } from '@/components/table/FilterConfig';
 import { ActiveFiltersBar } from '@/components/table/ActiveFiltersBar';
 import { ColumnFilterPopover } from '@/components/table/ColumnFilterPopover';
 import {
+  ANCHO_COLUMNA_MINIMO,
   TAMANOS_PAGINA_DATATABLE,
   limitarAnchoColumna,
   type ColumnFilter,
@@ -180,8 +181,9 @@ export interface DataTableProps<TData> {
   /** Si se indica, cada encabezado tiene un asa en su borde derecho para cambiar su ancho. */
   onColumnWidthsChange?: (widths: Record<string, number>) => void;
   /**
-   * Con `columnWidths`: si las columnas no llenan el ancho, se estiran en proporción hasta llenarlo
-   * (la de acciones conserva el suyo). Al cambiar un ancho a mano se emiten los anchos que se ven.
+   * Con `columnWidths`: las columnas se estiran o se encogen en proporción hasta llenar el ancho
+   * disponible sin scroll horizontal (la de acciones conserva el suyo). Al cambiar un ancho a mano
+   * se emiten los anchos que se ven.
    */
   fitColumnsToWidth?: boolean;
 
@@ -967,7 +969,7 @@ function DataTableBase<TData>({
     ...(manualFiltering ? { manualFiltering: true as const } : {}),
   });
 
-  /** Anchos estirados en proporción para llenar el ancho disponible; `null` si no hace falta. */
+  /** Anchos ajustados en proporción al ancho disponible; `null` si no hace falta. */
   const anchosAlAncho = (() => {
     if (!ajustarAlAncho || anchoDisponible <= 0) return null;
     const columnas = table.getVisibleLeafColumns();
@@ -975,20 +977,59 @@ function DataTableBase<TData>({
     const elasticas = columnas.filter((columna) => !COLUMNAS_ANCHO_FIJO.has(columna.id));
     const totalElasticas = elasticas.reduce((suma, columna) => suma + anchoBase(columna), 0);
     const libre = Math.floor(anchoDisponible - total);
-    if (libre <= 0 || totalElasticas <= 0) return null;
-    const anchos: Record<string, number> = {};
-    let repartido = 0;
-    for (const columna of columnas) {
-      const base = anchoBase(columna);
-      const extra = COLUMNAS_ANCHO_FIJO.has(columna.id)
-        ? 0
-        : Math.floor((libre * base) / totalElasticas);
-      anchos[columna.id] = base + extra;
-      repartido += extra;
+    if (totalElasticas <= 0 || libre === 0) return null;
+    if (libre > 0) {
+      const anchos: Record<string, number> = {};
+      let repartido = 0;
+      for (const columna of columnas) {
+        const base = anchoBase(columna);
+        const extra = COLUMNAS_ANCHO_FIJO.has(columna.id)
+          ? 0
+          : Math.floor((libre * base) / totalElasticas);
+        anchos[columna.id] = base + extra;
+        repartido += extra;
+      }
+      // Lo que se pierde al redondear va a la última columna elástica.
+      const ultima = elasticas[elasticas.length - 1];
+      anchos[ultima.id] += libre - repartido;
+      return anchos;
     }
-    // Lo que se pierde al redondear va a la última columna elástica.
-    const ultima = elasticas[elasticas.length - 1];
-    anchos[ultima.id] += libre - repartido;
+    const fijas = total - totalElasticas;
+    const presupuesto = anchoDisponible - fijas;
+    if (presupuesto < ANCHO_COLUMNA_MINIMO * elasticas.length) return null;
+    const anchos: Record<string, number> = {};
+    for (const columna of columnas) {
+      if (COLUMNAS_ANCHO_FIJO.has(columna.id)) anchos[columna.id] = anchoBase(columna);
+    }
+    let restante = presupuesto;
+    let pendientes = elasticas.map((columna) => ({ id: columna.id, base: anchoBase(columna) }));
+    while (pendientes.length > 0) {
+      const suma = pendientes.reduce((acumulado, columna) => acumulado + columna.base, 0);
+      const escala = suma > 0 ? restante / suma : 0;
+      const alMinimo = pendientes.filter(
+        (columna) => columna.base * escala < ANCHO_COLUMNA_MINIMO
+      );
+      if (alMinimo.length === 0) {
+        let asignado = 0;
+        for (const columna of pendientes) {
+          const ancho = Math.floor(columna.base * escala);
+          anchos[columna.id] = ancho;
+          asignado += ancho;
+        }
+        const sobra = restante - asignado;
+        for (let i = 0; i < sobra; i += 1) {
+          const columna = pendientes[i % pendientes.length];
+          anchos[columna.id] += 1;
+        }
+        break;
+      }
+      for (const columna of alMinimo) {
+        anchos[columna.id] = ANCHO_COLUMNA_MINIMO;
+        restante -= ANCHO_COLUMNA_MINIMO;
+      }
+      const idsAlMinimo = new Set(alMinimo.map((columna) => columna.id));
+      pendientes = pendientes.filter((columna) => !idsAlMinimo.has(columna.id));
+    }
     return anchos;
   })();
 
