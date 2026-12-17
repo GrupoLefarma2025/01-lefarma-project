@@ -264,7 +264,7 @@ private static (string? Key, double Dist) SnapCiudad(double lat, double lon)
         var deGoogle = await GooglePlacesService.BuscarHotelesAsync(http, cache, lat, lon, ct);
         if (deGoogle is not null && deGoogle.Count > 0) return deGoogle;
 
-        var key = $"costos-hoteles-v7:{Math.Round(lat, 3)},{Math.Round(lon, 3)}";
+        var key = $"costos-hoteles-v8:{Math.Round(lat, 3)},{Math.Round(lon, 3)}";
         if (cache.TryGetValue(key, out List<HotelCercano>? cached) && cached is not null)
             return cached;
 
@@ -321,7 +321,7 @@ private static (string? Key, double Dist) SnapCiudad(double lat, double lon)
             && !string.IsNullOrWhiteSpace(checkIn) && !string.IsNullOrWhiteSpace(checkOut))
         {
             var deGoogleHotels = await HotelesGoogleService.BuscarAsync(
-                http, deteccion, ciudad!, checkIn!, checkOut!, ct);
+                http, deteccion, ciudad!, checkIn!, checkOut!, lat, lon, ct);
             foreach (var hotel in deGoogleHotels)
             {
                 var clave = HotelesGoogleService.ClaveNombre(hotel.Nombre);

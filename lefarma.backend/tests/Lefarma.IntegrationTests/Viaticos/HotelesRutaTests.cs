@@ -80,6 +80,14 @@ public sealed class HotelesRutaTests : IClassFixture<HotelesRutaTests.ServidorCo
         Assert.True(reales.Count >= 3,
             $"Se esperaban al menos 3 hoteles reales; llegaron {reales.Count}: "
             + string.Join(", ", hoteles.Select(h => h.GetProperty("nombre").GetString())));
+        var deGoogleConCoordenadas = reales
+            .Where(h => h.GetProperty("fuente").GetString() == "Google Hotels"
+                && (Math.Abs(h.GetProperty("latitud").GetDouble()) > 1
+                    || Math.Abs(h.GetProperty("longitud").GetDouble()) > 1))
+            .ToList();
+        Assert.True(deGoogleConCoordenadas.Count >= 3,
+            "Los hoteles de Google deben traer coordenadas para dibujarse en el mapa; "
+            + $"solo {deGoogleConCoordenadas.Count} de {reales.Count} las tienen.");
         Assert.Contains(reales, h =>
             (h.GetProperty("nombre").GetString() ?? string.Empty).Contains("Hotel", StringComparison.OrdinalIgnoreCase));
     }
