@@ -2401,46 +2401,46 @@ export function CalculosViajeModal({
                         {disponibilidadActual?.estado === 'disponible' ? (
                           <>
                             {casetasRuta.length > 0 ? (
-                              <table className="w-full table-fixed text-left text-sm">
-                                <thead>
-                                  <tr className="border-b border-border/70 text-xs text-muted-foreground">
-                                    <th className="w-[34%] py-2 pr-2 align-bottom font-medium">Caseta</th>
-                                    <th className="w-[14%] px-1 py-2 text-right align-bottom font-medium">Km</th>
-                                    <th className="w-[28%] px-2 py-2 align-bottom font-medium">Dirección</th>
-                                    <th className="w-[24%] py-2 pl-2 text-right align-bottom font-medium">Tarifa auto</th>
-                                  </tr>
-                                </thead>
-                                <tbody>
-                                  {casetasRuta.map((plaza) => (
-                                    <tr key={`${plaza.nombre}-${plaza.km}`} className="border-b border-border/70 last:border-0">
-                                      <td className="break-words py-2.5 pr-2 align-top text-foreground">
-                                        <CasetaUbicable
-                                          nombre={plaza.nombre}
-                                          km={plaza.km}
-                                          kmTotal={disponibilidadActual.kmTotal}
-                                          extremos={{
-                                            origen: { lat: tramo.desde.punto.latitud, lng: tramo.desde.punto.longitud },
-                                            destino: { lat: tramo.hasta.punto.latitud, lng: tramo.hasta.punto.longitud },
-                                          }}
-                                        />
-                                      </td>
-                                      <td className="px-1 py-2.5 text-right align-top tabular-nums text-foreground">{plaza.km}</td>
-                                      <td className="break-words px-2 py-2.5 align-top text-foreground">{plaza.direccion}</td>
-                                      <td className="py-2.5 pl-2 text-right align-top font-medium tabular-nums text-foreground">
-                                        {plaza.costo != null ? mxn(plaza.costo) : 's/d'}
-                                      </td>
-                                    </tr>
-                                  ))}
-                                </tbody>
+                              <>
                                 {totalCasetasTramo !== null ? (
-                                  <tfoot>
-                                    <tr className="border-t-2 border-border/70 bg-muted/30">
-                                      <td className="py-2.5 pr-2 font-semibold text-foreground" colSpan={3}>Total casetas del tramo</td>
-                                      <td className="py-2.5 pl-2 text-right font-semibold tabular-nums text-foreground">{mxn(totalCasetasTramo)}</td>
-                                    </tr>
-                                  </tfoot>
+                                  <div className="flex items-center justify-between gap-3 border-y border-border/70 bg-muted/30 px-2 py-2 text-sm">
+                                    <span className="font-semibold text-foreground">Total casetas del tramo</span>
+                                    <span className="font-semibold tabular-nums text-foreground">{mxn(totalCasetasTramo)}</span>
+                                  </div>
                                 ) : null}
-                              </table>
+                                <table className="w-full table-fixed text-left text-sm">
+                                  <thead>
+                                    <tr className="border-b border-border/70 text-xs text-muted-foreground">
+                                      <th className="w-[34%] py-2 pr-2 align-bottom font-medium">Caseta</th>
+                                      <th className="w-[14%] px-1 py-2 text-right align-bottom font-medium">Km</th>
+                                      <th className="w-[28%] px-2 py-2 align-bottom font-medium">Dirección</th>
+                                      <th className="w-[24%] py-2 pl-2 text-right align-bottom font-medium">Tarifa auto</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {casetasRuta.map((plaza) => (
+                                      <tr key={`${plaza.nombre}-${plaza.km}`} className="border-b border-border/70 last:border-0">
+                                        <td className="break-words py-2.5 pr-2 align-top text-foreground">
+                                          <CasetaUbicable
+                                            nombre={plaza.nombre}
+                                            km={plaza.km}
+                                            kmTotal={disponibilidadActual.kmTotal}
+                                            extremos={{
+                                              origen: { lat: tramo.desde.punto.latitud, lng: tramo.desde.punto.longitud },
+                                              destino: { lat: tramo.hasta.punto.latitud, lng: tramo.hasta.punto.longitud },
+                                            }}
+                                          />
+                                        </td>
+                                        <td className="px-1 py-2.5 text-right align-top tabular-nums text-foreground">{plaza.km}</td>
+                                        <td className="break-words px-2 py-2.5 align-top text-foreground">{plaza.direccion}</td>
+                                        <td className="py-2.5 pl-2 text-right align-top font-medium tabular-nums text-foreground">
+                                          {plaza.costo != null ? mxn(plaza.costo) : 's/d'}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </>
                             ) : (
                               <p className="text-sm leading-relaxed text-foreground">
                                 La SCT no reporta plazas de cobro para este tramo.
