@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Send } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -138,8 +139,15 @@ export function ResumenRutaModal({
   textoAccion = 'Enviar a concentrado',
   textoEnviando = 'Enviando…',
 }: ResumenRutaModalProps) {
+  const [tramoAislado, setTramoAislado] = useState<number | null>(null);
+  const tramoAisladoActivo = tramoAislado !== null && tramoAislado < segmentos.length ? tramoAislado : null;
+  const cambiarApertura = (abierto: boolean) => {
+    if (!abierto) setTramoAislado(null);
+    onOpenChange(abierto);
+  };
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={cambiarApertura}>
       <DialogContent className="max-h-[92vh] w-[90vw] max-w-[90vw] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Resumen reconstruido</DialogTitle>
@@ -151,7 +159,13 @@ export function ResumenRutaModal({
 
         <div className="space-y-3">
           {puntos.length > 0 ? (
-            <RutaMapa puntos={puntos} segmentos={segmentos} alto={360} />
+            <RutaMapa
+              puntos={puntos}
+              segmentos={segmentos}
+              alto={360}
+              tramoAislado={tramoAisladoActivo}
+              onAislarTramo={setTramoAislado}
+            />
           ) : (
             <p className="text-sm text-muted-foreground">Todavía no hay puntos para trazar.</p>
           )}
@@ -164,16 +178,33 @@ export function ResumenRutaModal({
           <CostosDelViaje opciones={costos} comidas={comidas} nota={notaCostos} />
 
           {segmentos.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5">
-              {segmentos.map((segmento, indice) => {
-                const estilo = estiloSegmento(segmento, indice, segmentos);
-                return (
-                  <Badge key={`seg-leyenda-${indice}`} variant="outline" className="gap-1 font-normal">
-                    <span className="inline-block h-0.5 w-4" style={{ backgroundColor: estilo.color }} />
-                    {segmento.etiqueta ?? ETIQUETA_SEGMENTO[segmento.tipo]}
-                  </Badge>
-                );
-              })}
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap gap-1.5">
+                {segmentos.map((segmento, indice) => {
+                  const estilo = estiloSegmento(segmento, indice, segmentos);
+                  const activo = tramoAisladoActivo === indice;
+                  return (
+                    <button
+                      key={`seg-leyenda-${indice}`}
+                      type="button"
+                      aria-pressed={activo}
+                      title={activo ? 'Mostrar toda la ruta' : 'Mostrar solo este tramo'}
+                      className="rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      onClick={() => setTramoAislado(activo ? null : indice)}
+                    >
+                      <Badge variant={activo ? 'default' : 'outline'} className="gap-1 font-normal">
+                        <span className="inline-block h-0.5 w-4" style={{ backgroundColor: estilo.color }} />
+                        {segmento.etiqueta ?? ETIQUETA_SEGMENTO[segmento.tipo]}
+                      </Badge>
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {tramoAisladoActivo !== null
+                  ? 'Mostrando solo ese tramo. Haz clic de nuevo para ver toda la ruta.'
+                  : 'Haz clic en un tramo del mapa o en su etiqueta para aislarlo.'}
+              </p>
             </div>
           ) : null}
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip as MapTooltip, useMap } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Loader2, MapPin } from 'lucide-react';
@@ -28,12 +28,23 @@ export function RutaMapa({
   puntos,
   segmentos,
   alto = 380,
+  tramoAislado,
+  onAislarTramo,
 }: {
   puntos: PuntoMapa[];
   segmentos: SegmentoMapa[];
   alto?: number;
+  tramoAislado?: number | null;
+  onAislarTramo?: (indice: number | null) => void;
 }) {
   const ruta = useTrazoCarretera(segmentos);
+  const [aisladoLocal, setAisladoLocal] = useState<number | null>(null);
+  const aislado = tramoAislado === undefined ? aisladoLocal : tramoAislado;
+  const tramoAisladoActivo = aislado !== null && aislado < ruta.segmentos.length ? aislado : null;
+  const cambiarAislado = (indice: number | null) => {
+    if (onAislarTramo) onAislarTramo(indice);
+    else setAisladoLocal(indice);
+  };
   const centro = puntos.length > 0 ? [puntos[0].lat, puntos[0].lng] as [number, number] : [19.43, -99.13] as [number, number];
   const limites = useMemo<Limites | undefined>(() => {
     const trazo = ruta.segmentos.flatMap((s) => s.puntos);
@@ -42,6 +53,19 @@ export function RutaMapa({
     const lngs = trazo.map((p) => p[1]);
     return [[Math.min(...lats), Math.min(...lngs)], [Math.max(...lats), Math.max(...lngs)]];
   }, [ruta.segmentos]);
+  const extremosAislados = tramoAisladoActivo !== null
+    ? (() => {
+        const puntosTramo = ruta.segmentos[tramoAisladoActivo].puntos;
+        if (puntosTramo.length < 2) return null;
+        return { inicio: puntosTramo[0], fin: puntosTramo[puntosTramo.length - 1] };
+      })()
+    : null;
+  const dentroDeTramo = (punto: PuntoMapa): boolean => {
+    if (!extremosAislados) return true;
+    const cerca = (extremo: [number, number]) =>
+      Math.abs(punto.lat - extremo[0]) < 1e-4 && Math.abs(punto.lng - extremo[1]) < 1e-4;
+    return cerca(extremosAislados.inicio) || cerca(extremosAislados.fin);
+  };
 
   return (
     <div className="space-y-1.5">
@@ -64,16 +88,30 @@ export function RutaMapa({
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
           <AjustarLimites limites={limites} />
-          {ruta.segmentos.map((segmento, i) => (
-            segmento.puntos.length > 1 ? (
+          {ruta.segmentos.map((segmento, i) => {
+            if (segmento.puntos.length <= 1) return null;
+            if (tramoAisladoActivo !== null && tramoAisladoActivo !== i) return null;
+            const estilo = estiloSegmento(segmento, i, ruta.segmentos);
+            const activo = tramoAisladoActivo === i;
+            return (
               <Polyline
                 key={`seg-${segmento.tipo}-${i}`}
                 positions={segmento.puntos}
-                pathOptions={estiloSegmento(segmento, i, ruta.segmentos)}
+                pathOptions={{
+                  ...estilo,
+                  weight: activo ? estilo.weight + 2 : estilo.weight,
+                  opacity: tramoAisladoActivo !== null ? 1 : estilo.opacity,
+                }}
+                eventHandlers={{
+                  click: (evento) => {
+                    evento.originalEvent?.stopPropagation();
+                    cambiarAislado(activo ? null : i);
+                  },
+                }}
               />
-            ) : null
-          ))}
-          {puntos.map((p, i) => (
+            );
+          })}
+          {puntos.map((p, i) => dentroDeTramo(p) ? (
             <CircleMarker
               key={`${p.lat}-${p.lng}-${i}`}
               center={[p.lat, p.lng]}
@@ -84,9 +122,14 @@ export function RutaMapa({
                 {i + 1}. {p.nombre}
               </MapTooltip>
             </CircleMarker>
-          ))}
+          ) : null)}
         </MapContainer>
       </div>
+      {tramoAisladoActivo !== null ? (
+        <p role="status" className="text-xs text-muted-foreground">
+          Mostrando solo un tramo. Haz clic de nuevo en la línea para ver toda la ruta.
+        </p>
+      ) : null}
       {ruta.trazando ? (
         <p role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
