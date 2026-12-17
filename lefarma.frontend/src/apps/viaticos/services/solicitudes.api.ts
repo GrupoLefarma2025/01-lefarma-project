@@ -7,7 +7,9 @@ import type {
   DeteccionPrecioResponse,
   DeteccionPrecioPreviewPayload,
   DeteccionPrecioPreviewResponse,
+  FiltroTodasSolicitudes,
   OpcionCotizacion,
+  PaginaSolicitudes,
   PrecioRealPayload,
   Solicitud,
   SolicitudDesdeEducacionMedicaResponse,
@@ -99,6 +101,8 @@ export const solicitudesApi = {
     API.get<ApiResponse<SolicitudOrigenEmResumen[]>>(`${BASE}/por-ruta/${idRuta}`),
   misSolicitudes: (opciones?: { todas?: boolean }) =>
     API.get<ApiResponse<Solicitud[]>>(`${BASE}/mis${opciones?.todas ? '?todas=true' : ''}`),
+  todas: (filtro: FiltroTodasSolicitudes, signal?: AbortSignal) =>
+    API.get<ApiResponse<PaginaSolicitudes>>(`${BASE}/todas`, { params: filtro, signal }),
   porAutorizar: () => API.get<ApiResponse<Solicitud[]>>(`${BASE}/por-autorizar`),
   autorizadas: () => API.get<ApiResponse<Solicitud[]>>(`${BASE}/autorizadas`),
   gerenciaSugerida: () =>

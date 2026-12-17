@@ -64,6 +64,24 @@ export interface Solicitud {
   nombre_creador?: string | null;
 }
 
+export interface FiltroTodasSolicitudes {
+  pagina: number;
+  tamano: number;
+  buscar?: string;
+  estado?: string;
+  transporte?: string;
+  desde?: string;
+  hasta?: string;
+}
+
+export interface PaginaSolicitudes {
+  items: Solicitud[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
 export interface CasetaCalculada {
   nombre: string;
   km: number;

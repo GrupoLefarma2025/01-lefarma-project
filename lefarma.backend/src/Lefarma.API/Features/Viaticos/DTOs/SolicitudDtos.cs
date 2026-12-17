@@ -3,6 +3,17 @@ using System.Text.Json.Serialization;
 
 namespace Lefarma.API.Features.Viaticos.DTOs;
 
+public class FiltroSolicitudesRequest
+{
+    public int Pagina { get; set; } = 1;
+    public int Tamano { get; set; } = 10;
+    public string? Buscar { get; set; }
+    public string? Estado { get; set; }
+    public string? Transporte { get; set; }
+    public DateOnly? Desde { get; set; }
+    public DateOnly? Hasta { get; set; }
+}
+
 public class CrearSolicitudRequest
 {
     [JsonPropertyName("gerencia")]

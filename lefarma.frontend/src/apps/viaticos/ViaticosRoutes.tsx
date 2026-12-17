@@ -16,6 +16,9 @@ const SolicitudPage = lazy(() =>
 const MisViajesPage = lazy(() =>
   import('./pages/mis-viajes/MisViajesPage').then((m) => ({ default: m.MisViajesPage }))
 );
+const TodosLosViajesPage = lazy(() =>
+  import('./pages/todos/TodosLosViajesPage').then((m) => ({ default: m.TodosLosViajesPage }))
+);
 const AutorizacionesPage = lazy(() =>
   import('./pages/autorizaciones/AutorizacionesPage').then((m) => ({ default: m.AutorizacionesPage }))
 );
@@ -50,6 +53,11 @@ export function ViaticosRoutes({ variant, loginPath }: SubtreeRoutesProps) {
         <Route path="solicitud" element={<SolicitudPage />} />
         <Route path="solicitud/:id" element={<SolicitudPage />} />
         <Route path="mis-viajes" element={<MisViajesPage />} />
+        <Route path="todos" element={
+          <PermissionGuard blockedPath={bloqueado} require="viaticos.ver_todos">
+            <TodosLosViajesPage />
+          </PermissionGuard>
+        } />
         <Route path="autorizaciones" element={
           <PermissionGuard blockedPath={bloqueado} require="viaticos.autorizar">
             <AutorizacionesPage />

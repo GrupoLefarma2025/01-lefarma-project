@@ -1,4 +1,4 @@
-import { ClipboardCheck, ClipboardList, Luggage, Plane, Settings } from 'lucide-react';
+import { ClipboardCheck, ClipboardList, Luggage, Plane, Settings, TableProperties } from 'lucide-react';
 import type { SidebarMenuItemConfig } from '@/components/layout/sidebar-types';
 
 export const viaticosMenuItems: SidebarMenuItemConfig[] = [
@@ -11,6 +11,12 @@ export const viaticosMenuItems: SidebarMenuItemConfig[] = [
     title: 'Mis viajes',
     icon: Luggage,
     path: '/viaticos/mis-viajes',
+  },
+  {
+    title: 'Todos los viajes',
+    icon: TableProperties,
+    path: '/viaticos/todos',
+    permission: { require: 'viaticos.ver_todos' },
   },
   {
     title: 'Autorizaciones',

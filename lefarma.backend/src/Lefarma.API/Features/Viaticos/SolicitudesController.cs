@@ -596,6 +596,94 @@ public class SolicitudesController : ControllerBase
         });
     }
 
+    [HttpGet("solicitudes/todas")]
+    [SwaggerOperation(
+        Summary = "Todos los viajes, con filtros y paginación",
+        Description = "Lista las solicitudes activas de todos los usuarios, en cualquier estado, de la más nueva " +
+                      "a la más antigua. Filtra y pagina en el servidor. Exige viaticos.ver_todos.")]
+    [SwaggerResponse(200, "Página de solicitudes", typeof(ApiResponse<PagedResult<SolicitudDto>>))]
+    [SwaggerResponse(401, "Sin token")]
+    [SwaggerResponse(403, "Sin permiso viaticos.ver_todos")]
+    public async Task<IActionResult> Todas([FromQuery] FiltroSolicitudesRequest filtro, CancellationToken ct = default)
+    {
+        if (!User.TienePermiso(Permissions.Viaticos.VerTodos))
+        {
+            return StatusCode(403, new ApiResponse<object>
+            {
+                Success = false,
+                Message = $"No tiene permiso para ver los viajes de todos los usuarios ({Permissions.Viaticos.VerTodos}).",
+                Data = null
+            });
+        }
+
+        var pagina = Math.Max(1, filtro.Pagina);
+        var tamano = Math.Clamp(filtro.Tamano, 1, 100);
+        var consulta = _context.Solicitudes.AsNoTracking().Where(s => s.Activo);
+
+        if (!string.IsNullOrWhiteSpace(filtro.Estado))
+        {
+            consulta = consulta.Where(s => s.Estado == filtro.Estado);
+        }
+        if (filtro.Transporte == "propio")
+        {
+            consulta = consulta.Where(s => ApplicationDbContext.ValorJson(s.DatosJson, "$.transporte.modo") == "propio");
+        }
+        else if (filtro.Transporte == "solicitado")
+        {
+            consulta = consulta.Where(s => (ApplicationDbContext.ValorJson(s.DatosJson, "$.transporte.modo") ?? "") != "propio");
+        }
+        if (filtro.Desde is { } desde)
+        {
+            var inicio = desde.ToDateTime(TimeOnly.MinValue);
+            consulta = consulta.Where(s => s.FechaCreacion >= inicio);
+        }
+        if (filtro.Hasta is { } hasta && hasta < DateOnly.MaxValue)
+        {
+            var fin = hasta.AddDays(1).ToDateTime(TimeOnly.MinValue);
+            consulta = consulta.Where(s => s.FechaCreacion < fin);
+        }
+        var buscar = filtro.Buscar?.Trim();
+        if (!string.IsNullOrEmpty(buscar))
+        {
+            consulta = consulta.Where(s =>
+                s.Folio!.Contains(buscar)
+                || s.PersonaSolicitante!.Contains(buscar)
+                || s.PersonaViajera!.Contains(buscar)
+                || s.Gerencia.Contains(buscar)
+                || ApplicationDbContext.ValorJson(s.DatosJson, "$.destino")!.Contains(buscar)
+                || ApplicationDbContext.ValorJson(s.DatosJson, "$.destinos[0].punto.nombre")!.Contains(buscar));
+        }
+
+        var total = await consulta.CountAsync(ct);
+        var filas = await consulta
+            .OrderByDescending(s => s.FechaCreacion)
+            .ThenByDescending(s => s.IdSolicitud)
+            .Skip((int)Math.Min((long)(pagina - 1) * tamano, int.MaxValue))
+            .Take(tamano)
+            .Include(s => s.Opciones)
+            .ToListAsync(ct);
+        var directorio = await DirectorioDeCreadoresAsync(filas, ct);
+
+        return Ok(new ApiResponse<PagedResult<SolicitudDto>>
+        {
+            Success = true,
+            Message = "Viajes obtenidos.",
+            Data = new PagedResult<SolicitudDto>
+            {
+                Items = filas
+                    .Select(s => MapearDto(
+                        s,
+                        opciones: true,
+                        eventos: false,
+                        nombreCreador: NombreDesdeDirectorio(directorio, s.IdUsuarioCreacion)))
+                    .ToList(),
+                TotalCount = total,
+                Page = pagina,
+                PageSize = tamano
+            }
+        });
+    }
+
     [HttpGet("solicitudes/por-autorizar")]
     [SwaggerOperation(
         Summary = "Solicitudes pendientes de autorizar",

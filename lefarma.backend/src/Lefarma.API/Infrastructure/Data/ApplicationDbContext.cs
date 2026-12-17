@@ -183,10 +183,14 @@ public class ApplicationDbContext : DbContext
         public DbSet<Comprobante> Comprobantes { get; set; }
         public DbSet<ComprobantePartida> ComprobantesPartidas { get; set; }
 
+        public static string? ValorJson(string json, string ruta) =>
+            throw new InvalidOperationException("ValorJson solo se usa dentro de consultas SQL.");
+
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
 
+            modelBuilder.HasDbFunction(() => ValorJson(default!, default!)).HasName("JSON_VALUE").IsBuiltIn();
             modelBuilder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());
 
             modelBuilder.Entity<OrdenCompra>()
