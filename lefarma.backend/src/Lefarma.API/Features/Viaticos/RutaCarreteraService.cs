@@ -12,11 +12,18 @@ public static class RutaCarreteraService
     public const double VelocidadMediaKmH = 70.0;
     private const int MaximoPuntos = 1200;
 
-    private static readonly (string Nombre, string Url)[] Servidores =
+    private static readonly (string Nombre, string Url)[] ServidoresPublicos =
     [
         ("OSRM/OpenStreetMap", "https://router.project-osrm.org/route/v1/driving/"),
         ("OSRM/FOSSGIS", "https://routing.openstreetmap.de/routed-car/route/v1/driving/"),
     ];
+
+    private static (string Nombre, string Url)[] _servidores = ServidoresPublicos;
+
+    public static void Configurar(string? urlPropia) =>
+        _servidores = string.IsNullOrWhiteSpace(urlPropia)
+            ? ServidoresPublicos
+            : [("OSRM/propio", $"{urlPropia.Trim().TrimEnd('/')}/route/v1/driving/"), .. ServidoresPublicos];
 
     public static async Task<RutaCarretera?> ObtenerAsync(HttpClient http, IMemoryCache cache,
         double latO, double lonO, double latD, double lonD, CancellationToken ct)
@@ -26,7 +33,7 @@ public static class RutaCarreteraService
         var clave = $"ruta-carretera:{coordenadas}";
         if (cache.TryGetValue(clave, out RutaCarretera? guardada) && guardada is not null) return guardada;
 
-        foreach (var (nombre, url) in Servidores)
+        foreach (var (nombre, url) in _servidores)
         {
             try
             {

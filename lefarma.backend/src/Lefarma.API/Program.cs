@@ -642,6 +642,8 @@ builder.WebHost.ConfigureKestrel(options =>
 
 var app = builder.Build();
 
+Lefarma.API.Features.Viaticos.RutaCarreteraService.Configurar(app.Configuration["RutasCarretera:Url"]);
+
 var pathBase = builder.Configuration["AppSettings:PathBase"];
 if (!string.IsNullOrEmpty(pathBase))
 {
