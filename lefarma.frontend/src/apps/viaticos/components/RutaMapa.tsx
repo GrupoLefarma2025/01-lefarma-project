@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
   COLOR_POR_TIPO,
-  ESTILO_SEGMENTO,
+  estiloSegmento,
   type PuntoMapa,
   type SegmentoMapa,
 } from './rutaMapa.types';
@@ -69,7 +69,7 @@ export function RutaMapa({
               <Polyline
                 key={`seg-${segmento.tipo}-${i}`}
                 positions={segmento.puntos}
-                pathOptions={ESTILO_SEGMENTO[segmento.tipo]}
+                pathOptions={estiloSegmento(segmento, i, ruta.segmentos)}
               />
             ) : null
           ))}

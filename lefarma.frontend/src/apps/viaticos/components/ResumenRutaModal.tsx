@@ -7,8 +7,8 @@ import { RutaPorTramos } from './RutaPorTramos';
 import {
   ETIQUETA_SEGMENTO,
   ETIQUETA_TIPO,
-  ESTILO_SEGMENTO,
   COLOR_POR_TIPO,
+  estiloSegmento,
   type PuntoMapa,
   type SegmentoMapa,
   type TipoPuntoMapa,
@@ -138,8 +138,6 @@ export function ResumenRutaModal({
   textoAccion = 'Enviar a concentrado',
   textoEnviando = 'Enviando…',
 }: ResumenRutaModalProps) {
-  const tiposSegmento = Array.from(new Set(segmentos.map((s) => s.tipo)));
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[92vh] w-[90vw] max-w-[90vw] overflow-y-auto">
@@ -165,20 +163,17 @@ export function ResumenRutaModal({
 
           <CostosDelViaje opciones={costos} comidas={comidas} nota={notaCostos} />
 
-          {tiposSegmento.length > 0 ? (
+          {segmentos.length > 0 ? (
             <div className="flex flex-wrap gap-1.5">
-              {tiposSegmento.map((tipo) => (
-                <Badge key={`seg-leyenda-${tipo}`} variant="outline" className="gap-1 font-normal">
-                  <span
-                    className="inline-block h-0.5 w-4"
-                    style={{
-                      backgroundColor: ESTILO_SEGMENTO[tipo].color,
-                      borderTop: ESTILO_SEGMENTO[tipo].dashArray ? `2px dashed ${ESTILO_SEGMENTO[tipo].color}` : undefined,
-                    }}
-                  />
-                  {ETIQUETA_SEGMENTO[tipo]}
-                </Badge>
-              ))}
+              {segmentos.map((segmento, indice) => {
+                const estilo = estiloSegmento(segmento, indice, segmentos);
+                return (
+                  <Badge key={`seg-leyenda-${indice}`} variant="outline" className="gap-1 font-normal">
+                    <span className="inline-block h-0.5 w-4" style={{ backgroundColor: estilo.color }} />
+                    {segmento.etiqueta ?? ETIQUETA_SEGMENTO[segmento.tipo]}
+                  </Badge>
+                );
+              })}
             </div>
           ) : null}
 
