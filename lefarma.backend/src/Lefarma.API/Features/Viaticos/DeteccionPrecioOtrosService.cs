@@ -102,11 +102,16 @@ public sealed class DeteccionPrecioOtrosService : IDeteccionPrecioOtrosService
                 : resultadoCombinado;
         }
 
+        var sinPlaywright = string.Equals(playwright.Error, "no está disponible detectar-pagina.mjs",
+            StringComparison.OrdinalIgnoreCase);
+        var error = sinPlaywright
+            ? firecrawl.Error ?? "No se pudo consultar el precio automáticamente."
+            : $"Playwright: {playwright.Error}. Firecrawl: {firecrawl.Error}.";
         return new DeteccionPrecioResult
         {
             Ok = false,
             Bloqueado = playwright.Bloqueado || firecrawl.Bloqueado,
-            Error = $"Playwright: {playwright.Error}. Firecrawl: {firecrawl.Error}.",
+            Error = error,
             Opciones = firecrawl.Opciones,
         };
     }
@@ -303,7 +308,7 @@ public sealed class DeteccionPrecioOtrosService : IDeteccionPrecioOtrosService
         if (string.IsNullOrWhiteSpace(_settings.FirecrawlBaseUrl)
             || string.IsNullOrWhiteSpace(_settings.FirecrawlApiKey))
         {
-            return ResultadoFuente.Fallo("Firecrawl no está configurado.");
+            return ResultadoFuente.Fallo("La detección automática de precios no está configurada.");
         }
 
         try
@@ -315,40 +320,64 @@ public sealed class DeteccionPrecioOtrosService : IDeteccionPrecioOtrosService
                 HttpMethod.Post,
                 $"{_settings.FirecrawlBaseUrl.TrimEnd('/')}/v2/scrape");
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _settings.FirecrawlApiKey.Trim());
-            request.Content = JsonContent.Create(new
+            var payload = new Dictionary<string, object>
             {
-                url,
-                formats = capturar ? new[] { "markdown", "screenshot" } : new[] { "markdown" },
-                onlyMainContent = false,
-            });
+                ["url"] = url,
+                ["formats"] = capturar ? new[] { "markdown", "screenshot" } : new[] { "markdown" },
+                ["onlyMainContent"] = false,
+            };
+            if (capturar) payload["maxAge"] = 0;
+            request.Content = JsonContent.Create(payload);
 
             using var respuesta = await cliente.SendAsync(request, cts.Token);
             var cuerpo = await respuesta.Content.ReadAsStringAsync(cts.Token);
             if (!respuesta.IsSuccessStatusCode)
-                return ResultadoFuente.Fallo($"Firecrawl {respuesta.StatusCode}: {Recortar(cuerpo, 200)}");
+            {
+                _logger.LogWarning("Firecrawl respondió {Status} para {Url}: {Cuerpo}",
+                    (int)respuesta.StatusCode, url, Recortar(cuerpo, 200));
+                return ResultadoFuente.Fallo("No se pudo consultar la página del precio.");
+            }
 
             using var doc = JsonDocument.Parse(cuerpo);
             var raiz = doc.RootElement;
             if (!raiz.TryGetProperty("success", out var success) || success.ValueKind != JsonValueKind.True
                 || !raiz.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object)
             {
-                return ResultadoFuente.Fallo($"Firecrawl sin datos: {Recortar(cuerpo, 200)}");
+                _logger.LogWarning("Firecrawl sin datos para {Url}: {Cuerpo}", url, Recortar(cuerpo, 200));
+                return ResultadoFuente.Fallo("No se pudo consultar la página del precio.");
             }
 
             var markdown = data.TryGetProperty("markdown", out var md) && md.ValueKind == JsonValueKind.String
                 ? md.GetString()
                 : null;
             if (string.IsNullOrWhiteSpace(markdown))
-                return ResultadoFuente.Fallo("Firecrawl no devolvió markdown.");
-
-            var ruta = capturar ? GuardarCaptura(data, nombre) : null;
-            if (capturar && ruta is null)
-                return ResultadoFuente.Fallo("Firecrawl no devolvió una captura utilizable.");
+                return ResultadoFuente.Fallo("No se pudo leer el contenido de la página.");
 
             var opciones = tipo == "hotel"
                 ? HotelesParser.ParsearMarkdown(markdown, objetivo, noches)
                 : AutobusesParser.ParsearMarkdown(markdown, objetivo, fecha, deadline, minutosTaxi);
-            if (opciones.Count == 0) return ResultadoFuente.Fallo("no se reconoció el precio en el markdown.");
+            if (opciones.Count == 0)
+            {
+                if (tipo == "hotel"
+                    && (markdown.Contains("con esta propiedad", StringComparison.OrdinalIgnoreCase)
+                        || markdown.Contains("Buscar hoteles con precios en Google", StringComparison.OrdinalIgnoreCase)
+                        || markdown.Contains("Llama por teléfono o visita el sitio web", StringComparison.OrdinalIgnoreCase)))
+                {
+                    return ResultadoFuente.Fallo(
+                        "Google Hotels no muestra tarifas para este hotel en esas fechas. Elige otro hotel o captura el precio manualmente.");
+                }
+                return ResultadoFuente.Fallo(tipo == "hotel"
+                    ? "No se encontró el precio del hotel en la página."
+                    : "No se reconoció el precio en la página.");
+            }
+
+            var ruta = capturar ? GuardarCaptura(data, nombre) : null;
+            if (capturar && ruta is null)
+            {
+                _logger.LogWarning(
+                    "Firecrawl devolvió precio para {Url} pero la captura no se pudo guardar; se conserva el precio.",
+                    url);
+            }
 
             return new ResultadoFuente
             {
@@ -360,12 +389,12 @@ public sealed class DeteccionPrecioOtrosService : IDeteccionPrecioOtrosService
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            return ResultadoFuente.Fallo("Firecrawl excedió el tiempo máximo.");
+            return ResultadoFuente.Fallo("La consulta del precio tardó demasiado. Intenta de nuevo.");
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Firecrawl falló para {Url}", url);
-            return ResultadoFuente.Fallo(Recortar(ex.Message, 200));
+            return ResultadoFuente.Fallo("No se pudo consultar la página del precio.");
         }
     }
 
