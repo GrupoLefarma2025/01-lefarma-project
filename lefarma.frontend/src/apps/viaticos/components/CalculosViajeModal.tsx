@@ -2060,12 +2060,14 @@ export function CalculosViajeModal({
                   <span className="font-medium">{hotel.nombre ?? hotel.lugar}</span>
                   <span className="text-muted-foreground"> · {hotel.ciudad} · {fechaCorta(hotel.checkIn) ?? hotel.checkIn} a {fechaCorta(hotel.checkOut) ?? hotel.checkOut} · {hotel.noches} noche(s)</span>
                   <span className="block text-muted-foreground">
-                    {!hotelTieneCoordenadas(hotel)
-                      ? 'Referencia de precio sin ubicación exacta · '
-                      : hotel.distanciaKm !== undefined
+                    {hotelTieneCoordenadas(hotel)
+                      ? hotel.distanciaKm !== undefined
                         ? hotel.distanciaKm > 0
                           ? `${hotel.distanciaKm.toFixed(1)} km de ${buscarCercaDe} · `
                           : `En ${buscarCercaDe} · `
+                        : ''
+                      : hotel.fuente.includes('tabulador') || (hotel.nombre ?? '').includes('(referencia)')
+                        ? 'Referencia de precio sin ubicación exacta · '
                         : ''}
                     {(() => {
                       const distanciaTerminal = distanciaHotelTerminal(hotel);

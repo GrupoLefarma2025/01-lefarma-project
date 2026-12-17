@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Options;
 using Swashbuckle.AspNetCore.Annotations;
 
 namespace Lefarma.API.Features.Viaticos;
@@ -18,12 +19,15 @@ public class CostosRutaController : ControllerBase
     private readonly IHttpClientFactory _http;
     private readonly IMemoryCache _cache;
     private readonly ApplicationDbContext _context;
+    private readonly DeteccionPrecioSettings _deteccion;
 
-    public CostosRutaController(IHttpClientFactory http, IMemoryCache cache, ApplicationDbContext context)
+    public CostosRutaController(IHttpClientFactory http, IMemoryCache cache, ApplicationDbContext context,
+        IOptions<DeteccionPrecioSettings> deteccion)
     {
         _http = http;
         _cache = cache;
         _context = context;
+        _deteccion = deteccion.Value;
     }
 
     [HttpPost("costos-ruta/calcular")]
@@ -39,7 +43,7 @@ public class CostosRutaController : ControllerBase
             var client = CrearCliente();
             await ConfiguracionViaticosService.ActualizarAsync(_context, _cache, ct);
             var municipios = await MunicipiosAsync(ct);
-            var resultado = await CalculoCostosRuta.CalcularAsync(request, client, _cache, ct, municipios);
+            var resultado = await CalculoCostosRuta.CalcularAsync(request, client, _cache, ct, municipios, _deteccion);
             return Ok(new ApiResponse<CostosRutaResponse>
             {
                 Success = true,

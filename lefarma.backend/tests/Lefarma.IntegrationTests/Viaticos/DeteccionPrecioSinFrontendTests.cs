@@ -38,9 +38,11 @@ public sealed class DeteccionPrecioSinFrontendTests : IClassFixture<DeteccionPre
         }
     }
 
-    public sealed class ServidorPublicado : WebApplicationFactory<Program>
+    public class ServidorPublicado : WebApplicationFactory<Program>
     {
         public string Raiz { get; } = Path.Combine(Path.GetTempPath(), $"lefarma-publicado-{Guid.NewGuid():N}");
+
+        protected virtual bool ConFirecrawl => false;
 
         public ServidorPublicado()
         {
@@ -63,11 +65,14 @@ public sealed class DeteccionPrecioSinFrontendTests : IClassFixture<DeteccionPre
                     })
                     .AddScheme<AuthenticationSchemeOptions, SolicitanteAuthHandler>(
                         SolicitanteAuthHandler.Esquema, _ => { });
-                servicios.PostConfigure<DeteccionPrecioSettings>(o =>
+                if (!ConFirecrawl)
                 {
-                    o.ScriptPath = "";
-                    o.FirecrawlBaseUrl = "";
-                });
+                    servicios.PostConfigure<DeteccionPrecioSettings>(o =>
+                    {
+                        o.ScriptPath = "";
+                        o.FirecrawlBaseUrl = "";
+                    });
+                }
             });
         }
 

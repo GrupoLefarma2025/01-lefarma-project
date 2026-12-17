@@ -257,61 +257,81 @@ private static (string? Key, double Dist) SnapCiudad(double lat, double lon)
     }
 
     public static async Task<List<HotelCercano>> BuscarHotelesCercanosAsync(HttpClient http, IMemoryCache cache,
-        double lat, double lon, CancellationToken ct)
+        double lat, double lon, CancellationToken ct,
+        string? ciudad = null, string? checkIn = null, string? checkOut = null,
+        DeteccionPrecioSettings? deteccion = null)
     {
         var deGoogle = await GooglePlacesService.BuscarHotelesAsync(http, cache, lat, lon, ct);
         if (deGoogle is not null && deGoogle.Count > 0) return deGoogle;
 
-        var key = $"costos-hoteles-v6:{Math.Round(lat, 3)},{Math.Round(lon, 3)}";
+        var key = $"costos-hoteles-v7:{Math.Round(lat, 3)},{Math.Round(lon, 3)}";
         if (cache.TryGetValue(key, out List<HotelCercano>? cached) && cached is not null)
             return cached;
 
+        var hoteles = new List<HotelCercano>();
         foreach (var grados in new[] { 0.05, 0.2 })
         {
             if (grados > 0.05) await Task.Delay(TimeSpan.FromSeconds(1), ct);
             var porNominatim = await BuscarHotelesNominatimAsync(http, lat, lon, grados, ct);
             if (porNominatim.Count == 0) continue;
-            cache.Set(key, porNominatim, TimeSpan.FromHours(6));
-            return porNominatim;
+            hoteles = porNominatim;
+            break;
         }
 
-        var q = $"[out:json][timeout:10];(nwr(around:20000,{lat},{lon})[\"tourism\"=\"hotel\"];);out center 60;";
-        foreach (var instancia in OverpassInstancias)
+        if (hoteles.Count == 0)
         {
-            try
+            var q = $"[out:json][timeout:10];(nwr(around:20000,{lat},{lon})[\"tourism\"=\"hotel\"];);out center 60;";
+            foreach (var instancia in OverpassInstancias)
             {
-                using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                cts.CancelAfter(TimeSpan.FromSeconds(8));
-                var t = cts.Token;
-                var url = instancia + "?data=" + Uri.EscapeDataString(q);
-                using var res = await http.GetAsync(url, t);
-                if (!res.IsSuccessStatusCode) continue;
-                using var doc = await JsonDocument.ParseAsync(await res.Content.ReadAsStreamAsync(t), cancellationToken: t);
-                var out_ = new List<HotelCercano>();
-                foreach (var el in doc.RootElement.GetProperty("elements").EnumerateArray())
+                try
                 {
-                    var hlat = Coordenada(el, "lat");
-                    var hlon = Coordenada(el, "lon");
-                    if (double.IsNaN(hlat) || double.IsNaN(hlon))
+                    using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    cts.CancelAfter(TimeSpan.FromSeconds(8));
+                    var t = cts.Token;
+                    var url = instancia + "?data=" + Uri.EscapeDataString(q);
+                    using var res = await http.GetAsync(url, t);
+                    if (!res.IsSuccessStatusCode) continue;
+                    using var doc = await JsonDocument.ParseAsync(await res.Content.ReadAsStreamAsync(t), cancellationToken: t);
+                    var out_ = new List<HotelCercano>();
+                    foreach (var el in doc.RootElement.GetProperty("elements").EnumerateArray())
                     {
-                        if (!el.TryGetProperty("center", out var center)) continue;
-                        hlat = Coordenada(center, "lat");
-                        hlon = Coordenada(center, "lon");
-                        if (double.IsNaN(hlat) || double.IsNaN(hlon)) continue;
+                        var hlat = Coordenada(el, "lat");
+                        var hlon = Coordenada(el, "lon");
+                        if (double.IsNaN(hlat) || double.IsNaN(hlon))
+                        {
+                            if (!el.TryGetProperty("center", out var center)) continue;
+                            hlat = Coordenada(center, "lat");
+                            hlon = Coordenada(center, "lon");
+                            if (double.IsNaN(hlat) || double.IsNaN(hlon)) continue;
+                        }
+                        var nombre = el.TryGetProperty("tags", out var tags) && tags.TryGetProperty("name", out var nm)
+                            ? nm.GetString() ?? "Hotel" : "Hotel";
+                        out_.Add(new HotelCercano(nombre, HaversineKm(lat, lon, hlat, hlon), "OpenStreetMap/Overpass", null, null, null, null, hlat, hlon));
                     }
-                    var nombre = el.TryGetProperty("tags", out var tags) && tags.TryGetProperty("name", out var nm)
-                        ? nm.GetString() ?? "Hotel" : "Hotel";
-                    out_.Add(new HotelCercano(nombre, HaversineKm(lat, lon, hlat, hlon), "OpenStreetMap/Overpass", null, null, null, null, hlat, hlon));
+                    hoteles = out_.OrderBy(h => h.DistKm).Take(5).ToList();
+                    break;
                 }
-                var ordered = out_.OrderBy(h => h.DistKm).Take(5).ToList();
-                cache.Set(key, ordered, TimeSpan.FromHours(6));
-                return ordered;
-            }
-            catch
-            {
+                catch
+                {
+                }
             }
         }
-        return [];
+
+        if (hoteles.Count < 8 && !string.IsNullOrWhiteSpace(ciudad)
+            && !string.IsNullOrWhiteSpace(checkIn) && !string.IsNullOrWhiteSpace(checkOut))
+        {
+            var deGoogleHotels = await HotelesGoogleService.BuscarAsync(
+                http, deteccion, ciudad!, checkIn!, checkOut!, ct);
+            foreach (var hotel in deGoogleHotels)
+            {
+                var clave = HotelesGoogleService.ClaveNombre(hotel.Nombre);
+                if (hoteles.Any(h => HotelesGoogleService.ClaveNombre(h.Nombre) == clave)) continue;
+                hoteles.Add(hotel);
+            }
+        }
+
+        if (hoteles.Count > 0) cache.Set(key, hoteles, TimeSpan.FromHours(6));
+        return hoteles;
     }
 
     private static async Task<List<HotelCercano>> BuscarHotelesNominatimAsync(HttpClient http,
@@ -1175,7 +1195,8 @@ private const string PrimeraPlusApiBase = "https://one-api.primeraplus.com.mx/ap
 
 public static async Task<CostosRutaResponse> CalcularAsync(CostosRutaRequest request, HttpClient http,
         IMemoryCache cache, CancellationToken ct = default,
-        IReadOnlyList<MunicipioCercano>? municipios = null)
+        IReadOnlyList<MunicipioCercano>? municipios = null,
+        DeteccionPrecioSettings? deteccion = null)
     {
         if (request.Personas is null || request.Personas.Count == 0)
             throw new ArgumentException("Manda 'personas' con al menos 1 persona.");
@@ -1222,7 +1243,7 @@ public static async Task<CostosRutaResponse> CalcularAsync(CostosRutaRequest req
             if (tramos.Any(t => t.Opciones.Count > 0 && t.Opciones.All(o => o.Late || o.SaleAntes)))
                 incumplimientos.Add("Con tu horario, algún tramo no tiene alternativa viable (todas llegan tarde o salen antes de que puedas tomarlas).");
 
-            var hoteles = await HotelesAsync(norm, i, prop, tramos, opciones.CalcularHoteles, http, cache, ct, incumplimientos, municipios);
+            var hoteles = await HotelesAsync(norm, i, prop, tramos, opciones.CalcularHoteles, http, cache, ct, incumplimientos, municipios, deteccion);
             var resultado = new CostosRutaResultado
             {
                 Nombre = norm.Nombre,
@@ -1877,7 +1898,8 @@ private static async Task<double> HorasManejoAsync(HttpClient http, IMemoryCache
 
 private static async Task<List<CostosRutaHotel>> HotelesAsync(PersonaNorm norm, int ixP, List<LugarNorm> prop,
         List<TramoCalc> tramos, bool calcular, HttpClient http, IMemoryCache cache, CancellationToken ct,
-        List<string> incumplimientos, IReadOnlyList<MunicipioCercano>? municipios = null)
+        List<string> incumplimientos, IReadOnlyList<MunicipioCercano>? municipios = null,
+        DeteccionPrecioSettings? deteccion = null)
     {
         var propuestos = new List<CostosRutaHotel>();
         for (var idx = 0; idx < prop.Count; idx++)
@@ -1934,8 +1956,9 @@ private static async Task<List<CostosRutaHotel>> HotelesAsync(PersonaNorm norm, 
                 Link = link($"hoteles en {ciudadBusqueda}"),
                 LinkReserva = reserva,
             });
-            var reales = await BuscarHotelesCercanosAsync(http, cache, nl.Lat, nl.Lon, ct);
-            foreach (var h in reales.Take(5))
+            var reales = await BuscarHotelesCercanosAsync(http, cache, nl.Lat, nl.Lon, ct,
+                ciudadBusqueda, ci, co, deteccion);
+            foreach (var h in reales.Take(10))
                 propuestos.Add(new CostosRutaHotel
                 {
                     Lugar = nl.Nombre, Nombre = h.Nombre,
@@ -1953,10 +1976,10 @@ private static async Task<List<CostosRutaHotel>> HotelesAsync(PersonaNorm norm, 
                     TipoPrecio = "referencia_tabulador",
                     Disponibilidad = "consultar",
                     DisponibilidadDetalle = "Ver disponibilidad en Google Hotels",
-                    Link = link(NombrePareceHotel(h.Nombre)
+                    Link = h.Link ?? link(NombrePareceHotel(h.Nombre)
                         ? $"{h.Nombre}, {ciudadBusqueda}"
                         : $"hoteles en {ciudadBusqueda}"),
-                    LinkMapa = h.Link,
+                    LinkMapa = h.Fuente == "Google Hotels" ? null : h.Link,
                     LinkReserva = reserva,
                 });
         }
