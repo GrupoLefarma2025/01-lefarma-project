@@ -12,18 +12,28 @@ public static class HotelesGoogleService
 {
     private const string Fuente = "Google Hotels";
     private const int MaximoHoteles = 12;
+    private const int Intentos = 3;
 
     private static readonly Regex EnlaceDetalle = new(
-        @"^\[Ver detalles\]\((https://www\.google\.com/travel/hotels/entity/[^)]+)\)",
+        @"^\[Ver (?:detalles|precios)\]\((https://www\.google\.com/travel/hotels/entity/[^)]+\))?",
         RegexOptions.Compiled);
 
     private static readonly Regex Calificacion = new(
         @"^(\d(?:\.\d)?)\s*\((\d[\d,]*)\)$",
         RegexOptions.Compiled);
 
+    private static readonly Regex AlojamientoParticular = new(
+        @"\b(?:apartamento|departamento|apartment|bedroom)\b",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
     private static readonly Regex CoordenadaHotel = new(
         @"\[null,""([^""]{2,160})"",\[\[(-?\d{1,3}\.\d{4,}),(-?\d{1,3}\.\d{4,})\]",
         RegexOptions.Compiled);
+
+    public static bool Configurado(DeteccionPrecioSettings? settings) =>
+        settings is not null
+        && !string.IsNullOrWhiteSpace(settings.FirecrawlBaseUrl)
+        && !string.IsNullOrWhiteSpace(settings.FirecrawlApiKey);
 
     public static async Task<List<HotelCercano>> BuscarAsync(
         HttpClient http,
@@ -35,12 +45,30 @@ public static class HotelesGoogleService
         double lon,
         CancellationToken ct)
     {
-        if (settings is null
-            || string.IsNullOrWhiteSpace(settings.FirecrawlBaseUrl)
-            || string.IsNullOrWhiteSpace(settings.FirecrawlApiKey)
-            || string.IsNullOrWhiteSpace(ciudad))
-            return [];
+        if (settings is null || !Configurado(settings) || string.IsNullOrWhiteSpace(ciudad)) return [];
 
+        using var total = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        total.CancelAfter(TimeSpan.FromSeconds(45));
+        List<HotelCercano> sinCoordenadas = [];
+        for (var intento = 0; intento < Intentos && !total.IsCancellationRequested; intento++)
+        {
+            var hoteles = await IntentarAsync(http, settings, ciudad, checkIn, checkOut, lat, lon, total.Token);
+            if (hoteles.Any(h => h.Latitud != 0)) return hoteles;
+            if (hoteles.Count > sinCoordenadas.Count) sinCoordenadas = hoteles;
+        }
+        return sinCoordenadas;
+    }
+
+    private static async Task<List<HotelCercano>> IntentarAsync(
+        HttpClient http,
+        DeteccionPrecioSettings settings,
+        string ciudad,
+        string checkIn,
+        string checkOut,
+        double lat,
+        double lon,
+        CancellationToken ct)
+    {
         try
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -92,25 +120,21 @@ public static class HotelesGoogleService
 
     internal static List<HotelCercano> Parsear(string markdown, string? rawHtml = null, double lat = 0, double lon = 0)
     {
-        var hoteles = new List<HotelCercano>();
+        var borradores = new List<(string Clave, string Nombre, string? Enlace, double? Rating, int? RatingCount)>();
         var nombres = new HashSet<string>(StringComparer.Ordinal);
         var coordenadas = ParsearCoordenadas(rawHtml);
         string? nombre = null;
         string? enlace = null;
+        var confirmado = false;
         double? rating = null;
         int? ratingCount = null;
 
         void Agregar()
         {
-            if (nombre is null || enlace is null) return;
+            if (nombre is null || !confirmado) return;
             var clave = ClaveNombre(nombre);
             if (clave.Length < 3 || !nombres.Add(clave)) return;
-            var tieneCoordenadas = coordenadas.TryGetValue(clave, out var punto);
-            var distancia = tieneCoordenadas && (lat != 0 || lon != 0)
-                ? CalculoCostosRuta.HaversineKm(lat, lon, punto.Lat, punto.Lng)
-                : 0;
-            hoteles.Add(new HotelCercano(nombre, distancia, Fuente, enlace, rating, ratingCount,
-                null, tieneCoordenadas ? punto.Lat : 0, tieneCoordenadas ? punto.Lng : 0));
+            borradores.Add((clave, nombre, enlace, rating, ratingCount));
         }
 
         foreach (var linea in markdown.Split('\n', StringSplitOptions.TrimEntries))
@@ -120,16 +144,18 @@ public static class HotelesGoogleService
                 Agregar();
                 nombre = linea[3..].Trim();
                 enlace = null;
+                confirmado = false;
                 rating = null;
                 ratingCount = null;
                 if (EsTituloNoHotel(nombre)) nombre = null;
                 continue;
             }
             if (nombre is null) continue;
-            if (enlace is null)
+            if (!confirmado)
             {
                 var coincidencia = EnlaceDetalle.Match(linea);
-                if (coincidencia.Success) enlace = coincidencia.Groups[1].Value;
+                confirmado = coincidencia.Success;
+                if (coincidencia.Groups[1].Success) enlace = coincidencia.Groups[1].Value.TrimEnd(')');
             }
             if (rating is null)
             {
@@ -146,12 +172,64 @@ public static class HotelesGoogleService
             }
         }
         Agregar();
-        return hoteles.Take(MaximoHoteles).ToList();
+
+        var asignadas = Enumerable.Repeat(-1, borradores.Count).ToArray();
+        var usadas = new HashSet<int>();
+        for (var i = 0; i < borradores.Count; i++)
+        {
+            for (var j = 0; j < coordenadas.Count; j++)
+            {
+                if (usadas.Contains(j) || coordenadas[j].Clave != borradores[i].Clave) continue;
+                asignadas[i] = j;
+                usadas.Add(j);
+                break;
+            }
+        }
+        for (var i = 0; i < borradores.Count; i++)
+        {
+            if (asignadas[i] >= 0) continue;
+            var anterior = i - 1;
+            while (anterior >= 0 && asignadas[anterior] < 0) anterior--;
+            var siguiente = i + 1;
+            while (siguiente < borradores.Count && asignadas[siguiente] < 0) siguiente++;
+            var desde = anterior >= 0 ? asignadas[anterior] + 1 : 0;
+            var hasta = siguiente < borradores.Count ? asignadas[siguiente] - 1 : coordenadas.Count - 1;
+            var candidatos = new List<int>();
+            for (var j = desde; j <= hasta; j++)
+            {
+                if (!usadas.Contains(j)) candidatos.Add(j);
+            }
+            if (candidatos.Count == 0) continue;
+            var inicioBloque = anterior + 1;
+            var finBloque = siguiente < borradores.Count ? siguiente - 1 : borradores.Count - 1;
+            var proporcion = finBloque > inicioBloque ? (double)(i - inicioBloque) / (finBloque - inicioBloque) : 0;
+            var elegido = candidatos[Math.Min(candidatos.Count - 1, Math.Max(0, (int)Math.Round(proporcion * (candidatos.Count - 1))))];
+            asignadas[i] = elegido;
+            usadas.Add(elegido);
+        }
+
+        var hoteles = new List<HotelCercano>(borradores.Count);
+        for (var i = 0; i < borradores.Count; i++)
+        {
+            var b = borradores[i];
+            var tieneCoordenadas = asignadas[i] >= 0;
+            var hLat = tieneCoordenadas ? coordenadas[asignadas[i]].Lat : 0;
+            var hLng = tieneCoordenadas ? coordenadas[asignadas[i]].Lng : 0;
+            var distancia = tieneCoordenadas && (lat != 0 || lon != 0)
+                ? CalculoCostosRuta.HaversineKm(lat, lon, hLat, hLng)
+                : 0;
+            hoteles.Add(new HotelCercano(b.Nombre, distancia, Fuente, b.Enlace, b.Rating, b.RatingCount,
+                null, hLat, hLng));
+        }
+        return hoteles
+            .OrderBy(h => AlojamientoParticular.IsMatch(h.Nombre))
+            .Take(MaximoHoteles)
+            .ToList();
     }
 
-    private static Dictionary<string, (double Lat, double Lng)> ParsearCoordenadas(string? rawHtml)
+    private static List<(string Clave, double Lat, double Lng)> ParsearCoordenadas(string? rawHtml)
     {
-        var resultado = new Dictionary<string, (double Lat, double Lng)>(StringComparer.Ordinal);
+        var resultado = new List<(string Clave, double Lat, double Lng)>();
         if (string.IsNullOrWhiteSpace(rawHtml)) return resultado;
         foreach (Match coincidencia in CoordenadaHotel.Matches(rawHtml))
         {
@@ -164,7 +242,7 @@ public static class HotelesGoogleService
             var nombre = WebUtility.HtmlDecode(coincidencia.Groups[1].Value);
             var clave = ClaveNombre(nombre);
             if (clave.Length < 3) continue;
-            resultado.TryAdd(clave, (lat, lng));
+            resultado.Add((clave, lat, lng));
         }
         return resultado;
     }

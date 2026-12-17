@@ -317,11 +317,13 @@ private static (string? Key, double Dist) SnapCiudad(double lat, double lon)
             }
         }
 
+        var faltaGoogle = false;
         if (hoteles.Count < 8 && !string.IsNullOrWhiteSpace(ciudad)
             && !string.IsNullOrWhiteSpace(checkIn) && !string.IsNullOrWhiteSpace(checkOut))
         {
             var deGoogleHotels = await HotelesGoogleService.BuscarAsync(
                 http, deteccion, ciudad!, checkIn!, checkOut!, lat, lon, ct);
+            faltaGoogle = deGoogleHotels.Count == 0 && HotelesGoogleService.Configurado(deteccion);
             foreach (var hotel in deGoogleHotels)
             {
                 var clave = HotelesGoogleService.ClaveNombre(hotel.Nombre);
@@ -330,7 +332,7 @@ private static (string? Key, double Dist) SnapCiudad(double lat, double lon)
             }
         }
 
-        if (hoteles.Count > 0) cache.Set(key, hoteles, TimeSpan.FromHours(6));
+        if (hoteles.Count > 0 && !faltaGoogle) cache.Set(key, hoteles, TimeSpan.FromHours(6));
         return hoteles;
     }
 
@@ -1928,7 +1930,9 @@ private static async Task<List<CostosRutaHotel>> HotelesAsync(PersonaNorm norm, 
             var ciudad = await CiudadDeBusquedaAsync(nl, http, cache, ct, municipios);
             var ciudadBusqueda = string.IsNullOrWhiteSpace(nl.Estado)
                 ? ciudad
-                : $"{ciudad}, {nl.Estado}";
+                : string.Equals(ciudad, nl.Estado.Trim(), StringComparison.OrdinalIgnoreCase)
+                    ? $"{ciudad}, México"
+                    : $"{ciudad}, {nl.Estado}";
             var (tarifa, zona) = TarifaHotelZona(ciudad);
             var etiquetaZona = string.IsNullOrWhiteSpace(zona) ? "" : $" · zona {zona}";
             var proveedor = string.IsNullOrWhiteSpace(zona)

@@ -26,8 +26,12 @@ public sealed class HotelesRutaTests : IClassFixture<HotelesRutaTests.ServidorCo
         _client.Timeout = TimeSpan.FromMinutes(3);
     }
 
-    [Fact]
-    public async Task San_Felipe_trae_varios_hoteles_reales_ademas_de_la_referencia()
+    [Theory]
+    [InlineData("San Felipe", "Guanajuato", 21.4775, -101.2153, 8)]
+    [InlineData("Cuernavaca", "Morelos", 18.9242, -99.2216, 8)]
+    [InlineData("Aguascalientes", "Aguascalientes", 21.8853, -102.2916, 8)]
+    public async Task El_destino_trae_varios_hoteles_reales_ademas_de_la_referencia(
+        string municipio, string estado, double latitud, double longitud, int minimo)
     {
         var dia = DateTime.Today.AddDays(14);
         var respuesta = await _client.PostAsJsonAsync("/api/viaticos/costos-ruta/calcular", new
@@ -52,17 +56,17 @@ public sealed class HotelesRutaTests : IClassFixture<HotelesRutaTests.ServidorCo
                         },
                         new
                         {
-                            orden = 2, tipo = "hotel", nombre = "Hotel cerca de San Felipe",
-                            latitud = 21.4775, longitud = -101.2153,
-                            municipio = "San Felipe", estado = "Guanajuato",
+                            orden = 2, tipo = "hotel", nombre = $"Hotel cerca de {municipio}",
+                            latitud, longitud,
+                            municipio, estado,
                             fecha_llegada = dia.AddDays(-1).ToString("yyyy-MM-dd"), hora_llegada = "20:00",
                             fecha_salida = dia.ToString("yyyy-MM-dd"), hora_salida = "08:00",
                         },
                         new
                         {
-                            orden = 3, tipo = "taller", nombre = "San Felipe",
-                            latitud = 21.4775, longitud = -101.2153,
-                            municipio = "San Felipe", estado = "Guanajuato",
+                            orden = 3, tipo = "taller", nombre = municipio,
+                            latitud, longitud,
+                            municipio, estado,
                             fecha_inicio_actividad = dia.ToString("yyyy-MM-dd"), hora_inicio_actividad = "09:00",
                         },
                     },
@@ -77,8 +81,8 @@ public sealed class HotelesRutaTests : IClassFixture<HotelesRutaTests.ServidorCo
             .Where(h => h.GetProperty("fuente").GetString() != "seed tabulador SHCP")
             .ToList();
 
-        Assert.True(reales.Count >= 3,
-            $"Se esperaban al menos 3 hoteles reales; llegaron {reales.Count}: "
+        Assert.True(reales.Count >= minimo,
+            $"Se esperaban al menos {minimo} hoteles reales; llegaron {reales.Count}: "
             + string.Join(", ", hoteles.Select(h => h.GetProperty("nombre").GetString())));
         var deGoogleConCoordenadas = reales
             .Where(h => h.GetProperty("fuente").GetString() == "Google Hotels"
