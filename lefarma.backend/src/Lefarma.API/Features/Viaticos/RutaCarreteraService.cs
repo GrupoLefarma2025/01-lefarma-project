@@ -16,6 +16,7 @@ public static class RutaCarreteraService
     [
         ("OSRM/OpenStreetMap", "https://router.project-osrm.org/route/v1/driving/"),
         ("OSRM/FOSSGIS", "https://routing.openstreetmap.de/routed-car/route/v1/driving/"),
+        ("OSRM/OpenStreetMap HTTP", "http://router.project-osrm.org/route/v1/driving/"),
     ];
 
     private static (string Nombre, string Url)[] _servidores = ServidoresPublicos;
