@@ -66,6 +66,7 @@
   <ItemGroup>
     <EmbeddedResource Include="scripts\pdf_signature_replacer.py" />
     <EmbeddedResource Include="scripts\assets\firma.png" />
+    <EmbeddedResource Include="Features\Viaticos\Datos\casetas-osm.csv" />
   </ItemGroup>
 
   <ItemGroup>

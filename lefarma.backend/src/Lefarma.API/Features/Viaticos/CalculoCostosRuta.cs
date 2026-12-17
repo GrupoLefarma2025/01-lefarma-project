@@ -7,13 +7,12 @@ using Microsoft.Extensions.Caching.Memory;
 
 namespace Lefarma.API.Features.Viaticos;
 
-public record RutaCarretera(double Km, double Horas, string Fuente, List<(double Lat, double Lon)>? Grafica = null);
 public record PreciosGasolina(double Magna, double Premium, string Fuente);
 public record ViajeBus(string Linea, DateTime Salida, DateTime Llegada, double PrecioDesde, double PrecioHasta, int? Asientos, string Fuente, string Url, string Nota,
     CostosRutaTerminal? TerminalOrigen = null, CostosRutaTerminal? TerminalDestino = null);
 public record ViajeVuelo(string Linea, DateTime Salida, DateTime Llegada, double PrecioDesde, double PrecioHasta, string Fuente, string Url, string Nota);
 
-public sealed record MunicipioCercano(string Nombre, double Latitud, double Longitud);
+public sealed record MunicipioCercano(string Nombre, double Latitud, double Longitud, int CodigoEstado = 0);
 
 public static class CalculoCostosRuta
 {
@@ -101,6 +100,7 @@ private static double RendimientoEfectivo() => ConfiguracionViaticos.Double("cos
     private const double SnapKm = 25.0;
     private const double TerminalCercanaKm = 60.0;
     private const double MunicipioCercanoKm = 50.0;
+    private const double PoblacionCasetasKm = 60.0;
     private const double AeropuertoCercanoKm = 160.0;
     private const double HubBusKm = 160.0;
 
@@ -217,42 +217,6 @@ private static (string? Key, double Dist) SnapCiudad(double lat, double lon)
         ];
     }
 
-public static async Task<RutaCarretera?> ObtenerRutaOsrmAsync(HttpClient http,
-        double latO, double lonO, double latD, double lonD, CancellationToken ct)
-    {
-        try
-        {
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            cts.CancelAfter(TimeSpan.FromSeconds(8));
-            var t = cts.Token;
-            var url = $"https://router.project-osrm.org/route/v1/driving/{lonO},{latO};{lonD},{latD}?overview=full&geometries=geojson";
-            using var res = await http.GetAsync(url, t);
-            res.EnsureSuccessStatusCode();
-            using var doc = await JsonDocument.ParseAsync(await res.Content.ReadAsStreamAsync(t), cancellationToken: t);
-            var route = doc.RootElement.GetProperty("routes")[0];
-            var km = route.GetProperty("distance").GetDouble() / 1000.0;
-            var hrs = route.GetProperty("duration").GetDouble() / 3600.0;
-            var grafica = new List<(double Lat, double Lon)>();
-            if (route.TryGetProperty("geometry", out var geo) && geo.TryGetProperty("coordinates", out var coords)
-                && coords.ValueKind == JsonValueKind.Array)
-            {
-                var total = coords.GetArrayLength();
-                var paso = Math.Max(1, total / 300);
-                for (var i = 0; i < total; i++)
-                {
-                    if (i % paso != 0 && i != total - 1) continue;
-                    var par = coords[i];
-                    grafica.Add((par[1].GetDouble(), par[0].GetDouble()));
-                }
-            }
-            return new RutaCarretera(km, hrs, "OSRM/OpenStreetMap (en vivo)", grafica);
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
     public static async Task<PreciosGasolina> ObtenerPreciosGasolinaAsync(HttpClient http, IMemoryCache cache, CancellationToken ct)
     {
         if (cache.TryGetValue("costos-gasolina", out PreciosGasolina? cached) && cached is not null)
@@ -298,18 +262,20 @@ public static async Task<RutaCarretera?> ObtenerRutaOsrmAsync(HttpClient http,
         var deGoogle = await GooglePlacesService.BuscarHotelesAsync(http, cache, lat, lon, ct);
         if (deGoogle is not null && deGoogle.Count > 0) return deGoogle;
 
-        var key = $"costos-hoteles-v5:{Math.Round(lat, 3)},{Math.Round(lon, 3)}";
+        var key = $"costos-hoteles-v6:{Math.Round(lat, 3)},{Math.Round(lon, 3)}";
         if (cache.TryGetValue(key, out List<HotelCercano>? cached) && cached is not null)
             return cached;
 
-        var porNominatim = await BuscarHotelesNominatimAsync(http, lat, lon, ct);
-        if (porNominatim.Count > 0)
+        foreach (var grados in new[] { 0.05, 0.2 })
         {
+            if (grados > 0.05) await Task.Delay(TimeSpan.FromSeconds(1), ct);
+            var porNominatim = await BuscarHotelesNominatimAsync(http, lat, lon, grados, ct);
+            if (porNominatim.Count == 0) continue;
             cache.Set(key, porNominatim, TimeSpan.FromHours(6));
             return porNominatim;
         }
 
-        var q = $"[out:json][timeout:10];(nwr(around:5000,{lat},{lon})[\"tourism\"=\"hotel\"];);out center 8;";
+        var q = $"[out:json][timeout:10];(nwr(around:20000,{lat},{lon})[\"tourism\"=\"hotel\"];);out center 60;";
         foreach (var instancia in OverpassInstancias)
         {
             try
@@ -349,17 +315,15 @@ public static async Task<RutaCarretera?> ObtenerRutaOsrmAsync(HttpClient http,
     }
 
     private static async Task<List<HotelCercano>> BuscarHotelesNominatimAsync(HttpClient http,
-        double lat, double lon, CancellationToken ct)
+        double lat, double lon, double grados, CancellationToken ct)
     {
         try
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(TimeSpan.FromSeconds(6));
             var t = cts.Token;
-            var dLat = 0.05;
-            var dLon = 0.05;
-            var viewbox = $"{lon - dLon},{lat + dLat},{lon + dLon},{lat - dLat}";
-            var url = $"https://nominatim.openstreetmap.org/search?q=hotel&format=jsonv2&limit=10" +
+            var viewbox = $"{lon - grados},{lat + grados},{lon + grados},{lat - grados}";
+            var url = $"https://nominatim.openstreetmap.org/search?q=hotel&format=jsonv2&limit=40" +
                       $"&countrycodes=mx&viewbox={viewbox}&bounded=1&addressdetails=0";
             using var res = await http.GetAsync(url, t);
             if (!res.IsSuccessStatusCode) return [];
@@ -1221,7 +1185,7 @@ public static async Task<CostosRutaResponse> CalcularAsync(CostosRutaRequest req
 
         var normas = new List<PersonaNorm>();
         for (var i = 0; i < request.Personas.Count; i++)
-            normas.Add(await NormalizarAsync(request.Personas[i], i, http, ct));
+            normas.Add(await NormalizarAsync(request.Personas[i], i, http, cache, ct));
 
         var grupos = DetectarCompartidos(normas);
         var precios = await ObtenerPreciosGasolinaAsync(http, cache, ct);
@@ -1234,7 +1198,7 @@ public static async Task<CostosRutaResponse> CalcularAsync(CostosRutaRequest req
         for (var i = 0; i < normas.Count; i++)
         {
             var norm = normas[i];
-            var (prop, razones) = await DraftAsync(norm, http, ct);
+            var (prop, razones) = await DraftAsync(norm, http, cache, ct);
             var tramos = new List<TramoCalc>();
             for (var t = 0; t < prop.Count - 1; t++)
             {
@@ -1243,13 +1207,14 @@ public static async Task<CostosRutaResponse> CalcularAsync(CostosRutaRequest req
                     gd.TryGetValue(t, out ci);
                 var intermedio = t > 0 && t < prop.Count - 2;
                 tramos.Add(await CalcularTramoAsync(norm, i, t, prop[t], prop[t + 1],
-                    ci, !opciones.CalcularViajesIntermedios && intermedio, precios, http, cache, ct, municipios));
+                    ci, !opciones.CalcularViajesIntermedios && intermedio, precios, http, cache, ct, municipios,
+                    opciones.Modos));
             }
 
             var casetas = new List<CostosRutaCaseta>();
             var casetasDisponibilidad = new List<CostosRutaCasetaDisponibilidad>();
             if (norm.CarroPropio)
-                (casetas, casetasDisponibilidad) = await CasetasAsync(prop, tramos, http, cache, ct);
+                (casetas, casetasDisponibilidad) = await CasetasAsync(prop, tramos, http, cache, municipios, ct);
 
             var incumplimientos = new List<string>();
             if (opciones.RespetarHorarioLaboral)
@@ -1324,7 +1289,7 @@ public static async Task<CostosRutaResponse> CalcularAsync(CostosRutaRequest req
         return resp;
     }
 
-private static async Task<PersonaNorm> NormalizarAsync(CostosRutaPersonaInput p, int i, HttpClient http, CancellationToken ct)
+private static async Task<PersonaNorm> NormalizarAsync(CostosRutaPersonaInput p, int i, HttpClient http, IMemoryCache cache, CancellationToken ct)
     {
         var tag = $"Persona {i + 1} ({p.Nombre ?? $"persona_{i + 1}"})";
         var nombre = string.IsNullOrWhiteSpace(p.Nombre) ? $"persona_{i + 1}" : p.Nombre.Trim();
@@ -1411,7 +1376,7 @@ private static async Task<PersonaNorm> NormalizarAsync(CostosRutaPersonaInput p,
         {
             var p1 = lugares[1];
             if (p1.Deadline is null) throw new ArgumentException($"{tag}: para calcular la salida, el lugar 2 necesita fecha límite.");
-            var hrs = await HorasManejoAsync(http, lugares[0].Lat, lugares[0].Lon, p1.Lat, p1.Lon, ct);
+            var hrs = await HorasManejoAsync(http, cache, lugares[0].Lat, lugares[0].Lon, p1.Lat, p1.Lon, ct);
             lugares[0] = lugares[0] with { Salida = p1.Deadline.Value.AddHours(-hrs).AddMinutes(-BufferMin) };
         }
         return new PersonaNorm(nombre, p.CarroPropio, gas, p.Draft, hIn, hOut, tr.PrimerDiaLaboral, tr.UltimoDiaLaboral, lugares);
@@ -1458,7 +1423,7 @@ private static async Task<PersonaNorm> NormalizarAsync(CostosRutaPersonaInput p,
         static string H(DateTime x) => x.ToString("HH:mm");
     }
 
-private static async Task<(List<LugarNorm> Prop, List<string> Razones)> DraftAsync(PersonaNorm norm, HttpClient http, CancellationToken ct)
+private static async Task<(List<LugarNorm> Prop, List<string> Razones)> DraftAsync(PersonaNorm norm, HttpClient http, IMemoryCache cache, CancellationToken ct)
     {
         var lugares = norm.Lugares.Select(l => l).ToList();
         var razones = new List<string>();
@@ -1466,7 +1431,7 @@ private static async Task<(List<LugarNorm> Prop, List<string> Razones)> DraftAsy
         var origen = lugares[0];
         var last = lugares[^1];
         var finUlt = last.Tipo is "punto" or "taller" ? last.FinActividad!.Value : last.Salida!.Value;
-        var drive = await HorasManejoAsync(http, last.Lat, last.Lon, origen.Lat, origen.Lon, ct);
+        var drive = await HorasManejoAsync(http, cache, last.Lat, last.Lon, origen.Lat, origen.Lon, ct);
         var llegada = finUlt.AddHours(drive);
         var limite = llegada.Date.Add(norm.HOut.ToTimeSpan()).AddHours(4);
         var inviable = llegada > limite || (drive > 3 && llegada.Hour >= 22);
@@ -1509,28 +1474,30 @@ private static async Task<(List<LugarNorm> Prop, List<string> Razones)> DraftAsy
         return avisos;
     }
 
-private static async Task<double> HorasManejoAsync(HttpClient http, double latO, double lonO, double latD, double lonD, CancellationToken ct)
+private static async Task<double> HorasManejoAsync(HttpClient http, IMemoryCache cache, double latO, double lonO, double latD, double lonD, CancellationToken ct)
     {
-        var r = await ObtenerRutaOsrmAsync(http, latO, lonO, latD, lonD, ct);
-        return r is not null ? r.Horas : HaversineKm(latO, lonO, latD, lonD) / 70.0;
+        var r = await RutaCarreteraService.ObtenerAsync(http, cache, latO, lonO, latD, lonD, ct);
+        return r?.Horas ?? RutaCarreteraService.Estimar(latO, lonO, latD, lonD).Horas;
     }
 
     private static async Task<TramoCalc> CalcularTramoAsync(PersonaNorm norm, int ixP, int ti,
         LugarNorm a, LugarNorm b, ComparteInfo? comparte, bool intermedioSimple, PreciosGasolina precios,
         HttpClient http, IMemoryCache cache, CancellationToken ct,
-        IReadOnlyList<MunicipioCercano>? municipios = null)
+        IReadOnlyList<MunicipioCercano>? municipios = null, IReadOnlyCollection<string>? modos = null)
     {
+        bool Incluye(string modo) =>
+            modos is not { Count: > 0 } || modos.Contains(modo, StringComparer.OrdinalIgnoreCase);
+
         var deadline = b.Deadline ?? b.Llegada ?? b.Salida ?? throw new ArgumentException($"Tramo {ti + 1}: sin hora de referencia.");
         var salidaPrevia = ti == 0 && !a.SalidaExplicita ? null : a.Salida;
-        var ruta = await ObtenerRutaOsrmAsync(http, a.Lat, a.Lon, b.Lat, b.Lon, ct);
+        var ruta = await RutaCarreteraService.ObtenerAsync(http, cache, a.Lat, a.Lon, b.Lat, b.Lon, ct);
         double km, hrs;
         string srcRuta;
         if (ruta is not null) { km = ruta.Km; hrs = ruta.Horas; srcRuta = ruta.Fuente; }
         else
         {
-            km = HaversineKm(a.Lat, a.Lon, b.Lat, b.Lon) * 1.25;
-            hrs = km / 70.0;
-            srcRuta = "seed de distancia (OSRM no respondió)";
+            (km, hrs) = RutaCarreteraService.Estimar(a.Lat, a.Lon, b.Lat, b.Lon);
+            srcRuta = "distancia estimada en línea recta: el servicio de rutas no respondió";
         }
         var air = HaversineKm(a.Lat, a.Lon, b.Lat, b.Lon);
         var (keyO, _) = SnapCiudad(a.Lat, a.Lon);
@@ -1556,13 +1523,16 @@ private static async Task<double> HorasManejoAsync(HttpClient http, double latO,
                 opts.Add(new OpCalc("auto", nombre + NotaSh(), $"{km:F0} km carretera", sal, arr, dur, 0,
                     parte, parte * 1.1, parte, false, litros / divisor, precios.Magna, null,
                     arr > deadline, false, arr > deadline ? (int)(arr - deadline).TotalMinutes : 0,
-                    $"OSRM + CNE ({srcRuta}; {precios.Fuente})", false,
+                    $"OSRM + CNE ({srcRuta}; {precios.Fuente})", ruta is null,
                     salidaPrevia is not null ? $"gasolina CNE · sales {sal:dd/MM HH:mm} (tu hora){NotaSh()}" : $"gasolina CNE · sale {sal:dd/MM HH:mm} para llegar {BufferMin} min antes{NotaSh()}",
                     osm, "OSRM + OpenStreetMap", "ver ruta", $"ruta de manejo {a.Nombre} → {b.Nombre}", ""));
             }
         }
 
-        foreach (var (nombre, tarifa, notaR) in new[] { ("Renta económica", 650.0, "auto compacto"), ("Renta SUV", 1150.0, "camioneta familiar") })
+        (string, double, string)[] rentas = Incluye("renta")
+            ? [("Renta económica", 650.0, "auto compacto"), ("Renta SUV", 1150.0, "camioneta familiar")]
+            : [];
+        foreach (var (nombre, tarifa, notaR) in rentas)
         {
             var sal = salidaPrevia ?? deadline.AddHours(-hrs).AddMinutes(-BufferMin);
             var arr = sal.AddHours(hrs);
@@ -1577,7 +1547,7 @@ private static async Task<double> HorasManejoAsync(HttpClient http, double latO,
         if (!intermedioSimple)
         {
             var diasBus = Math.Clamp((int)Math.Ceiling(km / 700.0) + 1, 2, 4);
-            var fechasBus = Enumerable.Range(0, diasBus)
+            var fechasBus = Enumerable.Range(0, Incluye("bus") ? diasBus : 0)
                 .Select(d => deadline.Date.AddDays(-d))
                 .ToArray();
             var fechasVuelo = new[] { deadline.Date, deadline.Date.AddDays(-1) };
@@ -1601,7 +1571,7 @@ private static async Task<double> HorasManejoAsync(HttpClient http, double latO,
                 if (ConfiguracionViaticos.Booleano("integraciones.distribusion.habilitado", false))
                     candidatos.AddRange(await BuscarBusesDistribusionAsync(http, a.Nombre, b.Nombre, fechaBusqueda, ct));
             }
-            var busEstimado = candidatos.Count == 0;
+            var busEstimado = Incluye("bus") && candidatos.Count == 0;
             if (busEstimado)
             {
                 string? slugOrigen = null, slugDestino = null;
@@ -1694,7 +1664,7 @@ private static async Task<double> HorasManejoAsync(HttpClient http, double latO,
                 if (hub is not null) { iataD = hub.Iata; aeropuertoD = hub; hubD = true; }
             }
 
-            if (iataO is not null && iataD is not null && air >= 300)
+            if (Incluye("avion") && iataO is not null && iataD is not null && air >= 300)
             {
                 var cands = new List<ViajeVuelo>();
                 var vueloDesde = iataO;
@@ -1731,9 +1701,9 @@ private static async Task<double> HorasManejoAsync(HttpClient http, double latO,
                 }
             }
 
-            if (km <= 80)
+            if (Incluye("otros") && km <= 80)
                 opts.AddRange(TaxiUber(a, b, km, hrs, keyD ?? keyO, salidaPrevia, deadline, osm));
-            if (km <= 40)
+            if (Incluye("otros") && km <= 40)
                 opts.Add(TransportePublico(a, b, km, hrs, keyD ?? keyO, salidaPrevia, deadline, osm));
         }
         else if (km <= 80)
@@ -2003,7 +1973,8 @@ private static async Task<List<CostosRutaHotel>> HotelesAsync(PersonaNorm norm, 
     }
 
     private static async Task<(List<CostosRutaCaseta> Casetas, List<CostosRutaCasetaDisponibilidad> Disponibilidad)> CasetasAsync(
-        List<LugarNorm> lugares, List<TramoCalc> tramos, HttpClient http, IMemoryCache cache, CancellationToken ct)
+        List<LugarNorm> lugares, List<TramoCalc> tramos, HttpClient http, IMemoryCache cache,
+        IReadOnlyList<MunicipioCercano>? municipios, CancellationToken ct)
     {
         var salida = new List<CostosRutaCaseta>();
         var disponibilidad = new List<CostosRutaCasetaDisponibilidad>();
@@ -2011,23 +1982,16 @@ private static async Task<List<CostosRutaHotel>> HotelesAsync(PersonaNorm norm, 
         {
             var origen = lugares[t];
             var destino = lugares[t + 1];
-            ResultadoCasetasRuta info;
-            if (string.IsNullOrWhiteSpace(origen.Municipio) || string.IsNullOrWhiteSpace(destino.Municipio))
+            var poblacionesOrigen = PoblacionesParaCasetas(origen, municipios);
+            var poblacionesDestino = PoblacionesParaCasetas(destino, municipios);
+            var clave = $"casetas-sct:{string.Join(',', poblacionesOrigen)}|{origen.Estado}"
+                + $"|{string.Join(',', poblacionesDestino)}|{destino.Estado}";
+            if (!cache.TryGetValue(clave, out ResultadoCasetasRuta? info) || info is null)
             {
-                info = new ResultadoCasetasRuta(
-                    EstadosCasetasRuta.DestinoNoSoportado, [], null, null, null, string.Empty);
-            }
-            else
-            {
-                var clave = $"casetas-sct:{origen.Municipio}|{origen.Estado}|{destino.Municipio}|{destino.Estado}";
-                if (!cache.TryGetValue(clave, out ResultadoCasetasRuta? guardada) || guardada is null)
-                {
-                    guardada = await CasetasRutaService.ConsultarAsync(
-                        http, origen.Municipio, origen.Estado, destino.Municipio, destino.Estado, ct);
-                    if (guardada.Estado == EstadosCasetasRuta.Disponible)
-                        cache.Set(clave, guardada, TimeSpan.FromHours(24));
-                }
-                info = guardada;
+                info = await CasetasRutaService.ConsultarAsync(
+                    http, poblacionesOrigen, origen.Estado, poblacionesDestino, destino.Estado, ct);
+                if (info.Estado == EstadosCasetasRuta.Disponible)
+                    cache.Set(clave, info, TimeSpan.FromHours(24));
             }
 
             disponibilidad.Add(new CostosRutaCasetaDisponibilidad
@@ -2040,6 +2004,8 @@ private static async Task<List<CostosRutaHotel>> HotelesAsync(PersonaNorm norm, 
                 TiempoTotal = info.TiempoTotal,
                 PeajeTotal = info.PeajeTotal,
                 Fuente = info.Fuente,
+                PoblacionOrigen = info.PoblacionOrigen,
+                PoblacionDestino = info.PoblacionDestino,
             });
             if (info.Estado != EstadosCasetasRuta.Disponible) continue;
 
@@ -2060,6 +2026,26 @@ private static async Task<List<CostosRutaHotel>> HotelesAsync(PersonaNorm norm, 
             }
         }
         return (salida, disponibilidad);
+    }
+
+    private static List<string> PoblacionesParaCasetas(LugarNorm lugar, IReadOnlyList<MunicipioCercano>? municipios)
+    {
+        var cercanos = (municipios ?? [])
+            .Select(m => (Municipio: m, Km: HaversineKm(lugar.Lat, lugar.Lon, m.Latitud, m.Longitud)))
+            .Where(x => x.Km <= PoblacionCasetasKm)
+            .OrderBy(x => x.Km)
+            .Select(x => x.Municipio)
+            .ToList();
+        var codigoEstado = (cercanos.FirstOrDefault(m => NormalizarTexto(m.Nombre) == NormalizarTexto(lugar.Municipio))
+            ?? cercanos.FirstOrDefault())?.CodigoEstado;
+        return cercanos
+            .Where(m => m.CodigoEstado == codigoEstado)
+            .Select(m => m.Nombre)
+            .Prepend(lugar.Municipio)
+            .Where(n => !string.IsNullOrWhiteSpace(n))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(12)
+            .ToList();
     }
 
 private static List<CostosRutaPropuesta> ArmarPropuestas(PersonaNorm norm, List<LugarNorm> prop,
@@ -2338,6 +2324,7 @@ private static CostosRutaRutaArmada RutaArmada(List<TramoCalc> tramos, PreciosGa
                 },
                 SubtotalMagna = Math.Round(cm, 2),
                 SubtotalPremium = Math.Round(cp, 2),
+                Estimado = t.Grafica is null,
                 Grafica = t.Grafica?.Select(g => new[] { g.Lat, g.Lon }).ToList(),
             });
         }

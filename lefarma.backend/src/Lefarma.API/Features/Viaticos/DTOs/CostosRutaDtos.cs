@@ -15,6 +15,7 @@ public class CostosRutaOpcionesInput
     public bool CalcularViajesIntermedios { get; set; } = true;
     public bool CompartirViaje { get; set; } = false;
     public double? RendimientoKmL { get; set; }
+    public List<string>? Modos { get; set; }
 }
 
 public class CostosRutaPersonaInput
@@ -89,6 +90,47 @@ public class CostosRutaLugarInput
     public string? HoraFinActividadWire { set => HoraFinActividad = value; }
 }
 
+public class CoordenadaRuta
+{
+    public double Lat { get; set; }
+    public double Lng { get; set; }
+}
+
+public class TrazoRutaRequest
+{
+    public List<CoordenadaRuta> Puntos { get; set; } = [];
+}
+
+public class TrazoRutaResponse
+{
+    public List<TrazoRutaTramo> Tramos { get; set; } = [];
+}
+
+public class TrazoRutaTramo
+{
+    public double Km { get; set; }
+    public double Horas { get; set; }
+    public bool Estimado { get; set; }
+    public List<double[]> Puntos { get; set; } = [];
+}
+
+public class UbicacionCasetaRequest
+{
+    public string Nombre { get; set; } = string.Empty;
+    public double Km { get; set; }
+    public double? KmTotal { get; set; }
+    public CoordenadaRuta Origen { get; set; } = new();
+    public CoordenadaRuta Destino { get; set; } = new();
+}
+
+public class UbicacionCasetaResponse
+{
+    public double Lat { get; set; }
+    public double Lng { get; set; }
+    public bool Aproximada { get; set; }
+    public string Fuente { get; set; } = string.Empty;
+}
+
 public class CostosRutaResponse
 {
     public List<CostosRutaResultado> Resultados { get; set; } = [];
@@ -134,6 +176,8 @@ public class CostosRutaCasetaDisponibilidad
     public string? TiempoTotal { get; set; }
     public double? PeajeTotal { get; set; }
     public string Fuente { get; set; } = string.Empty;
+    public string? PoblacionOrigen { get; set; }
+    public string? PoblacionDestino { get; set; }
 }
 
 public class CostosRutaPropuestaDraft
@@ -309,6 +353,7 @@ public class CostosRutaRutaTramo
     public string De { get; set; } = string.Empty;
     public string A { get; set; } = string.Empty;
     public double Km { get; set; }
+    public bool Estimado { get; set; }
     public List<double[]>? Grafica { get; set; }
     public double Litros { get; set; }
     public CostosRutaGasolinaDetalle Gasolina { get; set; } = new();

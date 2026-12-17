@@ -21,12 +21,15 @@ public record ResultadoCasetasRuta(
     double? KmTotal,
     string? TiempoTotal,
     double? PeajeTotal,
-    string Fuente);
+    string Fuente,
+    string? PoblacionOrigen = null,
+    string? PoblacionDestino = null);
 
 public static class CasetasRutaService
 {
     private const string Base = "https://app.sct.gob.mx/sibuac_internet/ControllerUI";
     private const string VehiculoAuto = "2";
+    private const string Fuente = "SCT · Rutas Punto a Punto";
 
     private static readonly Dictionary<string, string> AliasEstado = new(StringComparer.Ordinal)
     {
@@ -36,69 +39,65 @@ public static class CasetasRutaService
     };
 
     private static readonly SemaphoreSlim Semaforo = new(1, 1);
+    private static readonly TimeSpan EsperaMaximaTurno = TimeSpan.FromSeconds(40);
+    private static readonly TimeSpan TiempoPorIntento = TimeSpan.FromSeconds(15);
+    private const int Intentos = 2;
+    private const string CentroCdmx = "ciudad de mexico";
 
-    public static Task<ResultadoCasetasRuta> ConsultarAsync(
+    public static async Task<ResultadoCasetasRuta> ConsultarAsync(
         HttpClient http,
-        string origenMunicipio,
+        IReadOnlyList<string> poblacionesOrigen,
         string origenEstado,
-        string destinoMunicipio,
+        IReadOnlyList<string> poblacionesDestino,
         string destinoEstado,
-        CancellationToken ct) =>
-        ConsultarAsync(http, origenMunicipio, origenEstado, destinoMunicipio, destinoEstado, TimeSpan.FromSeconds(20), ct);
-
-    internal static async Task<ResultadoCasetasRuta> ConsultarAsync(
-        HttpClient http,
-        string origenMunicipio,
-        string origenEstado,
-        string destinoMunicipio,
-        string destinoEstado,
-        TimeSpan tiempoTotal,
         CancellationToken ct)
     {
-        using var limiteTiempo = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limiteTiempo.CancelAfter(tiempoTotal);
-        var token = limiteTiempo.Token;
-        var semaforoAdquirido = false;
-        try
+        if (poblacionesOrigen.Count == 0 || poblacionesDestino.Count == 0)
+            return SinOficial(EstadosCasetasRuta.DestinoNoSoportado);
+
+        if (!await Semaforo.WaitAsync(EsperaMaximaTurno, ct))
         {
-            await Semaforo.WaitAsync(token);
-            semaforoAdquirido = true;
-            return await ConsultarInternoAsync(http, origenMunicipio, origenEstado, destinoMunicipio, destinoEstado, token);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (OperationCanceledException) when (limiteTiempo.IsCancellationRequested)
-        {
-            Serilog.Log.Warning("SCT: tiempo total de consulta agotado ({TiempoTotal}) {Origen} → {Destino}",
-                tiempoTotal, origenMunicipio, destinoMunicipio);
+            Serilog.Log.Warning("SCT: se agotó la espera de turno {Origen} → {Destino}",
+                poblacionesOrigen[0], poblacionesDestino[0]);
             return SinOficial(EstadosCasetasRuta.ProveedorNoDisponible);
         }
-        catch (Exception ex)
+        try
         {
-            Serilog.Log.Warning("SCT: proveedor no disponible {Origen} → {Destino}: {Error}",
-                origenMunicipio, destinoMunicipio, ex.Message);
+            for (var intento = 1; intento <= Intentos; intento++)
+            {
+                using var limite = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                limite.CancelAfter(TiempoPorIntento);
+                try
+                {
+                    return await ConsultarInternoAsync(
+                        http, poblacionesOrigen, origenEstado, poblacionesDestino, destinoEstado, limite.Token);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    Serilog.Log.Warning("SCT: intento {Intento} sin respuesta {Origen} → {Destino}: {Tipo} {Error}",
+                        intento, poblacionesOrigen[0], poblacionesDestino[0], ex.GetType().Name, ex.Message);
+                }
+            }
             return SinOficial(EstadosCasetasRuta.ProveedorNoDisponible);
         }
         finally
         {
-            if (semaforoAdquirido) Semaforo.Release();
+            Semaforo.Release();
         }
     }
 
     private static async Task<ResultadoCasetasRuta> ConsultarInternoAsync(
         HttpClient http,
-        string origenMunicipio,
+        IReadOnlyList<string> poblacionesOrigen,
         string origenEstado,
-        string destinoMunicipio,
+        IReadOnlyList<string> poblacionesDestino,
         string destinoEstado,
         CancellationToken ct)
     {
-        var o = Normalizar(origenMunicipio);
-        var d = Normalizar(destinoMunicipio);
-        if (o.Length == 0 || d.Length == 0) return SinOficial(EstadosCasetasRuta.DestinoNoSoportado);
-
         var html = await GetAsync(http, $"{Base}?action=cmdEscogeRuta", ct);
         var estados = Opciones(html, "edoOrigen");
         if (estados.Count == 0)
@@ -136,21 +135,25 @@ public static class CasetasRutaService
             return SinOficial(EstadosCasetasRuta.RespuestaInvalida);
         }
 
-        var idCiudadOrigen = ResolverCiudad(ciudadesOrigen, o);
-        var idCiudadDestino = ResolverCiudad(ciudadesDestino, d);
-        if (idCiudadOrigen is null || idCiudadDestino is null)
+        var ciudadOrigen = ResolverCiudad(ciudadesOrigen, poblacionesOrigen);
+        var ciudadDestino = ResolverCiudad(ciudadesDestino, poblacionesDestino);
+        if (ciudadOrigen is null || ciudadDestino is null)
         {
-            Serilog.Log.Warning("SCT: no se resolvió la ciudad ({Origen} / {Destino})", o, d);
+            Serilog.Log.Warning("SCT: no se resolvió la ciudad ({Origen} / {Destino})",
+                poblacionesOrigen[0], poblacionesDestino[0]);
             return SinOficial(EstadosCasetasRuta.DestinoNoSoportado);
         }
+        if (idEstadoOrigen == idEstadoDestino && ciudadOrigen.Value.Valor == ciudadDestino.Value.Valor)
+            return new ResultadoCasetasRuta(EstadosCasetasRuta.Disponible, [], null, null, 0, Fuente,
+                ciudadOrigen.Value.Texto, ciudadDestino.Value.Texto);
 
         var resultado = await PostAsync(http, Accion(conCiudades, "cmdSolRutas"), new Dictionary<string, string>
         {
             ["tipo"] = "1",
             ["edoOrigen"] = idEstadoOrigen,
             ["edoDestino"] = idEstadoDestino,
-            ["ciudadOrigen"] = idCiudadOrigen,
-            ["ciudadDestino"] = idCiudadDestino,
+            ["ciudadOrigen"] = ciudadOrigen.Value.Valor,
+            ["ciudadDestino"] = ciudadDestino.Value.Valor,
             ["vehiculos"] = VehiculoAuto,
             ["puntosIntermedios"] = "null",
             ["red"] = "simplificada",
@@ -158,7 +161,11 @@ public static class CasetasRutaService
             ["cmdEnviar"] = "Consultar",
         }, ct);
 
-        return ParsearRuta(resultado);
+        return ParsearRuta(resultado) with
+        {
+            PoblacionOrigen = ciudadOrigen.Value.Texto,
+            PoblacionDestino = ciudadDestino.Value.Texto,
+        };
     }
 
 private static async Task<string> GetAsync(HttpClient http, string url, CancellationToken ct)
@@ -244,21 +251,34 @@ private static List<(string Valor, string Texto)> Opciones(string html, string n
         return parcial.Valor;
     }
 
-    private static string? ResolverCiudad(List<(string Valor, string Texto)> ciudades, string ciudad)
+    internal static (string Valor, string Texto)? ResolverCiudad(
+        List<(string Valor, string Texto)> ciudades, IReadOnlyList<string> poblaciones)
     {
-        if (ciudad.Length == 0) return null;
-        var exacto = ciudades.FirstOrDefault(c => Normalizar(c.Texto) == ciudad);
-        if (exacto.Valor is not null) return exacto.Valor;
-        var parcial = ciudades.FirstOrDefault(c =>
+        for (var i = 0; i < poblaciones.Count; i++)
         {
-            var t = Normalizar(c.Texto);
-            return t.Contains(ciudad, StringComparison.Ordinal) || ciudad.Contains(t, StringComparison.Ordinal);
-        });
-        if (parcial.Valor is not null) return parcial.Valor;
-        var nucleo = Nucleo(ciudad);
-        var porNucleo = ciudades.FirstOrDefault(c => Nucleo(Normalizar(c.Texto)) == nucleo);
-        return porNucleo.Valor;
+            var buscada = Normalizar(poblaciones[i]);
+            if (buscada.Length == 0) continue;
+            var encontrada = Buscar(t => t == buscada)
+                ?? Buscar(t => Nucleo(t) == Nucleo(buscada))
+                ?? Buscar(t => EmpiezaCon(t, buscada) || EmpiezaCon(buscada, t))
+                ?? (i == 0 ? Buscar(t => ContienePalabras(t, buscada) || ContienePalabras(buscada, t)) : null);
+            if (encontrada is not null) return encontrada;
+        }
+        return Buscar(t => EmpiezaCon(t, CentroCdmx));
+
+        (string Valor, string Texto)? Buscar(Func<string, bool> coincide) =>
+            ciudades
+                .Where(c => c.Valor.Length > 0 && c.Valor != "0" && coincide(Normalizar(c.Texto)))
+                .OrderByDescending(c => c.Texto.Length)
+                .Select(c => ((string Valor, string Texto)?)c)
+                .FirstOrDefault();
     }
+
+    private static bool EmpiezaCon(string texto, string inicio) =>
+        $"{texto} ".StartsWith($"{inicio} ", StringComparison.Ordinal);
+
+    private static bool ContienePalabras(string texto, string palabras) =>
+        $" {texto} ".Contains($" {palabras} ", StringComparison.Ordinal);
 
     private static string Nucleo(string texto)
     {
@@ -321,7 +341,7 @@ private static List<(string Valor, string Texto)> Opciones(string html, string n
                         kmTotal,
                         tiempoTotal,
                         peajeTotal,
-                        "SCT · Rutas Punto a Punto");
+                        Fuente);
                 }
 
                 if (!TryNumero(fila[colKm], out var largo) || largo < 0)
