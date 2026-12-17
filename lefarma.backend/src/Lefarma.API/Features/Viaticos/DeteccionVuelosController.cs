@@ -384,6 +384,26 @@ public class DeteccionVuelosController : ControllerBase
                 });
             }
 
+            if (!deteccion.Ok && deteccion.Opciones.Count == 0)
+            {
+                _logger.LogWarning("Vista previa sin precio para {Url}: {Error}",
+                    request.UrlCompra, deteccion.Error);
+                const string sinPrecio =
+                    "No se pudo consultar el precio real en este momento. Se conserva el precio estimado.";
+                return Ok(new ApiResponse<DeteccionPrecioPreviewResponse>
+                {
+                    Success = true,
+                    Message = sinPrecio,
+                    Data = new DeteccionPrecioPreviewResponse
+                    {
+                        Detectado = false,
+                        Motivo = sinPrecio,
+                        Fuente = deteccion.Fuente,
+                        RutaCaptura = deteccion.RutaCaptura,
+                    },
+                });
+            }
+
             var opciones = deteccion.Opciones.Select(ADto).ToList();
             var lineaGenerica = Compactar(linea).Contains("estimado", StringComparison.Ordinal);
             var elegido = lineaGenerica

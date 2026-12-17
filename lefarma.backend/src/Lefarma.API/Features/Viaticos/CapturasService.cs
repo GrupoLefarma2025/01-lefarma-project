@@ -137,7 +137,7 @@ public class CapturasService
         _runner = runner;
         _httpClientFactory = httpClientFactory;
 
-        string frontendRoot;
+        string? frontendRoot;
         if (!string.IsNullOrWhiteSpace(_settings.ScriptPath))
         {
             var scriptsDir = Path.GetDirectoryName(_settings.ScriptPath)!;
@@ -147,9 +147,11 @@ public class CapturasService
         else
         {
             frontendRoot = ResolveFrontendRoot();
-            _scriptPath = Path.Combine(frontendRoot, "scripts", "captura-viaticos.mjs");
+            _scriptPath = frontendRoot is null
+                ? string.Empty
+                : Path.Combine(frontendRoot, "scripts", "captura-viaticos.mjs");
         }
-        _publicRoot = Path.Combine(frontendRoot, "public");
+        _publicRoot = frontendRoot is null ? string.Empty : Path.Combine(frontendRoot, "public");
         _targetCapturasDir = ResolverDirectorioCapturas(env, _settings);
         Directory.CreateDirectory(_targetCapturasDir);
     }
@@ -727,13 +729,11 @@ public class CapturasService
             Results = items.Select(i => new CapturaResultDto { Url = i.Url, Ok = false, Error = error }).ToList(),
         };
 
-    private string ResolveFrontendRoot()
+    private string? ResolveFrontendRoot()
     {
-        var apiRoot = _env.ContentRootPath;
-        var direct = Path.GetFullPath(Path.Combine(apiRoot, "..", "..", "..", "lefarma.frontend"));
-        if (Directory.Exists(direct)) return direct;
-        throw new DirectoryNotFoundException(
-            $"No se encontró lefarma.frontend junto a {apiRoot}");
+        var direct = Path.GetFullPath(
+            Path.Combine(_env.ContentRootPath, "..", "..", "..", "lefarma.frontend"));
+        return Directory.Exists(direct) ? direct : null;
     }
 
     private static string NormalizeHost(string host)
