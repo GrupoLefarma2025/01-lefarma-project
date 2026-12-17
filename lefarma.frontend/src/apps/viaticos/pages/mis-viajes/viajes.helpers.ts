@@ -1,4 +1,4 @@
-import type { OpcionCotizacion, Solicitud, SolicitudOpcion } from '../../types/solicitud.types';
+import type { DatosOpcion, OpcionCotizacion, Solicitud, SolicitudOpcion } from '../../types/solicitud.types';
 
 export type TipoViaje = 'propio' | 'solicitado' | 'sin-clasificar';
 
@@ -232,6 +232,35 @@ export function costoViaje(solicitud: Solicitud): number | null {
 
 export function mxn(n: number): string {
   return n.toLocaleString('es-MX', { style: 'currency', currency: 'MXN' });
+}
+
+function numeroONull(valor: unknown): number | null {
+  const numero = typeof valor === 'string' && valor.trim() !== '' ? Number(valor) : valor;
+  return typeof numero === 'number' && Number.isFinite(numero) ? numero : null;
+}
+
+function textoONull(valor: unknown): string | null {
+  return typeof valor === 'string' && valor.trim() !== '' ? valor : null;
+}
+
+export function leerOpcionesOriginales(datos: unknown): SolicitudOpcion[] | null {
+  const bruto = comoObjeto(datos)?.opciones_originales;
+  if (!Array.isArray(bruto)) return null;
+  return bruto
+    .map((item) => comoObjeto(item))
+    .filter((item): item is Record<string, unknown> => item !== null)
+    .map((item, indice) => ({
+      id_opcion: numeroONull(item.id_opcion) ?? -(indice + 1),
+      tipo: textoONull(item.tipo) ?? '',
+      linea: textoONull(item.linea) ?? '',
+      precio: numeroONull(item.precio),
+      moneda: textoONull(item.moneda),
+      url_compra: textoONull(item.url_compra),
+      fuente: textoONull(item.fuente) ?? '',
+      fue_elegida: item.fue_elegida === true,
+      ruta_captura: textoONull(item.ruta_captura),
+      datos: comoObjeto(item.datos) as DatosOpcion | null,
+    }));
 }
 
 export function opcionesDePropuesta(opciones: OpcionCotizacion[]): SolicitudOpcion[] {

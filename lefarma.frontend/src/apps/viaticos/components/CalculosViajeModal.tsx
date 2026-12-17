@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarDays, Car, ChevronLeft, ChevronRight, Clock, Loader2, Search } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -16,15 +16,21 @@ import {
 import { toast } from 'sonner';
 import { toApiError } from '@/utils/errors';
 import { ResumenRutaModal, type PuntoRutaResumen, type SegmentoRuta } from './ResumenRutaModal';
-import { OpcionesTransporte, type TipoTransporte } from './OpcionesTransporte';
+import { OpcionesTransporte, SelectorTiposTransporte, type TipoTransporte } from './OpcionesTransporte';
 import type { NodoRutaTimeline } from './RutaViajeTimeline';
+import { BotonOpcionesNoElegidas } from './BotonOpcionesNoElegidas';
+import { CasetaUbicable } from './CasetaUbicable';
 import { ModoTransporteBadge } from './ModoTransporteBadge';
 import { DireccionTramo } from './DireccionTramo';
 import {
   MARGEN_CARRO,
+  MODOS_BUSQUEDA,
   aplicarHotelesAlCalculo,
   claveHotel,
   comidaDesdeSnapshot,
+  comidasDeSolicitud,
+  conModos,
+  conservarTramos,
   construirCalculo,
   construirOpcionesPropuesta,
   construirRequestHotel,
@@ -49,6 +55,7 @@ import {
 } from '../services/calculoViaje';
 import { costosRutaApi } from '../services/costosRuta.api';
 import { geocodificarReversa } from '../services/geocodificar.api';
+import { coordenadasDeNodo, dividirPorParadas } from '../services/nodosRuta';
 import { hidratarSolicitud } from '../services/solicitudDraft';
 import { solicitudesApi } from '../services/solicitudes.api';
 import { generarCapturasEnSegundoPlano } from '../services/evidencias.api';
@@ -60,7 +67,14 @@ import type {
   EstadoCasetasSct,
   PuntoSeleccion,
 } from '../types/costosRuta.types';
-import type { CalculoViaje, PrecioDetectadoDto, PropuestaRuta, Solicitud } from '../types/solicitud.types';
+import type {
+  CalculoViaje,
+  OpcionCotizacion,
+  PrecioDetectadoDto,
+  PropuestaRuta,
+  Solicitud,
+  SolicitudOpcion,
+} from '../types/solicitud.types';
 
 function mxn(n: number): string {
   return n.toLocaleString('es-MX', { style: 'currency', currency: 'MXN', maximumFractionDigits: 0 });
@@ -83,14 +97,22 @@ function fechaHoraAmPm(valor: string): string {
 
 function disponibilidadDeTramo(
   respuesta: CostosRutaResponse | undefined,
-  tramo: TramoViaje | undefined,
 ): CostosRutaCasetaDisponibilidad | null {
-  if (!tramo) return null;
-  return respuesta?.resultados[0]?.casetasDisponibilidad?.find(
-    (item) => item.deMunicipio === tramo.desde.punto.municipio
-      && item.aMunicipio === tramo.hasta.punto.municipio,
-  ) ?? null;
+  return respuesta?.resultados[0]?.casetasDisponibilidad?.[0] ?? null;
 }
+
+function poblacionesConsultadas(disponibilidad: CostosRutaCasetaDisponibilidad): string | null {
+  const { poblacionOrigen, poblacionDestino } = disponibilidad;
+  return poblacionOrigen && poblacionDestino ? `${poblacionOrigen} → ${poblacionDestino}` : null;
+}
+
+function sinClave<T>(registro: Record<number, T>, clave: number): Record<number, T> {
+  const copia = { ...registro };
+  delete copia[clave];
+  return copia;
+}
+
+const SIN_OPCIONES: SolicitudOpcion[] = [];
 
 function mensajeCasetasNoDisponible(estado: EstadoCasetasSct | undefined): string {
   switch (estado) {
@@ -220,6 +242,19 @@ function sumarDiasIso(fecha: string, dias: number): string {
   return `${anio}-${mes}-${dia}`;
 }
 
+function conIdsUnicos(respuesta: CostosRutaResponse, prefijo: string): CostosRutaResponse {
+  return {
+    ...respuesta,
+    resultados: respuesta.resultados.map((resultado) => ({
+      ...resultado,
+      tramos: resultado.tramos.map((tramo) => ({
+        ...tramo,
+        opciones: tramo.opciones.map((opcion) => ({ ...opcion, id: `${prefijo}-${opcion.id}` })),
+      })),
+    })),
+  };
+}
+
 function duracionEntre(salida: string, llegada: string, dias: number): number | null {
   const salidaPartes = salida.split(':').map(Number);
   const llegadaPartes = llegada.split(':').map(Number);
@@ -298,6 +333,8 @@ export function CalculosViajeModal({
   onEnviado,
   modo = 'enviar',
   onPropuesta,
+  vigente = null,
+  opcionesNoElegidas = SIN_OPCIONES,
 }: {
   solicitud: Solicitud | null;
   open: boolean;
@@ -306,8 +343,11 @@ export function CalculosViajeModal({
   modo?: 'enviar' | 'autorizar';
   onPropuesta?: (propuesta: PropuestaRuta) => void;
   onAutorizado?: (id: number) => void;
+  vigente?: { calculo: CalculoViaje; opciones: OpcionCotizacion[] } | null;
+  opcionesNoElegidas?: SolicitudOpcion[];
 }) {
   const [paso, setPaso] = useState(0);
+  const [modosBusqueda, setModosBusqueda] = useState<Record<number, TipoTransporte[]>>({});
   const [resultados, setResultados] = useState<Record<number, CostosRutaResponse>>({});
   const [buscando, setBuscando] = useState<number | null>(null);
   const [errores, setErrores] = useState<Record<number, string>>({});
@@ -331,7 +371,7 @@ export function CalculosViajeModal({
   const abortHotelRef = useRef<AbortController | null>(null);
   const abortVuelosRef = useRef<AbortController | null>(null);
   const vuelosCargadosRef = useRef<Set<number>>(new Set());
-  const buscadosRef = useRef<Set<number>>(new Set());
+  const busquedaSeqRef = useRef(0);
   const hotelesBuscadosRef = useRef<Set<number>>(new Set());
   const hotelRutaSeqRef = useRef<Record<number, number>>({});
   const sesionRef = useRef(0);
@@ -361,6 +401,7 @@ export function CalculosViajeModal({
 
   useEffect(() => {
     setPaso(0);
+    setModosBusqueda({});
     setResultados({});
     setErrores({});
     setSeleccion({});
@@ -386,7 +427,6 @@ export function CalculosViajeModal({
     abortHotelRef.current = null;
     abortVuelosRef.current = null;
     vuelosCargadosRef.current.clear();
-    buscadosRef.current.clear();
     hotelesBuscadosRef.current.clear();
     hotelRutaSeqRef.current = {};
     sesionRef.current += 1;
@@ -410,6 +450,8 @@ export function CalculosViajeModal({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, solicitud?.id_solicitud]);
 
+  const propuestaBase = vigente && vigente.calculo.tramos.length === tramos.length ? vigente : null;
+  const seConserva = (indice: number) => propuestaBase !== null && !resultados[indice];
   const tramo: TramoViaje | undefined = tramos[paso];
   const salidaReferencia = tramo?.desde.fecha && tramo?.desde.hora
     ? `${tramo.desde.fecha}T${tramo.desde.hora}`
@@ -466,13 +508,9 @@ export function CalculosViajeModal({
   const llegaRegreso = tramo?.esRegreso && llegadaCarro
     ? `${llegadaCarro.fecha}T${llegadaCarro.hora}` <= `${tramo.hasta.fecha}T${tramo.hasta.hora}`
     : null;
-  const disponibilidadActual = disponibilidadDeTramo(resultadoActual, tramo);
-  const casetasSct = (resultadoActual?.resultados[0]?.casetas ?? []).filter(
-    (c) =>
-      tramo !== undefined
-      && c.deMunicipio === tramo.desde.punto.municipio
-      && c.aMunicipio === tramo.hasta.punto.municipio,
-  );
+  const disponibilidadActual = disponibilidadDeTramo(resultadoActual);
+  const casetasSct = resultadoActual?.resultados[0]?.casetas ?? [];
+  const kmEstimados = resultadoActual?.resultados[0]?.rutaArmada.tramos.some((t) => t.estimado) ?? false;
   const casetasRuta = disponibilidadActual?.estado === 'disponible'
     ? casetasSct.map((c) => ({
         nombre: c.nombre,
@@ -494,8 +532,12 @@ export function CalculosViajeModal({
     : null;
   const totalIdaVuelta = useMemo(() => {
     if (!tramo?.esRegreso) return null;
-    const totales = tramos.map((tramoViaje, indice) => {
-      const disponibilidad = disponibilidadDeTramo(resultados[indice], tramoViaje);
+    const totales = tramos.map((_tramoViaje, indice) => {
+      const guardadas = propuestaBase?.calculo.tramos[indice]?.casetas ?? [];
+      if (!resultados[indice] && guardadas.length > 0) {
+        return guardadas.reduce((suma, caseta) => suma + (caseta.costo ?? 0), 0);
+      }
+      const disponibilidad = disponibilidadDeTramo(resultados[indice]);
       return disponibilidad?.estado === 'disponible' && typeof disponibilidad.peajeTotal === 'number'
         ? disponibilidad.peajeTotal
         : null;
@@ -503,7 +545,7 @@ export function CalculosViajeModal({
     return totales.every((total): total is number => total !== null)
       ? totales.reduce((suma, total) => suma + total, 0)
       : null;
-  }, [resultados, tramo?.esRegreso, tramos]);
+  }, [propuestaBase, resultados, tramo?.esRegreso, tramos]);
 
   const horaSalidaCarro = tramo?.desde.explicita && tramo.desde.hora
     ? tramo.desde.hora
@@ -552,7 +594,7 @@ export function CalculosViajeModal({
     && tramo!.desde.fecha === tramo!.hasta.fecha
     && Boolean(tramo!.hasta.fecha && siguienteTramo!.hasta.fecha)
     && siguienteTramo!.hasta.fecha > tramo!.hasta.fecha;
-  const mostrarHotel = !esCarro || sugerirHotel;
+  const hotelDestacado = !esCarro || sugerirHotel;
   const hotelDelPaso = hotelResultados[paso];
   const hotelElegidoDelPaso = hotelElegido[paso];
   const usarHotelDelPaso = usarHotel[paso] === true;
@@ -596,7 +638,8 @@ export function CalculosViajeModal({
   const horaSalidaMostrar = horaSalidaCadena ? horaAmPm(horaSalidaCadena.slice(0, 5)) : horaSalidaAmPm;
   const fechaLlegadaMostrar = fechaLlegadaCadena ? fechaCorta(fechaLlegadaCadena) : fechaLlegada;
   const horaLlegadaMostrar = horaLlegadaCadena ? horaAmPm(horaLlegadaCadena.slice(0, 5)) : horaLlegadaAmPm;
-  const buscandoEste = buscando === paso || (!resultadoActual && !errores[paso]);
+  const buscandoEste = buscando === paso;
+  const modosDelPaso = modosBusqueda[paso] ?? MODOS_BUSQUEDA;
 
   const hotelesDelPaso = useMemo(() => {
     const lista = hotelDelPaso?.resultados[0]?.hotelesPropuestos ?? [];
@@ -625,9 +668,28 @@ export function CalculosViajeModal({
     const segmentos: SegmentoRuta[] = [];
     const nodos: NodoRutaTimeline[] = [];
     const vistos = new Set<string>();
+    const gruposVigentes = dividirPorParadas(propuestaBase?.calculo.ruta?.nodos ?? []);
     let ultimaClave = '';
+    let ultimoTipo: PuntoRutaResumen['tipo'] | null = null;
     let paradas = 0;
     let faseActual: 'ida' | 'regreso' = 'ida';
+
+    const agregarNodo = (
+      titulo: string,
+      detalles: string[],
+      chips?: string[],
+      importes?: { costo?: number | null; urlCompra?: string | null },
+    ) => {
+      nodos.push({
+        id: `nodo-${nodos.length}`,
+        titulo,
+        detalles,
+        chips,
+        costo: importes?.costo ?? null,
+        urlCompra: importes?.urlCompra ?? null,
+        fase: faseActual,
+      });
+    };
 
     const agregarPunto = (
       lat: number,
@@ -643,8 +705,9 @@ export function CalculosViajeModal({
         vistos.add(clave);
         puntos.push({ lat, lng, nombre, tipo });
       }
-      if (clave === ultimaClave) return;
+      if (clave === ultimaClave && tipo === ultimoTipo) return;
       ultimaClave = clave;
+      ultimoTipo = tipo;
       const titulo = tipo === 'origen'
         ? 'Origen'
         : tipo === 'regreso'
@@ -652,18 +715,12 @@ export function CalculosViajeModal({
           : tipo === 'punto'
             ? `${++paradas}. ${nombre}`
             : nombre;
-      nodos.push({
-        id: `${clave}-${tipo}-${nodos.length}`,
+      agregarNodo(
         titulo,
-        detalles: [
-          ...(detalle ? [detalle] : []),
-          `${nombre} · ${lat.toFixed(5)}, ${lng.toFixed(5)}`,
-        ],
+        [...(detalle ? [detalle] : []), `${nombre} · ${lat.toFixed(5)}, ${lng.toFixed(5)}`],
         chips,
-        costo: importes?.costo ?? null,
-        urlCompra: importes?.urlCompra ?? null,
-        fase: faseActual,
-      });
+        importes,
+      );
     };
     const agregarSegmento = (
       tipo: SegmentoRuta['tipo'],
@@ -685,11 +742,73 @@ export function CalculosViajeModal({
     const ofertaDe = (indice: number) =>
       ofertaCalculada(resultados[indice], seleccion[indice] ?? null) ?? null;
 
+    const conservarTramo = (indice: number, tramo: TramoViaje) => {
+      const origen: [number, number] = [tramo.desde.punto.latitud, tramo.desde.punto.longitud];
+      const destino: [number, number] = [tramo.hasta.punto.latitud, tramo.hasta.punto.longitud];
+      const tipoDestino = tramo.esRegreso ? 'regreso' : 'punto';
+      agregarPunto(origen[0], origen[1], tramo.desde.nombre, indice === 0 ? 'origen' : 'punto');
+
+      const grupo = gruposVigentes.length === tramos.length ? gruposVigentes[indice] : null;
+      if (!grupo) {
+        const guardado = propuestaBase?.calculo.tramos[indice];
+        agregarSegmento('carretera', origen, destino);
+        agregarPunto(
+          destino[0],
+          destino[1],
+          tramo.hasta.nombre,
+          tipoDestino,
+          guardado?.linea ?? undefined,
+          [guardado?.km != null ? `${guardado.km} km` : '', guardado?.duracion ?? ''].filter((chip) => chip !== ''),
+          { costo: guardado?.costo, urlCompra: guardado?.url_compra },
+        );
+        return;
+      }
+
+      let anterior = origen;
+      grupo.forEach((nodo, posicion) => {
+        if (/^origen$/i.test(nodo.titulo.trim())) return;
+        const coordenadas = coordenadasDeNodo(nodo.detalles);
+        const importes = { costo: nodo.costo, urlCompra: nodo.url_compra };
+        if (!coordenadas) {
+          agregarNodo(nodo.titulo, nodo.detalles, nodo.chips, importes);
+          return;
+        }
+        const descripcion = nodo.detalles.length > 1 ? nodo.detalles[0] : '';
+        const tipoSegmento: SegmentoRuta['tipo'] = esCarro || /^En carretera/i.test(descripcion)
+          ? 'carretera'
+          : /^(En )?(vuelo|autobús)/i.test(descripcion)
+            ? 'transporte'
+            : 'taxi';
+        const esDestino = posicion === grupo.length - 1;
+        const tipo = esDestino
+          ? tipoDestino
+          : propuestaBase?.calculo.ruta?.puntos.find(
+              (punto) => Math.abs(punto.lat - coordenadas[0]) < 1e-4 && Math.abs(punto.lng - coordenadas[1]) < 1e-4,
+            )?.tipo ?? 'terminal';
+        agregarSegmento(tipoSegmento, anterior, coordenadas);
+        agregarPunto(
+          coordenadas[0],
+          coordenadas[1],
+          esDestino ? tramo.hasta.nombre : nodo.titulo,
+          tipo,
+          descripcion || undefined,
+          nodo.chips,
+          importes,
+        );
+        anterior = coordenadas;
+      });
+    };
+
     tramos.forEach((tramo, indice) => {
       faseActual = tramo.esRegreso ? 'regreso' : 'ida';
       const hotelRuta = !esCarro ? hotelRutas[indice] : undefined;
       const hotel = hotelElegidoDeTramo(indice);
       const origen: [number, number] = [tramo.desde.punto.latitud, tramo.desde.punto.longitud];
+
+      if (propuestaBase && !resultados[indice]) {
+        conservarTramo(indice, tramo);
+        return;
+      }
 
       if (hotelRuta && hotel) {
         const posicion = hotelRuta.posicion;
@@ -865,16 +984,11 @@ export function CalculosViajeModal({
       }
 
       const oferta = ofertaDe(indice);
-      const conHotel = hotelTieneCoordenadas(hotel) && (esCarro || hotelRuta !== undefined);
-      const destino: [number, number] = conHotel
-        ? [hotel!.latitud as number, hotel!.longitud as number]
-        : [tramo.hasta.punto.latitud, tramo.hasta.punto.longitud];
-      const destinoNombre = conHotel ? (hotel!.nombre ?? hotel!.lugar) : tramo.hasta.nombre;
-      const importesDestino = conHotel && hotel
-        ? { costo: hotel.precioTotal ?? hotel.precioNoche ?? null, urlCompra: hotel.link || null }
-        : oferta
-          ? { costo: oferta.costoGrupo ?? null, urlCompra: oferta.comprar?.url || null }
-          : undefined;
+      const destino: [number, number] = [tramo.hasta.punto.latitud, tramo.hasta.punto.longitud];
+      const destinoNombre = tramo.hasta.nombre;
+      const importesDestino = oferta
+        ? { costo: oferta.costoGrupo ?? null, urlCompra: oferta.comprar?.url || null }
+        : undefined;
 
       agregarPunto(origen[0], origen[1], tramo.desde.nombre, indice === 0 ? 'origen' : 'punto');
 
@@ -918,7 +1032,7 @@ export function CalculosViajeModal({
           destino[0],
           destino[1],
           destinoNombre,
-          conHotel ? 'hotel' : tramo.esRegreso ? 'regreso' : 'punto',
+          tramo.esRegreso ? 'regreso' : 'punto',
           tDestino
             ? `En taxi desde ${terminalDestino!.nombre}${minutosTaxiPunta ? ` · ~${minutosTaxiPunta} min` : ''}`
             : `${detalleLargo} hasta ${nombreHasta}`,
@@ -926,17 +1040,44 @@ export function CalculosViajeModal({
           importesDestino,
         );
       } else {
-        const fuente = conHotel ? hotelResultados[indice] : resultados[indice];
-        const grafica = (fuente?.resultados[0]?.rutaArmada.tramos ?? [])
-          .flatMap((t) => (t.grafica ?? []).map((p) => [p[0], p[1]] as [number, number]));
-        if (grafica.length > 1) segmentos.push({ tipo: 'carretera', puntos: grafica });
-        else agregarSegmento('carretera', origen, destino);
+        const puntoHotel: [number, number] | null = hotelTieneCoordenadas(hotel)
+          ? [hotel.latitud, hotel.longitud]
+          : null;
+        const nombreHotel = hotel ? hotel.nombre ?? hotel.lugar : '';
+        if (hotel) {
+          const detalleHotel = tramo.esRegreso
+            ? `Noche antes de regresar desde ${tramo.desde.nombre}`
+            : `Noche antes de llegar a ${tramo.hasta.nombre}`;
+          const chipsHotel = [
+            `${hotel.noches} noche(s)`,
+            hotel.checkIn && hotel.checkOut ? `${hotel.checkIn} → ${hotel.checkOut}` : '',
+          ].filter((chip) => chip !== '');
+          const importesHotel = {
+            costo: hotel.precioTotal ?? hotel.precioNoche ?? null,
+            urlCompra: hotel.link || null,
+          };
+          if (puntoHotel) {
+            agregarSegmento('carretera', origen, puntoHotel, `Carretera a ${nombreHotel}`);
+            agregarPunto(puntoHotel[0], puntoHotel[1], nombreHotel, 'hotel', detalleHotel, chipsHotel, importesHotel);
+            agregarSegmento('carretera', puntoHotel, destino, `Carretera a ${destinoNombre}`);
+          } else {
+            agregarNodo(nombreHotel, [detalleHotel, 'Sin ubicación exacta: no aparece en el mapa.'], chipsHotel, importesHotel);
+          }
+        }
+        if (!puntoHotel) {
+          const tramosRuta = resultados[indice]?.resultados[0]?.rutaArmada.tramos ?? [];
+          const grafica = tramosRuta.some((t) => t.estimado)
+            ? []
+            : tramosRuta.flatMap((t) => (t.grafica ?? []).map((p) => [p[0], p[1]] as [number, number]));
+          if (grafica.length > 1) segmentos.push({ tipo: 'carretera', puntos: grafica });
+          else agregarSegmento('carretera', origen, destino);
+        }
         agregarPunto(
           destino[0],
           destino[1],
           destinoNombre,
-          conHotel ? 'hotel' : tramo.esRegreso ? 'regreso' : 'punto',
-          `En carretera desde ${tramo.desde.nombre}${oferta ? ` · ${oferta.linea}` : ''}${conHotel ? ' · duerme ahí' : ''}`,
+          tramo.esRegreso ? 'regreso' : 'punto',
+          `En carretera desde ${puntoHotel ? nombreHotel : tramo.desde.nombre}${oferta ? ` · ${oferta.linea}` : ''}`,
           chipsTramo,
           importesDestino,
         );
@@ -944,9 +1085,9 @@ export function CalculosViajeModal({
     });
 
     return { puntos, segmentos, nodos };
-  }, [tramos, resultados, hotelResultados, hotelElegidoDeTramo, hotelRutas, seleccion, seleccionLocal, esCarro]);
+  }, [tramos, propuestaBase, resultados, hotelElegidoDeTramo, hotelRutas, seleccion, seleccionLocal, esCarro]);
 
-useEffect(() => {
+  useEffect(() => {
     if (!buscandoEste && buscando !== -1) {
       setProgreso(0);
       return;
@@ -965,36 +1106,60 @@ useEffect(() => {
   const fechaRegreso = diaRegreso && mesRegreso ? new Date(anioRegreso, mesRegreso - 1, diaRegreso) : null;
   const regresoEnSabado = fechaRegreso?.getDay() === 6;
 
-  const buscarTramo = useCallback(async (indice: number) => {
-    if (!solicitudActiva) return;
+  function modosDe(indice: number): TipoTransporte[] | undefined {
+    return esCarro ? undefined : modosBusqueda[indice] ?? MODOS_BUSQUEDA;
+  }
+
+  function modosConTaxi(indice: number): TipoTransporte[] | undefined {
+    const modos = modosDe(indice);
+    return modos && !modos.includes('otros') ? [...modos, 'otros'] : modos;
+  }
+
+  async function buscarTramo(indice: number): Promise<boolean> {
+    if (!solicitudActiva) return false;
     const actual = tramos[indice];
-    if (!actual) return;
+    if (!actual) return false;
     const sesion = sesionRef.current;
     setBuscando(indice);
     setErrores((e) => ({ ...e, [indice]: '' }));
     try {
-      const res = await costosRutaApi.calcular(construirRequestTramo(solicitudActiva, actual));
-      if (sesion !== sesionRef.current) return;
+      const res = await costosRutaApi.calcular(
+        conModos(construirRequestTramo(solicitudActiva, actual), modosDe(indice)),
+      );
+      if (sesion !== sesionRef.current) return false;
       if (!res.data.success || !res.data.data) {
         setErrores((e) => ({ ...e, [indice]: res.data.message || 'No se pudo calcular el tramo.' }));
-        return;
+        return false;
       }
-      setResultados((r) => ({ ...r, [indice]: res.data.data! }));
+      busquedaSeqRef.current += 1;
+      const respuesta = conIdsUnicos(res.data.data, `b${busquedaSeqRef.current}`);
+      descartarVuelos(indice);
+      setResultados((r) => ({ ...r, [indice]: respuesta }));
+      setHotelRutas((r) => {
+        const copia = { ...r };
+        delete copia[indice];
+        return copia;
+      });
+      setSeleccion((s) => {
+        const copia = { ...s };
+        delete copia[indice];
+        return copia;
+      });
+      return true;
     } catch (falla: unknown) {
-      if (sesion !== sesionRef.current) return;
+      if (sesion !== sesionRef.current) return false;
       setErrores((e) => ({ ...e, [indice]: toApiError(falla).message || 'No se pudo calcular el tramo.' }));
+      return false;
     } finally {
       if (sesion === sesionRef.current) setBuscando(null);
     }
-  }, [solicitudActiva, tramos]);
+  }
 
-  useEffect(() => {
-    if (!open || !solicitudActiva || !tramo) return;
-    if (buscando !== null) return;
-    if (buscadosRef.current.has(paso)) return;
-    buscadosRef.current.add(paso);
-    void buscarTramo(paso);
-  }, [open, solicitudActiva, tramo, paso, buscando, buscarTramo]);
+  async function comenzarBusqueda(indice: number) {
+    const hotel = hotelElegidoDeTramo(indice);
+    const encontrado = await buscarTramo(indice);
+    if (encontrado && hotel) await elegirHotel(indice, hotel);
+  }
 
   async function buscarHotel(indice: number) {
     const tramoHotel = tramos[indice];
@@ -1028,7 +1193,7 @@ useEffect(() => {
       return copia;
     });
     try {
-      const res = await costosRutaApi.calcular(request);
+      const res = await costosRutaApi.calcular(conModos(request, modosConTaxi(indice)));
       if (sesion !== sesionRef.current) return;
       if (!res.data.success || !res.data.data) {
         toast.error(res.data.message ?? 'No se pudieron buscar hoteles.');
@@ -1067,25 +1232,26 @@ useEffect(() => {
       return copia;
     });
     try {
-      const res = await costosRutaApi.calcular(request);
+      const res = await costosRutaApi.calcular(conModos(request, modosConTaxi(indice)));
       if (sesion !== sesionRef.current || hotelRutaSeqRef.current[indice] !== seq) return;
       if (!res.data.success || !res.data.data) {
         toast.error(res.data.message ?? 'No se pudo recalcular la ruta con el hotel.');
         return;
       }
-      const respuesta = res.data.data;
+      busquedaSeqRef.current += 1;
+      const respuesta = conIdsUnicos(res.data.data, `h${busquedaSeqRef.current}`);
       const persona = respuesta.resultados[0];
       const opcionesLargas = persona?.tramos[posicion === 'antes' ? 0 : 1]?.opciones ?? [];
-      const anterior = resultados[indice]?.resultados[0]?.tramos
-        .flatMap((t) => t.opciones)
-        .find((oferta) => oferta.id === seleccion[indice]);
+      const anterior = opcionesDelPaso(indice).find((oferta) => oferta.id === seleccion[indice]);
       const larga = (anterior
         ? opcionesLargas.find((oferta) => oferta.modo === anterior.modo && oferta.linea === anterior.linea)
+          ?? opcionesLargas.find((oferta) => oferta.modo === anterior.modo)
         : null)
         ?? opcionesLargas.find((oferta) => oferta.aTiempo && !oferta.noTomable)
         ?? opcionesLargas[0]
         ?? null;
       const local = ofertaLocalHotel(respuesta, posicion, null);
+      descartarVuelos(indice);
       setHotelRutas((r) => ({
         ...r,
         [indice]: {
@@ -1501,7 +1667,7 @@ useEffect(() => {
     abortVuelosRef.current?.abort();
     const controller = new AbortController();
     abortVuelosRef.current = controller;
-    setCargandoVuelos((previo) => ({ ...previo, [indice]: true }));
+    setCargandoVuelos({ [indice]: true });
     setAvisoVuelos((previo) => {
       const copia = { ...previo };
       delete copia[indice];
@@ -1575,16 +1741,64 @@ useEffect(() => {
     }
   }
 
-  function reintentarVuelos(indice: number) {
+  function descartarVuelos(indice: number) {
     vuelosCargadosRef.current.delete(indice);
     abortVuelosRef.current?.abort();
     abortVuelosRef.current = null;
-    setCargandoVuelos((previo) => ({ ...previo, [indice]: false }));
+    setCargandoVuelos({});
+    setAvisoVuelos((previo) => {
+      const copia = { ...previo };
+      delete copia[indice];
+      return copia;
+    });
+  }
+
+  function reintentarVuelos(indice: number) {
+    descartarVuelos(indice);
     void cargarVuelosReales(indice);
   }
 
+  const tramoListo = (indice: number) => Boolean(resultados[indice])
+    && (esCarro || opcionesDelPaso(indice).length > 0);
+  const tramosPendientes = tramos.flatMap((_, indice) => (
+    tramoListo(indice) || seConserva(indice) ? [] : [indice + 1]
+  ));
+  const hayTramoNuevo = tramos.some((_, indice) => tramoListo(indice));
+  const opcionesVigentes = (propuestaBase?.opciones ?? []).filter(
+    (opcion) => opcion.datos?.tramo === undefined || seConserva(opcion.datos.tramo),
+  );
+  const ocupado = buscando !== null || buscandoRutaHotel !== null;
+  const faltaRutaHotel = usarHotelDelPaso && !esCarro && !hotelRutaDelPaso && !seConserva(paso);
+
+  const opcionesPropuesta = () => [
+    ...construirOpcionesPropuesta(
+      tramos,
+      resultados,
+      seleccion,
+      hotelResultados,
+      usarHotel,
+      hotelElegido,
+      hotelRutas,
+      seleccionLocal,
+    ),
+    ...opcionesVigentes,
+  ].sort((a, b) => (a.datos?.tramo ?? 99) - (b.datos?.tramo ?? 99));
+
+  function dejarComoEstaba(indice: number) {
+    descartarVuelos(indice);
+    hotelRutaSeqRef.current[indice] = (hotelRutaSeqRef.current[indice] ?? 0) + 1;
+    hotelesBuscadosRef.current.delete(indice);
+    setResultados((r) => sinClave(r, indice));
+    setHotelResultados((r) => sinClave(r, indice));
+    setHotelElegido((r) => sinClave(r, indice));
+    setHotelRutas((r) => sinClave(r, indice));
+    setSeleccion((r) => sinClave(r, indice));
+    setSeleccionLocal((r) => sinClave(r, indice));
+    setErrores((r) => sinClave(r, indice));
+  }
+
   async function enviar() {
-    if (!solicitudActiva || !resultadoActual) return;
+    if (!solicitudActiva || tramosPendientes.length > 0) return;
 
     abortPrecioRef.current?.abort();
     abortHotelRef.current?.abort();
@@ -1598,7 +1812,7 @@ useEffect(() => {
 
     if (!esCarro) {
       for (let indice = 0; indice < tramos.length; indice += 1) {
-        if (usarHotel[indice] !== true) continue;
+        if (usarHotel[indice] !== true || seConserva(indice)) continue;
         if (!hotelElegido[indice]) {
           toast.error('Elige un hotel para el tramo que tiene hospedaje activo.');
           return;
@@ -1640,19 +1854,19 @@ useEffect(() => {
     }
 
     const modoCalculo = esCarro ? 'propio' : 'solicitado';
-    const opciones = construirOpcionesPropuesta(
-      tramos,
-      resultados,
-      seleccion,
-      hotelResultados,
-      usarHotel,
-      hotelElegido,
-      hotelRutas,
-      seleccionLocal,
-    );
+    const opciones = opcionesPropuesta();
     const calculoBase = construirCalculo(tramos, resultados, modoCalculo, seleccion);
+    const calculoNuevo = esCarro
+      ? calculoBase
+      : aplicarHotelesAlCalculo(calculoBase, hotelRutas, seleccion, seleccionLocal);
     const calculo: CalculoViaje = {
-      ...(esCarro ? calculoBase : aplicarHotelesAlCalculo(calculoBase, hotelRutas, seleccion, seleccionLocal)),
+      ...(propuestaBase
+        ? conservarTramos(
+            calculoNuevo,
+            propuestaBase.calculo,
+            tramos.flatMap((_, indice) => (seConserva(indice) ? [indice] : [])),
+          )
+        : calculoNuevo),
       ruta: {
         puntos: cadenaResumen.puntos.map((p) => ({
           lat: p.lat,
@@ -1708,6 +1922,225 @@ useEffect(() => {
     }
   }
 
+  const buscarEnPie = esCarro && Boolean(resultadoActual) && !buscandoEste;
+
+  const botonBuscar = (
+    <Button
+      type="button"
+      className="gap-1.5"
+      variant={resultadoActual ? 'outline' : 'default'}
+      disabled={!solicitudActiva || ocupado || (!esCarro && modosDelPaso.length === 0)}
+      onClick={() => { void comenzarBusqueda(paso); }}
+    >
+      <Search className="h-4 w-4" aria-hidden />
+      {errores[paso] ? 'Reintentar' : resultadoActual ? 'Volver a buscar' : 'Comenzar a buscar'}
+    </Button>
+  );
+
+  const seccionVigente = propuestaBase ? (
+    <section aria-label="Propuesta actual del tramo" className="space-y-2 rounded-lg border bg-muted/20 p-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="font-semibold">
+          {seConserva(paso) ? 'Así está en la propuesta actual' : 'Cambiaste este tramo'}
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <BotonOpcionesNoElegidas
+            opciones={opcionesNoElegidas.filter((opcion) => opcion.datos?.tramo === paso)}
+          />
+          {seConserva(paso) ? null : (
+            <Button type="button" variant="ghost" size="sm" disabled={ocupado} onClick={() => dejarComoEstaba(paso)}>
+              Dejar como estaba
+            </Button>
+          )}
+        </div>
+      </div>
+      {propuestaBase.opciones.some((opcion) => opcion.fue_elegida && opcion.datos?.tramo === paso) ? (
+        <ul className="space-y-1">
+          {propuestaBase.opciones
+            .filter((opcion) => opcion.fue_elegida && opcion.datos?.tramo === paso)
+            .map((opcion, indice) => (
+              <li key={`${opcion.linea}-${indice}`} className="flex items-baseline justify-between gap-3">
+                <span className="min-w-0 break-words text-muted-foreground">{opcion.linea}</span>
+                <span className="shrink-0 font-medium tabular-nums">
+                  {opcion.precio === null ? 'Sin precio' : mxn2(opcion.precio)}
+                </span>
+              </li>
+            ))}
+        </ul>
+      ) : (
+        <p className="text-muted-foreground">No hay conceptos elegidos en este tramo.</p>
+      )}
+    </section>
+  ) : null;
+
+  const seccionHotel = tramo ? (
+    <div
+      className={hotelDestacado
+        ? 'space-y-2 rounded-md border border-amber-300 bg-amber-50 p-2'
+        : 'space-y-2 rounded-md border bg-muted/20 p-2'}
+    >
+      <label className={hotelDestacado ? 'flex items-center gap-2 text-sm text-amber-900' : 'flex items-center gap-2 text-sm'}>
+        <input
+          type="checkbox"
+          checked={usarHotelDelPaso}
+          onChange={(e) => {
+            const marcado = e.target.checked;
+            setUsarHotel((u) => ({ ...u, [paso]: marcado }));
+            if (!marcado) {
+              hotelRutaSeqRef.current[paso] = (hotelRutaSeqRef.current[paso] ?? 0) + 1;
+              setBuscandoRutaHotel((actual) => (actual === paso ? null : actual));
+              setHotelElegido((h) => {
+                const copia = { ...h };
+                delete copia[paso];
+                return copia;
+              });
+              setHotelRutas((r) => {
+                const copia = { ...r };
+                delete copia[paso];
+                return copia;
+              });
+              setSeleccionLocal((l) => {
+                const copia = { ...l };
+                delete copia[paso];
+                return copia;
+              });
+              setSeleccion((s) => {
+                const copia = { ...s };
+                delete copia[paso];
+                return copia;
+              });
+            } else if (!hotelDelPaso) {
+              void buscarHotel(paso);
+            }
+          }}
+        />
+        {esCarro
+          ? tramo.esRegreso
+            ? `Dormir cerca de ${tramo.desde.nombre} y regresar al día siguiente`
+            : `Dormir cerca de ${tramo.hasta.nombre} y continuar al día siguiente`
+          : posicionNoche === 'antes'
+            ? `Noche antes: dormir cerca de ${tramo.hasta.nombre} y llegar al día siguiente`
+            : tramo.esRegreso
+              ? `Noche después: dormir cerca de ${tramo.desde.nombre} y regresar al día siguiente`
+              : `Noche después: dormir cerca de ${tramo.desde.nombre} y continuar a ${tramo.hasta.nombre} al día siguiente`}
+      </label>
+      {usarHotelDelPaso ? (
+        buscando === -1 ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex flex-col items-center gap-4 rounded-lg border bg-muted/20 p-4 sm:flex-row"
+          >
+            <RutaLoader className="h-28 w-28 shrink-0" />
+            <div className="w-full flex-1 space-y-2 text-center sm:text-left">
+              <p className="text-sm font-medium">Buscando hoteles…</p>
+              <Progress value={progreso} className="h-1.5" />
+              <p className="text-xs text-muted-foreground">
+                Buscando hospedaje cerca de {buscarCercaDe}.
+              </p>
+            </div>
+          </div>
+        ) : hotelDelPaso ? (
+          <div className="space-y-1">
+            {hotelesDelPaso.map((hotel) => {
+              const claveHotelActual = claveHotel(hotel);
+              return (
+              <label key={claveHotelActual} className="flex cursor-pointer items-start gap-2 rounded border bg-white p-2 text-xs">
+                <input
+                  type="radio"
+                  name={`hotel-${paso}`}
+                  className="mt-0.5"
+                  checked={hotelElegidoDelPaso === claveHotelActual}
+                  onChange={() => {
+                    void elegirHotel(paso, hotel);
+                    void detectarPrecioHotel(paso, hotel);
+                  }}
+                />
+                <span className="flex-1">
+                  <span className="font-medium">{hotel.nombre ?? hotel.lugar}</span>
+                  <span className="text-muted-foreground"> · {hotel.ciudad} · {fechaCorta(hotel.checkIn) ?? hotel.checkIn} a {fechaCorta(hotel.checkOut) ?? hotel.checkOut} · {hotel.noches} noche(s)</span>
+                  <span className="block text-muted-foreground">
+                    {!hotelTieneCoordenadas(hotel)
+                      ? 'Referencia de precio sin ubicación exacta · '
+                      : hotel.distanciaKm !== undefined
+                        ? hotel.distanciaKm > 0
+                          ? `${hotel.distanciaKm.toFixed(1)} km de ${buscarCercaDe} · `
+                          : `En ${buscarCercaDe} · `
+                        : ''}
+                    {(() => {
+                      const distanciaTerminal = distanciaHotelTerminal(hotel);
+                      return distanciaTerminal !== null && terminalHotel
+                        ? `${distanciaTerminal.toFixed(1)} km de ${terminalHotel.nombre} · `
+                        : '';
+                    })()}
+                    {hotel.precioNoche
+                      ? `${mxn(hotel.precioNoche)}/noche (${hotel.tipoPrecio === 'referencia_tabulador' ? 'referencia tabulador' : 'cotizado'}) · total ${mxn(hotel.precioTotal ?? hotel.precioNoche * hotel.noches)}`
+                      : hotel.motivo}
+                    {hotel.rating != null
+                      ? ` · ★${hotel.rating.toFixed(1)}${hotel.ratingCount ? ` (${hotel.ratingCount})` : ''}`
+                      : ''}
+                    {hotel.disponibilidad ? ` · ${hotel.disponibilidad}` : ''}
+                  </span>
+                  {hotelPrecioEnCurso === claveHotelActual ? (
+                    <span role="status" className="mt-1 flex items-center gap-1 text-[11px] text-muted-foreground">
+                      <Loader2 className="h-3 w-3 animate-spin" aria-hidden />
+                      Confirmando precio real…
+                    </span>
+                  ) : null}
+                  {avisoHotel[claveHotelActual] ? (
+                    <span className="mt-1 block text-[11px] text-amber-700">
+                      {avisoHotel[claveHotelActual]}
+                    </span>
+                  ) : null}
+                </span>
+                <span className="flex gap-2">
+                  {hotel.link ? (
+                    <a href={hotel.link} target="_blank" rel="noreferrer" className="underline" title={hotel.disponibilidadDetalle ?? undefined}>
+                      {hotel.tipoPrecio === 'referencia_tabulador' ? 'Ver precios' : 'Ver'}
+                    </a>
+                  ) : null}
+                  {hotel.linkMapa ? <a href={hotel.linkMapa} target="_blank" rel="noreferrer" className="underline">Mapa</a> : null}
+                  {hotel.linkReserva ? (
+                    <a
+                      href={hotel.linkReserva}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="underline"
+                      title="Respaldo de reserva; no se captura en esta fase"
+                    >
+                      Booking
+                    </a>
+                  ) : null}
+                </span>
+              </label>
+              );
+            })}
+            {(() => {
+              const esTransporte = ofertaLargaActual?.modo === 'bus' || ofertaLargaActual?.modo === 'avion';
+              if (!esTransporte) return null;
+              const inicioRuta = posicionNoche === 'antes'
+                ? ofertaLargaActual?.salidaTxt
+                : ofertaLocalActual?.salidaTxt;
+              const finRuta = posicionNoche === 'antes'
+                ? ofertaLocalActual?.llegadaTxt
+                : ofertaLargaActual?.llegadaTxt;
+              return inicioRuta && finRuta ? (
+                <p className="text-xs text-muted-foreground">
+                  Ruta con hotel: {fechaHoraAmPm(inicioRuta)} → {fechaHoraAmPm(finRuta)}.
+                </p>
+              ) : null;
+            })()}
+            {buscandoRutaHotel === paso ? (
+              <p role="status" className="text-xs text-muted-foreground">
+                Calculando la ruta con el hotel elegido…
+              </p>
+            ) : null}
+          </div>
+        ) : <p className="text-xs">Sin hoteles propuestos.</p>
+      ) : null}
+    </div>
+  ) : null;
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[92vh] w-[96vw] max-w-[1400px] overflow-y-auto">
@@ -1717,7 +2150,9 @@ useEffect(() => {
             <ModoTransporteBadge modo={esCarro ? 'propio' : 'solicitado'} />
           </DialogTitle>
           <DialogDescription>
-            {tramo
+            {propuestaBase
+              ? 'Busca de nuevo solo lo que quieras cambiar: la ida, el regreso o un punto intermedio. Lo que no busques se queda como está en la propuesta.'
+              : tramo
               ? `Paso ${paso + 1} de ${tramos.length}. Elige el transporte y revisa el precio antes de enviar.`
               : modo === 'autorizar'
                 ? 'Calcula cada tramo y revisa esta nueva versión antes de autorizarla.'
@@ -1743,6 +2178,11 @@ useEffect(() => {
                   desde={i === 0 ? 'Origen' : nombreCorto(t.desde.nombre)}
                   hasta={t.esRegreso ? 'Regreso' : nombreCorto(t.hasta.nombre)}
                 />
+                {propuestaBase ? (
+                  <span className={seConserva(i) ? 'ml-1.5 text-[10px] font-normal opacity-70' : 'ml-1.5 text-[10px] font-semibold text-emerald-700'}>
+                    {seConserva(i) ? 'Sin cambios' : 'Nuevo'}
+                  </span>
+                ) : null}
               </button>
             ))}
           </div>
@@ -1887,6 +2327,12 @@ useEffect(() => {
                     ) : null}
                   </>
                 ) : null}
+                {esCarro ? (
+                  <>
+                    {seccionVigente}
+                    {resultadoActual && persona && !buscandoEste ? seccionHotel : null}
+                  </>
+                ) : null}
               </div>
 
               <div data-testid="calculos-viaje-cost-column" className="min-w-0 space-y-3">
@@ -1903,6 +2349,11 @@ useEffect(() => {
                           <dd className="mt-0.5 text-sm font-semibold tabular-nums text-foreground">
                             {persona.rutaArmada.totales.km.toLocaleString('es-MX', { maximumFractionDigits: 1 })} km
                           </dd>
+                          {kmEstimados ? (
+                            <dd className="text-xs text-amber-700">
+                              Estimada: no respondió el servicio de rutas. Vuelve a buscar para obtener la real.
+                            </dd>
+                          ) : null}
                         </div>
                         {ofertaCarro ? (
                           <div className="min-w-0">
@@ -1942,9 +2393,7 @@ useEffect(() => {
                         </p>
                       </section>
                     ) : null}
-                    {disponibilidadActual && disponibilidadActual.estado !== 'destino_no_soportado'
-                      && (disponibilidadActual.estado !== 'disponible' || casetasRuta.length > 0
-                        || (tramo.esRegreso && totalIdaVuelta !== null && totalIdaVuelta > 0)) ? (
+                    {disponibilidadActual ? (
                       <section aria-label="Detalle de casetas SCT" className="space-y-2 border-t pt-3">
                         <h4 className="text-sm font-semibold text-foreground">Casetas en la ruta</h4>
                         {disponibilidadActual?.estado === 'disponible' ? (
@@ -1962,7 +2411,17 @@ useEffect(() => {
                                 <tbody>
                                   {casetasRuta.map((plaza) => (
                                     <tr key={`${plaza.nombre}-${plaza.km}`} className="border-b border-border/70 last:border-0">
-                                      <td className="break-words py-2.5 pr-2 align-top text-foreground">{plaza.nombre}</td>
+                                      <td className="break-words py-2.5 pr-2 align-top text-foreground">
+                                        <CasetaUbicable
+                                          nombre={plaza.nombre}
+                                          km={plaza.km}
+                                          kmTotal={disponibilidadActual.kmTotal}
+                                          extremos={{
+                                            origen: { lat: tramo.desde.punto.latitud, lng: tramo.desde.punto.longitud },
+                                            destino: { lat: tramo.hasta.punto.latitud, lng: tramo.hasta.punto.longitud },
+                                          }}
+                                        />
+                                      </td>
                                       <td className="px-1 py-2.5 text-right align-top tabular-nums text-foreground">{plaza.km}</td>
                                       <td className="break-words px-2 py-2.5 align-top text-foreground">{plaza.direccion}</td>
                                       <td className="py-2.5 pl-2 text-right align-top font-medium tabular-nums text-foreground">
@@ -1980,9 +2439,20 @@ useEffect(() => {
                                   </tfoot>
                                 ) : null}
                               </table>
-                            ) : null}
+                            ) : (
+                              <p className="text-sm leading-relaxed text-foreground">
+                                La SCT no reporta plazas de cobro para este tramo.
+                              </p>
+                            )}
                             <p role="note" aria-label="Fuente oficial SCT" className="break-words text-xs leading-relaxed text-muted-foreground">
-                              Fuente oficial: <span className="font-medium text-foreground">{disponibilidadActual.fuente}</span>. Referencia: {disponibilidadActual.kmTotal?.toLocaleString('es-MX', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} km · {disponibilidadActual.tiempoTotal}. No se suma al precio seleccionado.
+                              Fuente oficial: <span className="font-medium text-foreground">{disponibilidadActual.fuente}</span>.{' '}
+                              {poblacionesConsultadas(disponibilidadActual) ? (
+                                <>Poblaciones consultadas: <span className="font-medium text-foreground">{poblacionesConsultadas(disponibilidadActual)}</span>.{' '}</>
+                              ) : null}
+                              {disponibilidadActual.kmTotal !== null ? (
+                                <>Referencia: {disponibilidadActual.kmTotal.toLocaleString('es-MX', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} km · {disponibilidadActual.tiempoTotal}.{' '}</>
+                              ) : null}
+                              No se suma al precio seleccionado.
                             </p>
                           </>
                         ) : (
@@ -2005,6 +2475,36 @@ useEffect(() => {
               </div>
             </div>
 
+            {esCarro ? null : seccionVigente}
+
+            {buscarEnPie ? null : (
+              <section
+                aria-label="Búsqueda del tramo"
+                className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2.5"
+              >
+                {esCarro ? (
+                  <p className="text-sm text-foreground">
+                    Calcula kilómetros, gasolina y casetas de este tramo.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    <p className="text-sm font-semibold text-foreground">¿Qué quieres buscar?</p>
+                    <SelectorTiposTransporte
+                      idBase={`buscar-tramo-${paso}`}
+                      seleccionados={modosDelPaso}
+                      onCambiar={(tipos) => setModosBusqueda((previo) => ({ ...previo, [paso]: tipos }))}
+                    />
+                  </div>
+                )}
+                <div className="flex flex-wrap items-center gap-3">
+                  {!esCarro && modosDelPaso.length === 0 ? (
+                    <p role="alert" className="text-xs text-amber-700">Marca al menos una opción.</p>
+                  ) : null}
+                  {botonBuscar}
+                </div>
+              </section>
+            )}
+
             {buscandoEste ? (
               <div role="status" aria-live="polite" className="flex flex-col items-center gap-4 rounded-lg border bg-muted/20 p-4 sm:flex-row">
                 <RutaLoader className="h-28 w-28 shrink-0" />
@@ -2023,7 +2523,7 @@ useEffect(() => {
             )}
 
             {resultadoActual && persona && !buscandoEste ? (
-              <div className="space-y-3">
+              <div className="space-y-3 empty:hidden">
                 {esCarro ? null : buscandoRutaHotel === paso && usarHotelDelPaso ? (
                   <div role="status" aria-live="polite" className="rounded-md border bg-muted/20 p-3 text-xs">
                     <p className="font-medium">Ajustando la ruta con el hotel elegido…</p>
@@ -2110,6 +2610,10 @@ useEffect(() => {
                       );
                     })()}
                   </>
+                ) : opcionesDelPaso(paso).length === 0 ? (
+                  <p role="status" className="rounded-xl border border-dashed bg-muted/20 p-6 text-center text-sm text-muted-foreground">
+                    No hay opciones de lo que elegiste para este tramo. Marca otro tipo de transporte y vuelve a buscar.
+                  </p>
                 ) : (
                   <OpcionesTransporte
                     key={`tramo-${paso}`}
@@ -2151,200 +2655,47 @@ useEffect(() => {
                     {' '}al {fechaCorta(siguienteTramo?.hasta.fecha ?? '') ?? 'día siguiente'}.
                   </p>
                 ) : null}
-                {mostrarHotel ? (
-                  <div className="space-y-2 rounded-md border border-amber-300 bg-amber-50 p-2">
-                    <label className="flex items-center gap-2 text-sm text-amber-900">
-                      <input
-                        type="checkbox"
-                        checked={usarHotelDelPaso}
-                        onChange={(e) => {
-                          const marcado = e.target.checked;
-                          setUsarHotel((u) => ({ ...u, [paso]: marcado }));
-                          if (!marcado) {
-                            hotelRutaSeqRef.current[paso] = (hotelRutaSeqRef.current[paso] ?? 0) + 1;
-                            setBuscandoRutaHotel((actual) => (actual === paso ? null : actual));
-                            setHotelElegido((h) => {
-                              const copia = { ...h };
-                              delete copia[paso];
-                              return copia;
-                            });
-                            setHotelRutas((r) => {
-                              const copia = { ...r };
-                              delete copia[paso];
-                              return copia;
-                            });
-                            setSeleccionLocal((l) => {
-                              const copia = { ...l };
-                              delete copia[paso];
-                              return copia;
-                            });
-                            setSeleccion((s) => {
-                              const copia = { ...s };
-                              delete copia[paso];
-                              return copia;
-                            });
-                          } else if (!hotelDelPaso) {
-                            void buscarHotel(paso);
-                          }
-                        }}
-                      />
-                      {esCarro
-                        ? tramo.esRegreso
-                          ? `Dormir cerca de ${tramo.desde.nombre} y regresar al día siguiente`
-                          : `Dormir cerca de ${tramo.hasta.nombre} y continuar al día siguiente`
-                        : posicionNoche === 'antes'
-                          ? `Noche antes: dormir cerca de ${tramo.hasta.nombre} y llegar al día siguiente`
-                          : tramo.esRegreso
-                            ? `Noche después: dormir cerca de ${tramo.desde.nombre} y regresar al día siguiente`
-                            : `Noche después: dormir cerca de ${tramo.desde.nombre} y continuar a ${tramo.hasta.nombre} al día siguiente`}
-                    </label>
-                    {usarHotelDelPaso ? (
-                      buscando === -1 ? (
-                        <div
-                          role="status"
-                          aria-live="polite"
-                          className="flex flex-col items-center gap-4 rounded-lg border bg-muted/20 p-4 sm:flex-row"
-                        >
-                          <RutaLoader className="h-28 w-28 shrink-0" />
-                          <div className="w-full flex-1 space-y-2 text-center sm:text-left">
-                            <p className="text-sm font-medium">Buscando hoteles…</p>
-                            <Progress value={progreso} className="h-1.5" />
-                            <p className="text-xs text-muted-foreground">
-                              Buscando hospedaje cerca de {buscarCercaDe}.
-                            </p>
-                          </div>
-                        </div>
-                      ) : hotelDelPaso ? (
-                        <div className="space-y-1">
-                          {hotelesDelPaso.map((hotel) => {
-                            const claveHotelActual = claveHotel(hotel);
-                            return (
-                            <label key={claveHotelActual} className="flex cursor-pointer items-start gap-2 rounded border bg-white p-2 text-xs">
-                              <input
-                                type="radio"
-                                name={`hotel-${paso}`}
-                                className="mt-0.5"
-                                checked={hotelElegidoDelPaso === claveHotelActual}
-                                onChange={() => {
-                                  void elegirHotel(paso, hotel);
-                                  void detectarPrecioHotel(paso, hotel);
-                                }}
-                              />
-                              <span className="flex-1">
-                                <span className="font-medium">{hotel.nombre ?? hotel.lugar}</span>
-                                <span className="text-muted-foreground"> · {hotel.ciudad} · {fechaCorta(hotel.checkIn) ?? hotel.checkIn} a {fechaCorta(hotel.checkOut) ?? hotel.checkOut} · {hotel.noches} noche(s)</span>
-                                <span className="block text-muted-foreground">
-                                  {!hotelTieneCoordenadas(hotel)
-                                    ? 'Referencia de precio sin ubicación exacta · '
-                                    : hotel.distanciaKm !== undefined
-                                      ? hotel.distanciaKm > 0
-                                        ? `${hotel.distanciaKm.toFixed(1)} km de ${buscarCercaDe} · `
-                                        : `En ${buscarCercaDe} · `
-                                      : ''}
-                                  {(() => {
-                                    const distanciaTerminal = distanciaHotelTerminal(hotel);
-                                    return distanciaTerminal !== null && terminalHotel
-                                      ? `${distanciaTerminal.toFixed(1)} km de ${terminalHotel.nombre} · `
-                                      : '';
-                                  })()}
-                                  {hotel.precioNoche
-                                    ? `${mxn(hotel.precioNoche)}/noche (${hotel.tipoPrecio === 'referencia_tabulador' ? 'referencia tabulador' : 'cotizado'}) · total ${mxn(hotel.precioTotal ?? hotel.precioNoche * hotel.noches)}`
-                                    : hotel.motivo}
-                                  {hotel.rating != null
-                                    ? ` · ★${hotel.rating.toFixed(1)}${hotel.ratingCount ? ` (${hotel.ratingCount})` : ''}`
-                                    : ''}
-                                  {hotel.disponibilidad ? ` · ${hotel.disponibilidad}` : ''}
-                                </span>
-                                {hotelPrecioEnCurso === claveHotelActual ? (
-                                  <span role="status" className="mt-1 flex items-center gap-1 text-[11px] text-muted-foreground">
-                                    <Loader2 className="h-3 w-3 animate-spin" aria-hidden />
-                                    Confirmando precio real…
-                                  </span>
-                                ) : null}
-                                {avisoHotel[claveHotelActual] ? (
-                                  <span className="mt-1 block text-[11px] text-amber-700">
-                                    {avisoHotel[claveHotelActual]}
-                                  </span>
-                                ) : null}
-                              </span>
-                              <span className="flex gap-2">
-                                {hotel.link ? (
-                                  <a href={hotel.link} target="_blank" rel="noreferrer" className="underline" title={hotel.disponibilidadDetalle ?? undefined}>
-                                    {hotel.tipoPrecio === 'referencia_tabulador' ? 'Ver precios' : 'Ver'}
-                                  </a>
-                                ) : null}
-                                {hotel.linkMapa ? <a href={hotel.linkMapa} target="_blank" rel="noreferrer" className="underline">Mapa</a> : null}
-                                {hotel.linkReserva ? (
-                                  <a
-                                    href={hotel.linkReserva}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="underline"
-                                    title="Respaldo de reserva; no se captura en esta fase"
-                                  >
-                                    Booking
-                                  </a>
-                                ) : null}
-                              </span>
-                            </label>
-                            );
-                          })}
-                          {(() => {
-                            const esTransporte = ofertaLargaActual?.modo === 'bus' || ofertaLargaActual?.modo === 'avion';
-                            if (!esTransporte) return null;
-                            const inicioRuta = posicionNoche === 'antes'
-                              ? ofertaLargaActual?.salidaTxt
-                              : ofertaLocalActual?.salidaTxt;
-                            const finRuta = posicionNoche === 'antes'
-                              ? ofertaLocalActual?.llegadaTxt
-                              : ofertaLargaActual?.llegadaTxt;
-                            return inicioRuta && finRuta ? (
-                              <p className="text-xs text-muted-foreground">
-                                Ruta con hotel: {fechaHoraAmPm(inicioRuta)} → {fechaHoraAmPm(finRuta)}.
-                              </p>
-                            ) : null;
-                          })()}
-                          {buscandoRutaHotel === paso ? (
-                            <p role="status" className="text-xs text-muted-foreground">
-                              Calculando la ruta con el hotel elegido…
-                            </p>
-                          ) : null}
-                        </div>
-                      ) : <p className="text-xs">Sin hoteles propuestos.</p>
-                    ) : null}
-                  </div>
-                ) : null}
+                {esCarro ? null : seccionHotel}
               </div>
             ) : null}
           </section>
         ) : null}
 
         <DialogFooter className="gap-2">
-          <Button type="button" variant="outline" onClick={() => { void buscarTramo(paso); }} disabled={buscando !== null || buscandoRutaHotel !== null}>
-            <Search className="h-4 w-4" aria-hidden />
-            {errores[paso] ? 'Reintentar' : resultadoActual ? 'Volver a buscar' : 'Buscar opciones'}
-          </Button>
+          {propuestaBase && !hayTramoNuevo ? (
+            <p role="status" className="self-center text-sm text-muted-foreground">
+              Busca al menos un tramo para armar una propuesta nueva.
+            </p>
+          ) : null}
+          {esUltimo && tramoListo(paso) && tramosPendientes.length > 0 ? (
+            <p role="status" className="self-center text-sm text-amber-700">
+              Falta buscar {tramosPendientes.length === 1 ? 'el tramo' : 'los tramos'} {tramosPendientes.join(', ')}.
+            </p>
+          ) : null}
+          {buscarEnPie ? botonBuscar : null}
           <Button type="button" variant="outline" onClick={() => setPaso((p) => Math.max(0, p - 1))} disabled={paso === 0 || buscandoRutaHotel !== null}>
             <ChevronLeft className="h-4 w-4" aria-hidden /> Atrás
           </Button>
-          {esUltimo ? (
+          {esUltimo ? null : (
             <Button
               type="button"
-              className="gap-1.5"
-              disabled={!resultadoActual || enviando || buscandoRutaHotel !== null || (usarHotelDelPaso && !esCarro && !hotelRutaDelPaso)}
-              onClick={() => setResumenAbierto(true)}
-            >
-              Terminar
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              disabled={!resultadoActual || buscandoRutaHotel !== null || (usarHotelDelPaso && !esCarro && !hotelRutaDelPaso)}
+              variant={propuestaBase ? 'outline' : 'default'}
+              disabled={(!tramoListo(paso) && !seConserva(paso)) || buscandoRutaHotel !== null || faltaRutaHotel}
               onClick={() => setPaso((p) => Math.min(tramos.length - 1, p + 1))}
             >
               Siguiente <ChevronRight className="h-4 w-4" aria-hidden />
             </Button>
           )}
+          {esUltimo || propuestaBase ? (
+            <Button
+              type="button"
+              className="gap-1.5"
+              disabled={!hayTramoNuevo || tramosPendientes.length > 0 || enviando || ocupado || faltaRutaHotel}
+              onClick={() => setResumenAbierto(true)}
+            >
+              Terminar
+            </Button>
+          ) : null}
         </DialogFooter>
 
         <ResumenRutaModal
@@ -2353,6 +2704,9 @@ useEffect(() => {
           puntos={cadenaResumen.puntos}
           segmentos={cadenaResumen.segmentos}
           nodos={cadenaResumen.nodos}
+          costos={resumenAbierto ? opcionesPropuesta().filter((opcion) => opcion.fue_elegida) : []}
+          comidas={comidasDeSolicitud(solicitudVisible?.datos)}
+          notaCostos={esCarro ? 'Las casetas se consultan en cada tramo y no se suman al total.' : undefined}
           onEnviar={() => { void enviar(); }}
           enviando={enviando}
           textoAccion={modo === 'autorizar' ? 'Usar esta ruta' : 'Enviar a concentrado'}

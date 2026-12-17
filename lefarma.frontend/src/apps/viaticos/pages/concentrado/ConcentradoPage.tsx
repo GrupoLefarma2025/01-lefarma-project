@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, CheckSquare, ChevronDown, Eye, Printer, SlidersHorizontal, Square, XCircle } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { DataTable, type ColumnDef } from '@/components/ui/data-table';
@@ -411,7 +410,7 @@ export function ConcentradoPage() {
         id: 'solicitante',
         header: 'Solicitante',
         accessorFn: (fila) => fila.nombre_solicitante,
-        cell: ({ getValue }) => <Badge variant="secondary" className="font-normal">{getValue<string>()}</Badge>,
+        cell: ({ getValue }) => <span className="text-xs">{getValue<string>()}</span>,
       },
       {
         id: 'gerencia',
@@ -854,7 +853,7 @@ export function ConcentradoPage() {
 
           {cargandoDetalle ? <p role="status">Cargando revisión…</p> : null}
           {detalle ? (
-            <VistaDetalle solicitud={detalle} modoRevision pestanaInicial="autorizada" />
+            <VistaDetalle solicitud={detalle} modoRevision soloRuta />
           ) : null}
 
           <DialogFooter className="gap-2">

@@ -14,11 +14,12 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
-import { horaAmPm } from '../services/calculoViaje';
-import type { CostosRutaOferta } from '../types/costosRuta.types';
+import { MODOS_BUSQUEDA, horaAmPm } from '../services/calculoViaje';
+import type { CostosRutaOferta, ModoBusqueda } from '../types/costosRuta.types';
+import { CheckboxAnimado } from './CheckboxAnimado';
 import { MiniaturaCaptura } from './celdasCotizacion';
 
-export type TipoTransporte = 'avion' | 'bus' | 'renta' | 'otros';
+export type TipoTransporte = ModoBusqueda;
 export type CriterioOrdenOfertas = 'cerca' | 'barato' | 'hora';
 
 const CRITERIOS: Array<{ valor: CriterioOrdenOfertas; etiqueta: string; ayuda: string }> = [
@@ -47,10 +48,10 @@ const GRUPOS: Array<{
   Icono: LucideIcon;
   activo: string;
 }> = [
-  { tipo: 'avion', etiqueta: 'Avión', Icono: Plane, activo: 'border-violet-200 bg-violet-50 text-violet-800' },
-  { tipo: 'bus', etiqueta: 'Autobús', Icono: Bus, activo: 'border-sky-200 bg-sky-50 text-sky-800' },
-  { tipo: 'renta', etiqueta: 'Renta', Icono: CarFront, activo: 'border-emerald-200 bg-emerald-50 text-emerald-800' },
-  { tipo: 'otros', etiqueta: 'Otros', Icono: MoreHorizontal, activo: 'border-amber-200 bg-amber-50 text-amber-800' },
+  { tipo: 'avion', etiqueta: 'Avión', Icono: Plane, activo: 'border-violet-400 bg-violet-100 text-violet-900 ring-violet-200' },
+  { tipo: 'bus', etiqueta: 'Autobús', Icono: Bus, activo: 'border-sky-400 bg-sky-100 text-sky-900 ring-sky-200' },
+  { tipo: 'renta', etiqueta: 'Renta', Icono: CarFront, activo: 'border-emerald-400 bg-emerald-100 text-emerald-900 ring-emerald-200' },
+  { tipo: 'otros', etiqueta: 'Otros', Icono: MoreHorizontal, activo: 'border-amber-400 bg-amber-100 text-amber-900 ring-amber-200' },
 ];
 
 const MODO = {
@@ -183,6 +184,36 @@ function ordenarOfertasPorCriterio(
   return [...cercanas, ...(anterior ? [anterior] : []), ...baratas, ...restantes];
 }
 
+export function SelectorTiposTransporte({
+  idBase,
+  seleccionados,
+  onCambiar,
+}: {
+  idBase: string;
+  seleccionados: TipoTransporte[];
+  onCambiar: (tipos: TipoTransporte[]) => void;
+}) {
+  return (
+    <div role="group" aria-label="Tipos de transporte a buscar" className="flex flex-wrap items-center gap-x-5 gap-y-2">
+      {GRUPOS.map(({ tipo, etiqueta, Icono }) => (
+        <CheckboxAnimado
+          key={tipo}
+          id={`${idBase}-${tipo}`}
+          checked={seleccionados.includes(tipo)}
+          onCheckedChange={(marcado) => onCambiar(
+            MODOS_BUSQUEDA.filter((otro) => (otro === tipo ? marcado : seleccionados.includes(otro))),
+          )}
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <Icono className="h-4 w-4 text-slate-500" aria-hidden />
+            {etiqueta}
+          </span>
+        </CheckboxAnimado>
+      ))}
+    </div>
+  );
+}
+
 function CapturaOferta({ ruta, alt }: { ruta: string; alt: string }) {
   return (
     <MiniaturaCaptura
@@ -287,7 +318,7 @@ export function OpcionesTransporte({
         <div
           role="tablist"
           aria-label="Tipo de transporte"
-          className="flex flex-wrap gap-1 rounded-xl bg-slate-100/80 p-1"
+          className="flex flex-wrap gap-1.5 rounded-xl border border-slate-300 bg-slate-200/70 p-1.5"
         >
           {GRUPOS.map(({ tipo, etiqueta, Icono, activo: claseActivo }) => {
             const seleccionado = activoEfectivo === tipo;
@@ -301,16 +332,21 @@ export function OpcionesTransporte({
                 disabled={vacio}
                 onClick={() => setActivo(tipo)}
                 className={cn(
-                  'inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors',
+                  'inline-flex items-center gap-2 rounded-lg border px-4 py-2 text-sm font-semibold transition-colors',
                   seleccionado
-                    ? cn('border shadow-sm', claseActivo)
-                    : 'border border-transparent text-slate-600 hover:bg-white/70',
-                  vacio && 'cursor-not-allowed opacity-40',
+                    ? cn('shadow-sm ring-2', claseActivo)
+                    : 'border-slate-300 bg-white text-slate-700 hover:border-slate-400 hover:bg-slate-50',
+                  vacio && 'cursor-not-allowed opacity-50',
                 )}
               >
-                <Icono className="h-3.5 w-3.5" aria-hidden />
+                <Icono className="h-4 w-4" aria-hidden />
                 {etiqueta}
-                <span className="rounded-full bg-white/70 px-1.5 text-[10px] tabular-nums">
+                <span
+                  className={cn(
+                    'rounded-full px-2 text-xs tabular-nums',
+                    seleccionado ? 'bg-white' : 'bg-slate-100',
+                  )}
+                >
                   {conteos[tipo]}
                 </span>
               </button>

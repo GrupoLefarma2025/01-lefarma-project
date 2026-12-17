@@ -1,4 +1,4 @@
-import { BadgeCheck, Receipt } from 'lucide-react';
+import { AlertCircle, BadgeCheck, Receipt, Wallet } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -9,7 +9,9 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { resumenCostosRuta } from '../../services/calculoViaje';
+import { esVueloPendientePrecio } from '../../types/aprobaciones.types';
 import type { PropuestaVersion, ResumenCostosRuta } from '../../types/solicitud.types';
+import { opcionesDePropuesta } from '../mis-viajes/viajes.helpers';
 
 const CONCEPTOS: Array<{ clave: keyof Omit<ResumenCostosRuta, 'total'>; etiqueta: string }> = [
   { clave: 'autobus', etiqueta: 'Autobús' },
@@ -42,6 +44,7 @@ export interface ConfirmarAutorizacionDialogProps {
   procesando: boolean;
   onCancelar: () => void;
   onConfirmar: () => void;
+  onCapturarPrecio: () => void;
 }
 
 export function ConfirmarAutorizacionDialog({
@@ -51,6 +54,7 @@ export function ConfirmarAutorizacionDialog({
   procesando,
   onCancelar,
   onConfirmar,
+  onCapturarPrecio,
 }: ConfirmarAutorizacionDialogProps) {
   const resumen = version
     ? version.resumen
@@ -66,9 +70,13 @@ export function ConfirmarAutorizacionDialog({
       ? CONCEPTOS.reduce((suma, concepto) => suma + (resumen[concepto.clave] ?? 0), 0)
       : null);
   const elegidas = version?.opciones.filter((opcion) => opcion.fue_elegida) ?? [];
-  const sinImporte = resumen
-    ? CONCEPTOS.filter((concepto) => resumen[concepto.clave] === null).map((concepto) => concepto.etiqueta)
+  const conceptosPagados = resumen
+    ? CONCEPTOS.flatMap((concepto) => {
+        const importe = resumen[concepto.clave];
+        return importe ? [{ ...concepto, importe }] : [];
+      })
     : [];
+  const vuelosPendientes = opcionesDePropuesta(version?.opciones ?? []).filter(esVueloPendientePrecio);
 
   return (
     <Dialog
@@ -100,19 +108,14 @@ export function ConfirmarAutorizacionDialog({
               <table className="w-full text-sm">
                 <caption className="sr-only">Costos de la propuesta que se va a autorizar</caption>
                 <tbody>
-                  {CONCEPTOS.map((concepto) => {
-                    const importe = resumen?.[concepto.clave] ?? null;
-                    return (
-                      <tr key={concepto.clave} className="border-b border-border/60 last:border-b-0">
-                        <th scope="row" className="py-1.5 text-left font-normal text-muted-foreground">
-                          {concepto.etiqueta}
-                        </th>
-                        <td className="py-1.5 text-right tabular-nums">
-                          {importe === null ? '—' : moneda(importe)}
-                        </td>
-                      </tr>
-                    );
-                  })}
+                  {conceptosPagados.map((concepto) => (
+                    <tr key={concepto.clave} className="border-b border-border/60 last:border-b-0">
+                      <th scope="row" className="py-1.5 text-left font-normal text-muted-foreground">
+                        {concepto.etiqueta}
+                      </th>
+                      <td className="py-1.5 text-right tabular-nums">{moneda(concepto.importe)}</td>
+                    </tr>
+                  ))}
                 </tbody>
                 <tfoot>
                   <tr className="border-t">
@@ -125,12 +128,38 @@ export function ConfirmarAutorizacionDialog({
                   </tr>
                 </tfoot>
               </table>
-              {sinImporte.length > 0 ? (
-                <p className="text-xs text-muted-foreground">
-                  Sin importe capturado: {sinImporte.join(', ')}.
-                </p>
-              ) : null}
             </section>
+
+            {vuelosPendientes.length > 0 ? (
+              <section
+                role="alert"
+                data-testid="vuelos-sin-precio"
+                className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
+              >
+                <p className="flex items-center gap-2 font-semibold">
+                  <AlertCircle className="h-4 w-4 shrink-0" aria-hidden />
+                  {vuelosPendientes.length === 1
+                    ? 'Falta el precio real de un vuelo'
+                    : `Falta el precio real de ${vuelosPendientes.length} vuelos`}
+                </p>
+                <p>
+                  Estos vuelos solo tienen un precio estimado y no están en el total. Escribe el precio
+                  que muestra la página de compra para poder autorizar.
+                </p>
+                <ul className="list-disc pl-5">
+                  {vuelosPendientes.map((vuelo) => (
+                    <li key={vuelo.id_opcion}>
+                      {vuelo.linea}
+                      {vuelo.datos?.de && vuelo.datos.a ? ` · ${vuelo.datos.de} → ${vuelo.datos.a}` : ''}
+                    </li>
+                  ))}
+                </ul>
+                <Button type="button" variant="outline" size="sm" className="gap-1.5 bg-white" onClick={onCapturarPrecio}>
+                  <Wallet className="h-4 w-4" aria-hidden />
+                  Escribir el precio del vuelo
+                </Button>
+              </section>
+            ) : null}
 
             <section className="space-y-2">
               <h3 className="flex items-center gap-2 text-sm font-semibold">
@@ -175,7 +204,7 @@ export function ConfirmarAutorizacionDialog({
           <Button
             type="button"
             className="gap-1.5"
-            disabled={version === null || procesando}
+            disabled={version === null || procesando || vuelosPendientes.length > 0}
             onClick={onConfirmar}
           >
             <BadgeCheck className="h-4 w-4" aria-hidden />

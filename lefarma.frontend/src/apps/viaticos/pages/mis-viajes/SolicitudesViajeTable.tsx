@@ -13,7 +13,7 @@ import {
 } from '@/components/table/configuracionTabla';
 import { ModoTransporteBadge } from '../../components/ModoTransporteBadge';
 import { contarPuntos } from '../../services/resumenViaje';
-import { estadoTexto } from '../../types/aprobaciones.types';
+import { ESTADOS_SOLICITUD, estadoTexto } from '../../types/aprobaciones.types';
 import {
   TIPOS_VIAJE,
   clasificarRelacion,
@@ -109,6 +109,22 @@ function etiquetaTransporte(fila: FilaViaje): string {
   return modoTransporte(fila.solicitud) === 'propio' ? 'Carro propio' : 'Solicitud de transporte';
 }
 
+export interface FiltrosTablaViajes {
+  buscar: string;
+  transporte: string;
+  estado: string;
+}
+
+export interface PaginacionServidor {
+  total: number;
+  pagina: { pageIndex: number; pageSize: number };
+  onPagina: (pagina: { pageIndex: number; pageSize: number }) => void;
+  filtros: FiltrosTablaViajes;
+  onFiltros: (filtros: FiltrosTablaViajes) => void;
+}
+
+const SIN_FILTROS: FiltrosTablaViajes = { buscar: '', transporte: 'todos', estado: 'todos' };
+
 export interface SolicitudesViajeTableProps {
   filas: FilaViaje[];
   cargando: boolean;
@@ -125,6 +141,7 @@ export interface SolicitudesViajeTableProps {
   columnasIniciales?: string[];
   /** Orden de inicio; por defecto, las más recientes primero. */
   ordenInicial?: OrdenTabla;
+  servidor?: PaginacionServidor;
 }
 
 export function SolicitudesViajeTable({
@@ -140,6 +157,7 @@ export function SolicitudesViajeTable({
   acciones,
   columnasIniciales = COLUMNAS_VISIBLES,
   ordenInicial,
+  servidor,
 }: SolicitudesViajeTableProps) {
   const definicion = useMemo<DefinicionTabla>(
     () => ({
@@ -159,9 +177,12 @@ export function SolicitudesViajeTable({
   );
   const { configuracion, aplicar, ajustar } = useConfiguracionTabla(definicion);
   const [configurando, setConfigurando] = useState(false);
-  const [buscar, setBuscar] = useState('');
-  const [transporte, setTransporte] = useState('todos');
-  const [estado, setEstado] = useState('todos');
+  const [filtrosLocales, setFiltrosLocales] = useState(SIN_FILTROS);
+  const enServidor = servidor !== undefined;
+  const filtros = servidor?.filtros ?? filtrosLocales;
+  const { buscar, transporte, estado } = filtros;
+  const cambiarFiltros = (cambio: Partial<FiltrosTablaViajes>) =>
+    (servidor?.onFiltros ?? setFiltrosLocales)({ ...filtros, ...cambio });
 
   const visibles = useMemo(
     () => new Set(configuracion.columnasVisibles),
@@ -173,6 +194,7 @@ export function SolicitudesViajeTable({
   );
 
   const filasFiltradas = useMemo(() => {
+    if (enServidor) return filas;
     const termino = buscar.trim().toLocaleLowerCase('es');
     return filas.filter((fila) => {
       if (transporte !== 'todos' && modoTransporte(fila.solicitud) !== transporte) return false;
@@ -186,17 +208,17 @@ export function SolicitudesViajeTable({
         nombreCreadorDe(fila.solicitud, miId, miNombre),
       ].some((texto) => texto?.toLocaleLowerCase('es').includes(termino));
     });
-  }, [filas, buscar, transporte, estado, miId, miNombre]);
+  }, [enServidor, filas, buscar, transporte, estado, miId, miNombre]);
 
   const opcionesEstado = useMemo(
     () => [
       { value: 'todos', label: 'Todos los estados' },
-      ...[...new Set(filas.map((fila) => fila.solicitud.estado))].map((valor) => ({
+      ...(enServidor ? ESTADOS_SOLICITUD : [...new Set(filas.map((fila) => fila.solicitud.estado))]).map((valor) => ({
         value: valor,
         label: estadoTexto(valor),
       })),
     ],
-    [filas]
+    [enServidor, filas]
   );
 
   const columnas = useMemo<ColumnDef<FilaViaje>[]>(() => {
@@ -253,7 +275,7 @@ export function SolicitudesViajeTable({
           const solicitante = getValue<string>();
           const viajero = row.original.solicitud.persona_viajera?.trim() || solicitante;
           if (solicitante === viajero) {
-            return <Badge variant="secondary" className="font-normal">{solicitante}</Badge>;
+            return <span className="text-xs">{solicitante}</span>;
           }
           return (
             <div className="flex flex-col gap-0.5 text-xs">
@@ -341,7 +363,7 @@ export function SolicitudesViajeTable({
     return [
       ...definidas.map((columna) => ({
         ...columna,
-        enableSorting: ordenables.has(String(columna.id)),
+        enableSorting: !enServidor && ordenables.has(String(columna.id)),
       })),
       {
         id: 'acciones',
@@ -355,7 +377,7 @@ export function SolicitudesViajeTable({
         ),
       },
     ];
-  }, [miId, miNombre, acciones, ordenables]);
+  }, [miId, miNombre, acciones, ordenables, enServidor]);
 
   const visibilidad = useMemo(
     () => Object.fromEntries([...COLUMNAS.map((c) => [c.id, visibles.has(c.id)]), ['acciones', true]]),
@@ -376,8 +398,10 @@ export function SolicitudesViajeTable({
 
   const aplicarConfiguracion = (nueva: typeof configuracion) => {
     aplicar(nueva);
-    if (!nueva.filtrosVisibles.includes('transporte')) setTransporte('todos');
-    if (!nueva.filtrosVisibles.includes('estado')) setEstado('todos');
+    cambiarFiltros({
+      ...(nueva.filtrosVisibles.includes('transporte') ? {} : { transporte: 'todos' }),
+      ...(nueva.filtrosVisibles.includes('estado') ? {} : { estado: 'todos' }),
+    });
     setConfigurando(false);
   };
 
@@ -387,11 +411,11 @@ export function SolicitudesViajeTable({
         columns={columnas}
         data={filasFiltradas}
         title={titulo}
-        subtitle={subtitulo ?? `Total: ${filas.length}`}
+        subtitle={subtitulo ?? `Total: ${servidor?.total ?? filas.length}`}
         toolbar={{
           search: {
             value: buscar,
-            onValueChange: setBuscar,
+            onValueChange: (valor) => cambiarFiltros({ buscar: valor }),
             placeholder: 'Buscar por folio, destino o persona…',
             ariaLabel: `Buscar en ${titulo.toLocaleLowerCase('es')}`,
           },
@@ -400,7 +424,7 @@ export function SolicitudesViajeTable({
               id: 'transporte',
               label: 'Filtrar por transporte',
               value: transporte,
-              onValueChange: setTransporte,
+              onValueChange: (valor: string) => cambiarFiltros({ transporte: valor }),
               options: [
                 { value: 'todos', label: 'Todo transporte' },
                 { value: 'propio', label: 'Carro propio' },
@@ -413,18 +437,14 @@ export function SolicitudesViajeTable({
               id: 'estado',
               label: 'Filtrar por estado',
               value: estado,
-              onValueChange: setEstado,
+              onValueChange: (valor: string) => cambiarFiltros({ estado: valor }),
               options: opcionesEstado,
               placeholder: 'Estado',
               className: 'w-[170px]',
             },
           ].filter((combobox) => configuracion.filtrosVisibles.includes(combobox.id)),
           showClear: hayFiltros,
-          onClear: () => {
-            setBuscar('');
-            setTransporte('todos');
-            setEstado('todos');
-          },
+          onClear: () => cambiarFiltros(SIN_FILTROS),
         }}
         extraExtracabeceros={
           configuracion.mostrarCabeceras ? filtrarCabeceros(CABECEROS_SUPERIORES, visibles) : undefined
@@ -433,11 +453,21 @@ export function SolicitudesViajeTable({
           configuracion.mostrarCabeceras ? filtrarCabeceros(CABECEROS_MEDIOS, visibles) : undefined
         }
         columnVisibilityState={visibilidad}
-        filterableColumns={columnasFiltrables}
+        filterableColumns={enServidor ? undefined : columnasFiltrables}
         filterTableId={`${tableId}.columnas`}
-        initialSorting={ordenTabla}
+        initialSorting={enServidor ? undefined : ordenTabla}
         pagination
-        pageSize={configuracion.tamanoPagina}
+        pageSize={servidor?.pagina.pageSize ?? configuracion.tamanoPagina}
+        {...(servidor
+          ? {
+              manualPagination: true,
+              manualSorting: true,
+              manualFiltering: true,
+              totalCount: servidor.total,
+              paginationState: servidor.pagina,
+              onPaginationChange: servidor.onPagina,
+            }
+          : {})}
         onPageSizeChange={(tamanoPagina) => ajustar({ tamanoPagina })}
         height={configuracion.alturaTabla ?? undefined}
         onHeightChange={(altura) => ajustar({ alturaTabla: limitarAlturaTabla(altura) })}

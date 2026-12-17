@@ -12,6 +12,13 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { resumenCostosRuta } from '../services/calculoViaje';
+import {
+  esOpcionCotizada,
+  esVueloPendientePrecio,
+  importeFormateado,
+  precioReferenciaOpcion,
+} from '../types/aprobaciones.types';
+import { BotonOpcionesNoElegidas } from './BotonOpcionesNoElegidas';
 import { textoTotalElegidas, totalDeOpcionesElegidas } from '../pages/aprobaciones/DetalleSolicitudModal';
 import type {
   CalculoViaje,
@@ -29,6 +36,18 @@ function fuenteEstimada(fuente: string | null | undefined): boolean {
 
 function esEstimada(opcion: SolicitudOpcion): boolean {
   return opcion.precio === null || opcion.datos?.tipo_precio === 'estimado';
+}
+
+function conPrecio(opcion: SolicitudOpcion, precio: number): SolicitudOpcion {
+  if (esOpcionCotizada(opcion)) return { ...opcion, precio };
+  if (opcion.precio === precio && !esVueloPendientePrecio(opcion)) return opcion;
+  return {
+    ...opcion,
+    precio,
+    linea: opcion.linea.replace(/\s*\(estimado\)/i, ''),
+    fuente: 'Capturado en autorizaciones',
+    datos: { ...opcion.datos, tipo_precio: 'cotizado', deteccion_estado: undefined },
+  };
 }
 
 function aNumero(texto: string): number | null {
@@ -66,6 +85,13 @@ function recalcularCosto(calculo: CalculoViaje, opciones: OpcionCotizacion[]): C
   return { ...calculo, tramos, ruta };
 }
 
+function referenciaDe(opcion: SolicitudOpcion): string {
+  const referencia = precioReferenciaOpcion(opcion);
+  return referencia === null
+    ? 'Falta el precio real. '
+    : `Precio estimado: ${importeFormateado(referencia, opcion.moneda)}. Falta el real. `;
+}
+
 function descripcionOpcion(opcion: SolicitudOpcion): string {
   const partes: string[] = [];
   if (opcion.datos?.tramo != null) partes.push(`Tramo ${opcion.datos.tramo + 1}`);
@@ -77,6 +103,8 @@ function descripcionOpcion(opcion: SolicitudOpcion): string {
 export interface EditarCostosDialogProps {
   calculo: CalculoViaje;
   opciones: SolicitudOpcion[];
+  opcionesNoElegidas?: SolicitudOpcion[];
+  comida?: number | null;
   onOpenChange: (abierto: boolean) => void;
   onGuardar: (propuesta: PropuestaRuta) => void;
 }
@@ -84,6 +112,8 @@ export interface EditarCostosDialogProps {
 export function EditarCostosDialog({
   calculo,
   opciones,
+  opcionesNoElegidas = [],
+  comida = null,
   onOpenChange,
   onGuardar,
 }: EditarCostosDialogProps) {
@@ -91,7 +121,7 @@ export function EditarCostosDialog({
     const inicial: Record<number, string> = {};
     opciones.forEach((opcion, indice) => {
       if (!opcion.fue_elegida) return;
-      inicial[indice] = opcion.precio === null ? '' : String(opcion.precio);
+      inicial[indice] = opcion.precio === null || esVueloPendientePrecio(opcion) ? '' : String(opcion.precio);
     });
     return inicial;
   });
@@ -103,11 +133,12 @@ export function EditarCostosDialog({
       opciones.map((opcion, indice) => {
         if (!opcion.fue_elegida) return opcion;
         const numero = aNumero(precios[indice] ?? '');
-        return { ...opcion, precio: numero === null || Number.isNaN(numero) ? opcion.precio : numero };
+        return numero === null || Number.isNaN(numero) ? opcion : conPrecio(opcion, numero);
       }),
     [opciones, precios],
   );
   const total = totalDeOpcionesElegidas(ajustadas);
+  const vuelosPendientes = ajustadas.filter(esVueloPendientePrecio);
 
   const invalidas = opciones
     .map((opcion, indice) => ({ opcion, numero: aNumero(precios[indice] ?? '') }))
@@ -134,7 +165,7 @@ export function EditarCostosDialog({
     onGuardar({
       calculo: calculoAjustado,
       opciones: opcionesCotizacion,
-      resumen: resumenCostosRuta(calculoAjustado, opcionesCotizacion, calculoAjustado.modo_transporte),
+      resumen: resumenCostosRuta(calculoAjustado, opcionesCotizacion, calculoAjustado.modo_transporte, comida),
     });
     onOpenChange(false);
   };
@@ -154,6 +185,12 @@ export function EditarCostosDialog({
             se guarda hasta que autorices.
           </DialogDescription>
         </DialogHeader>
+
+        {opcionesNoElegidas.length > 0 ? (
+          <div>
+            <BotonOpcionesNoElegidas opciones={opcionesNoElegidas} />
+          </div>
+        ) : null}
 
         {elegidas.length === 0 ? (
           <p className="text-sm text-muted-foreground">
@@ -175,6 +212,16 @@ export function EditarCostosDialog({
                     <p className="font-medium leading-tight">{opcion.linea}</p>
                     {descripcionOpcion(opcion) ? (
                       <p className="text-xs text-muted-foreground">{descripcionOpcion(opcion)}</p>
+                    ) : null}
+                    {esVueloPendientePrecio(opcion) ? (
+                      <p className="text-xs text-amber-700">
+                        {referenciaDe(opcion)}
+                        {opcion.url_compra ? (
+                          <a href={opcion.url_compra} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+                            Ver precio en la página
+                          </a>
+                        ) : null}
+                      </p>
                     ) : null}
                   </div>
                   <div className="flex items-center gap-1">
@@ -208,6 +255,13 @@ export function EditarCostosDialog({
           <p role="alert" className="text-sm text-destructive">
             Escribe un precio válido en {invalidas.length === 1 ? 'el concepto marcado' : 'los conceptos marcados'}, o
             deja el campo vacío solo cuando el costo sea estimado.
+          </p>
+        ) : null}
+
+        {vuelosPendientes.length > 0 ? (
+          <p role="status" className="text-sm text-amber-700">
+            Escribe el precio real {vuelosPendientes.length === 1 ? 'del vuelo' : 'de los vuelos'}: con un
+            precio estimado la solicitud no se puede autorizar.
           </p>
         ) : null}
 

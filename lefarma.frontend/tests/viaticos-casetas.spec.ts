@@ -281,14 +281,13 @@ async function captureResponsiveModal(
 }
 
 async function openCalculosModal(page: Page) {
-  await page.goto('/viaticos/concentrado', { waitUntil: 'domcontentloaded' });
-  const row = page.getByTestId('concentrado-5');
-  await expect(row).toBeVisible();
-  await row.getByRole('button', { name: /Ver detalle/i }).click();
-  await expect(page.getByTestId('revision-solicitud')).toBeVisible();
-  await page.getByRole('button', { name: 'Recalcular ruta' }).click();
+  await page.goto('/viaticos/autorizaciones', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: /Revisar/ }).first().click();
+  await expect(page.getByTestId('revision-autorizacion')).toBeVisible();
+  await page.getByRole('button', { name: 'Recalcular viaje' }).click();
   const dialog = page.getByRole('dialog', { name: /Cálculos del viaje/ });
   await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Comenzar a buscar' }).click();
   return dialog;
 }
 
@@ -329,11 +328,21 @@ test('shows official reference, included estimate, preserved timing, and incompl
     }));
   });
 
-  await page.route(/^https?:\/\/localhost:(?:5174|7034)\/api\//, async (route) => {
+  await page.route(/^https?:\/\/[^/]+:(?:5174|7034)\/api\//, async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
+    const headers = {
+      'access-control-allow-origin': '*',
+      'access-control-allow-headers': '*',
+      'access-control-allow-methods': '*',
+    };
+    if (request.method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers });
+      return;
+    }
     const fulfill = (data: unknown) => route.fulfill({
       status: 200,
+      headers,
       contentType: 'application/json',
       body: JSON.stringify({ success: true, message: '', data }),
     });
@@ -344,6 +353,10 @@ test('shows official reference, included estimate, preserved timing, and incompl
     }
     if (path === '/api/viaticos/solicitudes' && request.method() === 'GET') {
       await fulfill([bandejaItem]);
+      return;
+    }
+    if (path === '/api/viaticos/solicitudes/por-autorizar' && request.method() === 'GET') {
+      await fulfill([detalle]);
       return;
     }
     if (path === '/api/viaticos/solicitudes/5' && request.method() === 'GET') {
@@ -375,7 +388,7 @@ test('shows official reference, included estimate, preserved timing, and incompl
   await expect(detailRegion).toContainText('Ojo de Agua');
   await expect(detailRegion).toContainText('Referencia: 97.350 km · 01:15');
   await expect(detailRegion).toContainText('No se suma al precio seleccionado.');
-  await expect(detailRegion).toContainText('combustible $780 + casetas estimadas $120 = $900');
+  await expect(detailRegion).not.toContainText('casetas estimadas');
   await expect(dialog.getByRole('region', { name: 'Resumen calculado del viaje' }))
     .toContainText('Duración ajustada: 2h 12m · Incluye 10% de margen.');
   await captureResponsiveModal(page, dialog, 'viaticos-calculos-disponible', true);
@@ -383,6 +396,7 @@ test('shows official reference, included estimate, preserved timing, and incompl
   await page.setViewportSize({ width: 1366, height: 768 });
   await expectStableDialogBounds(dialog);
   await dialog.getByRole('button', { name: 'Siguiente' }).click();
+  await dialog.getByRole('button', { name: 'Comenzar a buscar' }).click();
   await expect(detailRegion).toContainText('No fue posible consultar la SCT. Intenta nuevamente.');
   await expect(detailRegion).toContainText('No hay un total oficial de ida y vuelta');
   await expect(page.getByText(/Total oficial SCT de ida y vuelta:/)).toHaveCount(0);

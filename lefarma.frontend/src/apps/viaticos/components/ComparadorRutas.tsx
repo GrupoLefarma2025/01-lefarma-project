@@ -165,7 +165,7 @@ function etiquetaDe(fila: FilaComparacionRuta): { titulo: string; detalle: strin
   if (!base) return { titulo: 'Opción sin datos', detalle: '' };
   const tramo = base.datos?.tramo;
   const detalle = [
-    typeof tramo === 'number' ? `Tramo ${tramo}` : null,
+    typeof tramo === 'number' ? `Tramo ${tramo + 1}` : null,
     base.tipo || null,
   ]
     .filter((parte): parte is string => Boolean(parte))
@@ -254,10 +254,10 @@ export function ComparadorRutas({
             </tr>
           </thead>
           <tbody>
-            {filas.map((fila) => {
+            {filas.map((fila, indice) => {
               const { titulo, detalle } = etiquetaDe(fila);
               return (
-                <tr key={fila.clave} className="border-t border-border/60 align-top">
+                <tr key={`${fila.clave}-${indice}`} className="border-t border-border/60 align-top">
                   <td className="py-1.5 pr-3">
                     <div>{titulo}</div>
                     {detalle ? <div className="text-xs text-muted-foreground">{detalle}</div> : null}

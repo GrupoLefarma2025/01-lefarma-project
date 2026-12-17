@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertCircle, BedDouble, Bus, CalendarDays, Camera, CarFront, ChevronDown, Clock, ExternalLink, Eye, MapPin, MoreHorizontal, PanelRightClose, PanelRightOpen, Pencil, Plane, RefreshCw, Route, Send, ShieldCheck, Sparkles, Ticket, Trash2, Upload, Wallet, type LucideIcon } from 'lucide-react';
+import { AlertCircle, ArrowLeftRight, BedDouble, Bus, CalendarDays, Camera, CarFront, ChevronDown, Clock, ExternalLink, Eye, MapPin, MoreHorizontal, PanelRightClose, PanelRightOpen, Pencil, Plane, RefreshCw, Route, Send, ShieldCheck, Sparkles, Ticket, Trash2, Upload, Wallet, type LucideIcon } from 'lucide-react';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -27,7 +27,6 @@ import {
 } from '../../types/aprobaciones.types';
 import type {
   CalculoViaje,
-  DatosOpcion,
   PropuestaRuta,
   PropuestaVersion,
   Solicitud,
@@ -36,7 +35,9 @@ import type {
 import { textoTotalElegidas, totalDeOpcionesElegidas } from '../aprobaciones/DetalleSolicitudModal';
 import { ResumenViaje } from '../../components/ResumenViaje';
 import { ModoTransporteBadge } from '../../components/ModoTransporteBadge';
-import { RutaViajeTimeline, type NodoRutaTimeline } from '../../components/RutaViajeTimeline';
+import type { NodoRutaTimeline } from '../../components/RutaViajeTimeline';
+import { RutaPorTramos } from '../../components/RutaPorTramos';
+import { CasetaUbicable, type ExtremosTramo } from '../../components/CasetaUbicable';
 import {
   BotonVerMapa,
   RutaMapaDialog,
@@ -47,12 +48,13 @@ import { ComparadorRutas } from '../../components/ComparadorRutas';
 import { GrupoRutaCollapsible } from '../../components/GrupoRutaCollapsible';
 import type { PuntoMapa, SegmentoMapa } from '../../components/rutaMapa.types';
 import { CalculosViajeModal } from '../../components/CalculosViajeModal';
-import { resumenDesdeDatos } from '../../services/resumenViaje';
+import { extremosDeTramos, resumenDesdeDatos } from '../../services/resumenViaje';
 import { nombreCortoOpcion } from '../../utils/nombresOpciones';
 import { horaAmPm, leerCalculoAutorizadoDesdeDatos, leerCalculoDesdeDatos } from '../../services/calculoViaje';
 import {
   enRango,
   leerDatosViaje,
+  leerOpcionesOriginales,
   mxn,
   opcionesDePropuesta,
   rangoDelFiltro,
@@ -512,26 +514,6 @@ function leerCostosCalculo(datos: unknown, clave: 'calculo' | 'calculo_autorizad
   };
 }
 
-function leerOpcionesOriginales(datos: unknown): SolicitudOpcion[] | null {
-  const bruto = comoObjeto(datos)?.opciones_originales;
-  if (!Array.isArray(bruto)) return null;
-  return bruto
-    .map((item) => comoObjeto(item))
-    .filter((item): item is Record<string, unknown> => item !== null)
-    .map((item, indice) => ({
-      id_opcion: numeroONull(item.id_opcion) ?? -(indice + 1),
-      tipo: textoONull(item.tipo) ?? '',
-      linea: textoONull(item.linea) ?? '',
-      precio: numeroONull(item.precio),
-      moneda: textoONull(item.moneda),
-      url_compra: textoONull(item.url_compra),
-      fuente: textoONull(item.fuente) ?? '',
-      fue_elegida: item.fue_elegida === true,
-      ruta_captura: textoONull(item.ruta_captura),
-      datos: comoObjeto(item.datos) as DatosOpcion | null,
-    }));
-}
-
 function fasesDeRuta(calculo: CalculoViaje): Array<'ida' | 'regreso'> {
   const nodos = calculo.ruta?.nodos ?? [];
   if (nodos.length === 0) return [];
@@ -600,7 +582,7 @@ function nodosDesdeCalculo(
     if (numero === null) return null;
     return (
       opciones.find(
-        (opcion) => opcion.fue_elegida && opcion.datos?.tramo === numero,
+        (opcion) => opcion.fue_elegida && opcion.tipo !== 'taxi' && opcion.tipo !== 'hotel' && opcion.datos?.tramo === numero - 1,
       ) ?? null
     );
   };
@@ -621,7 +603,9 @@ function nodosDesdeCalculo(
     const fases = fasesDeRuta(calculo);
     const nodos = calculo.ruta.nodos.map((nodo, i) => {
       const numero = /^(\d+)\./.exec(nodo.titulo.trim());
-      const numeroTramo = numero ? Number(numero[1]) : null;
+      const numeroTramo = numero
+        ? Number(numero[1])
+        : /^regreso$/i.test(nodo.titulo.trim()) ? calculo.tramos.length : null;
       const tramo = numeroTramo !== null ? calculo.tramos[numeroTramo - 1] : undefined;
       const guardado = costos?.nodos[i];
       const base = costoDeTramo(numeroTramo, guardado, tramo);
@@ -774,7 +758,7 @@ function MetricasRuta({
     .join(' al ');
 
   return (
-    <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr))]">
       <MetricaRuta
         icono={Route}
         etiqueta="Distancia"
@@ -783,41 +767,12 @@ function MetricasRuta({
           : '—'}
       />
       <MetricaRuta icono={Clock} etiqueta="Duración" valor={calculo.horas_total ?? '—'} />
-      <MetricaRuta icono={CalendarDays} etiqueta="Fechas" valor={fechas || '—'} />
+      {fechas ? <MetricaRuta icono={CalendarDays} etiqueta="Fechas" valor={fechas} /> : null}
       <MetricaRuta
         icono={Wallet}
         etiqueta={etiquetaTotal}
         valor={total.suma !== null ? mxn(total.suma) : 'Sin total'}
       />
-    </div>
-  );
-}
-
-function RutaPorFases({ nodos }: { nodos: NodoRutaTimeline[] }) {
-  const ida = nodos.filter((nodo) => nodo.fase !== 'regreso');
-  const regreso = nodos.filter((nodo) => nodo.fase === 'regreso');
-  if (ida.length === 0 || regreso.length === 0) {
-    return <RutaViajeTimeline nodos={nodos} mostrarFase={false} compacto />;
-  }
-
-  return (
-    <div className="grid gap-3 xl:grid-cols-2">
-      <section className="rounded-xl border border-primary/15 bg-primary/[0.02] p-3">
-        <div className="mb-2 flex items-center gap-2">
-          <span className="h-2 w-2 rounded-full bg-primary" aria-hidden />
-          <h4 className="text-[11px] font-semibold uppercase tracking-wide text-primary">Ida</h4>
-        </div>
-        <RutaViajeTimeline nodos={ida} mostrarFase={false} compacto />
-      </section>
-      <section className="rounded-xl border border-sky-200/70 bg-sky-50/40 p-3">
-        <div className="mb-2 flex items-center gap-2">
-          <span className="h-2 w-2 rounded-full bg-sky-500" aria-hidden />
-          <h4 className="text-[11px] font-semibold uppercase tracking-wide text-sky-700">
-            Regreso
-          </h4>
-        </div>
-        <RutaViajeTimeline nodos={regreso} mostrarFase={false} compacto />
-      </section>
     </div>
   );
 }
@@ -862,6 +817,7 @@ export function VistaDetalle({
   propuesta = null,
   versiones = null,
   pestanasVisibles,
+  soloRuta = false,
   onRecalcular,
   onSolicitudActualizada,
 }: {
@@ -872,6 +828,7 @@ export function VistaDetalle({
   propuesta?: PropuestaRuta | null;
   versiones?: PropuestaVersion[] | null;
   pestanasVisibles?: PestanaRevision[];
+  soloRuta?: boolean;
   onRecalcular?: () => void;
   onSolicitudActualizada?: (solicitud: Solicitud) => void;
 }) {
@@ -950,10 +907,27 @@ export function VistaDetalle({
     'calculada' | 'inicial' | 'autorizada' | 'comparada' | 'version' | null
   >(null);
   const [boletoAbierto, setBoletoAbierto] = useState(false);
-  const mapaCalculado = mapaDeCalculo(calculo);
-  const mapaAutorizado = mapaDeCalculo(versionAutorizada?.calculo ?? null);
+  const [ventana, setVentana] = useState<'desglose' | 'casetas' | 'comparador' | null>(null);
+  const datosSolicitud = solicitud.datos;
+  const mapaCalculado = useMemo(
+    () => mapaDeCalculo(leerCalculoDesdeDatos(datosSolicitud)),
+    [datosSolicitud],
+  );
+  const calculoVersion = versionVigente?.calculo ?? propuesta?.calculo ?? null;
+  const mapaAutorizado = useMemo(
+    () => mapaDeCalculo(
+      calculoVersion
+        ?? leerCalculoAutorizadoDesdeDatos(datosSolicitud)
+        ?? leerCalculoDesdeDatos(datosSolicitud),
+    ),
+    [calculoVersion, datosSolicitud],
+  );
   const mapaComparacion = modoRevision ? mapaAutorizado : mapaCalculado;
-  const mapaInicial = resumen ? mapaDeInicial(resumen) : { puntos: [], segmentos: [] };
+  const mapaInicial = useMemo(() => {
+    const inicial = resumenDesdeDatos(datosSolicitud);
+    return inicial ? mapaDeInicial(inicial) : { puntos: [], segmentos: [] };
+  }, [datosSolicitud]);
+  const extremos = extremosDeTramos(resumen);
   const versionEnVista =
     versionVigente === null || versionSeleccionada === 'inicial'
       ? null
@@ -963,7 +937,8 @@ export function VistaDetalle({
   const opcionesBoleto = (
     versionVigente && !rutaInicialElegida ? opcionesVersion : solicitud.opciones
   ).filter((opcion) => opcion.fue_elegida);
-  const mapaVersion = mapaDeCalculo(versionEnVista?.calculo ?? null);
+  const calculoEnVista = versionEnVista?.calculo ?? null;
+  const mapaVersion = useMemo(() => mapaDeCalculo(calculoEnVista), [calculoEnVista]);
   const tabsRevision: PestanaRevision[] =
     pestanasVisibles ?? ['comparar', 'calculada', 'inicial', 'autorizada'];
   const etiquetaComparar = versionVigente
@@ -1058,7 +1033,7 @@ export function VistaDetalle({
           onCerrar={() => setDesgloseAbierto(false)}
         />
       ) : null}
-      <CasetasRuta calculo={calculo} />
+      <CasetasRuta calculo={calculo} extremos={extremos} />
       {calculo.generado_en ? (
         <p className="text-xs text-muted-foreground">
           Calculada el {new Date(calculo.generado_en).toLocaleString('es-MX').replace(/\.$/, '')}.
@@ -1078,7 +1053,7 @@ export function VistaDetalle({
           />
         </div>
       ) : null}
-      <CasetasRuta calculo={versionAutorizada.calculo} />
+      <CasetasRuta calculo={versionAutorizada.calculo} extremos={extremos} />
     </div>
   ) : null;
 
@@ -1115,6 +1090,56 @@ export function VistaDetalle({
       Desglose
     </Button>
   ) : null;
+
+  if (soloRuta && versionAutorizada) {
+    return (
+      <div data-testid="ruta-final" className="space-y-4">
+        {barraAcciones}
+        <MetricasRuta
+          calculo={versionAutorizada.calculo}
+          resumen={resumen}
+          opciones={versionAutorizada.opciones}
+        />
+        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
+          <div className="rounded-2xl border border-slate-200/80 bg-card p-4 shadow-sm">
+            <div className="mb-3 flex flex-wrap items-center justify-end gap-2">
+              {mapaAutorizado.puntos.length > 0 ? (
+                <BotonVerMapa onClick={() => setMapaAbierto('autorizada')} />
+              ) : null}
+              <BotonVerBoleto onClick={() => setBoletoAbierto(true)} />
+            </div>
+            <RutaPorTramos
+              nodos={nodosDesdeCalculo(
+                versionAutorizada.calculo,
+                versionAutorizada.opciones,
+                costosAutorizados,
+              )}
+            />
+          </div>
+          <div className="space-y-3">
+            {versionAutorizada.opciones.length > 0 ? (
+              <DetalleOpciones solicitud={solicitud} opcionesVista={versionAutorizada.opciones} />
+            ) : null}
+            <CasetasRuta calculo={versionAutorizada.calculo} extremos={extremos} />
+          </div>
+        </div>
+        <RutaMapaDialog
+          abierto={mapaAbierto === 'autorizada'}
+          onOpenChange={(abierto) => setMapaAbierto(abierto ? 'autorizada' : null)}
+          titulo="Mapa del viaje"
+          descripcion="Puedes mover el mapa y hacer zoom."
+          puntos={mapaAutorizado.puntos}
+          segmentos={mapaAutorizado.segmentos}
+        />
+        <BoletoViajeDialog
+          abierto={boletoAbierto}
+          onOpenChange={setBoletoAbierto}
+          titulo="Boletos del viaje"
+          opciones={versionAutorizada.opciones.filter((opcion) => opcion.fue_elegida)}
+        />
+      </div>
+    );
+  }
 
   return (
     <Tabs
@@ -1193,15 +1218,40 @@ export function VistaDetalle({
         <TabsContent value="comparar" className="space-y-4">
           {comparacion && resumen ? (
             <>
-              <p className="text-sm text-muted-foreground">
-                {comparacion.esPropuesta
-                  ? 'Compara lo que pidió el solicitante con la ruta propuesta. Si no te sirve, recalcula el viaje o edita los costos antes de autorizar.'
-                  : modoRevision
-                    ? 'Compara lo que pidió el solicitante con la ruta que se calculó para el viaje.'
-                    : 'Compara lo que pediste con la ruta que se calculó. La ruta autorizada está en su pestaña.'}
-              </p>
-              <div className="grid gap-6 lg:grid-cols-2 lg:gap-0 lg:divide-x lg:divide-border">
-                <div data-testid="comparacion-viaje-inicial" className="min-w-0 space-y-3 lg:pr-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="min-w-0 flex-1 basis-80 text-sm text-muted-foreground">
+                  {comparacion.esPropuesta
+                    ? 'Compara lo que pidió el solicitante con la ruta propuesta. Si no te sirve, recalcula el viaje o edita los costos antes de autorizar.'
+                    : modoRevision
+                      ? 'Compara lo que pidió el solicitante con la ruta que se calculó para el viaje.'
+                      : 'Compara lo que pediste con la ruta que se calculó. La ruta autorizada está en su pestaña.'}
+                </p>
+                <div data-testid="botones-comparacion" className="flex flex-wrap items-center gap-2">
+                  {comparacion.opciones.length > 0 ? (
+                    <Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={() => setVentana('desglose')}>
+                      <Wallet className="h-4 w-4" aria-hidden />
+                      Ver desglose
+                    </Button>
+                  ) : null}
+                  {comparacion.calculo.tramos.some((tramo) => tramo.casetas.length > 0) ? (
+                    <Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={() => setVentana('casetas')}>
+                      <Route className="h-4 w-4" aria-hidden />
+                      Ver casetas
+                    </Button>
+                  ) : null}
+                  {modoRevision && mostrarComparador ? (
+                    <Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={() => setVentana('comparador')}>
+                      <ArrowLeftRight className="h-4 w-4" aria-hidden />
+                      Comparar opciones
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+              <div className="grid gap-4 lg:grid-cols-2">
+                <div
+                  data-testid="comparacion-viaje-inicial"
+                  className="min-w-0 space-y-3 rounded-2xl border border-amber-200/70 bg-amber-50/60 p-4"
+                >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
                       <p className="text-xs uppercase tracking-wide text-muted-foreground">
@@ -1216,7 +1266,10 @@ export function VistaDetalle({
                   <ResumenViaje {...resumen} />
                 </div>
 
-                <div data-testid="comparacion-ruta-calculada" className="min-w-0 space-y-3 lg:pl-6">
+                <div
+                  data-testid="comparacion-ruta-calculada"
+                  className="min-w-0 space-y-3 rounded-2xl border border-emerald-200/70 bg-emerald-50/60 p-4"
+                >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
                       <p className="text-xs uppercase tracking-wide text-muted-foreground">
@@ -1251,7 +1304,7 @@ export function VistaDetalle({
                       opciones={comparacion.opciones}
                     />
                     <div className="mt-3">
-                      <RutaPorFases
+                      <RutaPorTramos
                         nodos={nodosDesdeCalculo(
                           comparacion.calculo,
                           comparacion.opciones,
@@ -1260,27 +1313,8 @@ export function VistaDetalle({
                       />
                     </div>
                   </div>
-
-                  {comparacion.opciones.length > 0 ? (
-                    <div data-testid="opciones-comparacion">
-                      <DetalleOpciones
-                        solicitud={solicitud}
-                        opcionesVista={comparacion.opciones}
-                        onSolicitudActualizada={onSolicitudActualizada}
-                      />
-                    </div>
-                  ) : null}
-                  <CasetasRuta calculo={comparacion.calculo} />
                 </div>
               </div>
-              {modoRevision && mostrarComparador ? (
-                <ComparadorRutas
-                  opcionesOriginales={opcionesOriginales}
-                  opcionesPropuestas={comparacion.opciones}
-                  totalOriginal={totalDeOpcionesElegidas(opcionesOriginales).suma}
-                  totalPropuesto={totalDeOpcionesElegidas(comparacion.opciones).suma}
-                />
-              ) : null}
             </>
           ) : (
             <p className="text-sm text-muted-foreground">
@@ -1365,7 +1399,7 @@ export function VistaDetalle({
                         <BotonVerBoleto onClick={() => setBoletoAbierto(true)} />
                       </div>
                     </div>
-                    <RutaPorFases
+                    <RutaPorTramos
                       nodos={nodosDesdeCalculo(versionEnVista.calculo, opcionesVersion)}
                     />
                   </div>
@@ -1378,7 +1412,7 @@ export function VistaDetalle({
                         onCerrar={() => setDesgloseAbierto(false)}
                       />
                     ) : null}
-                    <CasetasRuta calculo={versionEnVista.calculo} />
+                    <CasetasRuta calculo={versionEnVista.calculo} extremos={extremos} />
                     {versionEnVista.creado_en ? (
                       <p className="text-xs text-muted-foreground">
                         Guardada el{' '}
@@ -1423,7 +1457,7 @@ export function VistaDetalle({
                     <BotonVerBoleto onClick={() => setBoletoAbierto(true)} />
                   </div>
                 </div>
-                <RutaPorFases nodos={nodosDesdeCalculo(calculo, solicitud.opciones)} />
+                <RutaPorTramos nodos={nodosDesdeCalculo(calculo, solicitud.opciones)} />
               </div>
               {panelCalculada}
               {rielCalculada}
@@ -1439,7 +1473,7 @@ export function VistaDetalle({
             <p className="mb-3 text-xs text-muted-foreground">
               Distancia por carretera, tiempos y casetas.
             </p>
-            <RutaCalculada calculo={calculo} />
+            <RutaCalculada calculo={calculo} extremos={extremos} />
           </section>
         </div>
       </TabsContent>
@@ -1483,6 +1517,18 @@ export function VistaDetalle({
                     {mapaAutorizado.puntos.length > 0 ? (
                       <BotonVerMapa onClick={() => setMapaAbierto('autorizada')} />
                     ) : null}
+                    {mostrarComparador ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="gap-1.5"
+                        onClick={() => setVentana('comparador')}
+                      >
+                        <ArrowLeftRight className="h-4 w-4" aria-hidden />
+                        Comparar opciones
+                      </Button>
+                    ) : null}
                     {onRecalcular ? (
                       <Button
                         type="button"
@@ -1498,7 +1544,7 @@ export function VistaDetalle({
                     ) : null}
                   </div>
                 </div>
-                <RutaPorFases
+                <RutaPorTramos
                   nodos={nodosDesdeCalculo(
                     versionAutorizada.calculo,
                     versionAutorizada.opciones,
@@ -1509,14 +1555,6 @@ export function VistaDetalle({
               {panelAutorizada}
               {rielAutorizada}
             </div>
-            {mostrarComparador ? (
-              <ComparadorRutas
-                opcionesOriginales={opcionesOriginales}
-                opcionesPropuestas={versionAutorizada.opciones}
-                totalOriginal={totalDeOpcionesElegidas(opcionesOriginales).suma}
-                totalPropuesto={totalDeOpcionesElegidas(versionAutorizada.opciones).suma}
-              />
-            ) : null}
           </>
         ) : (
           <p className="text-sm text-muted-foreground">
@@ -1577,11 +1615,57 @@ export function VistaDetalle({
         titulo="Boletos del viaje"
         opciones={opcionesBoleto}
       />
+      <Dialog open={ventana !== null} onOpenChange={(abierto) => { if (!abierto) setVentana(null); }}>
+        <DialogContent
+          data-testid={`ventana-${ventana ?? 'ruta'}`}
+          className={cn(
+            'max-h-[90vh] w-[94vw] overflow-y-auto',
+            ventana === 'comparador' ? 'max-w-5xl' : 'max-w-2xl',
+          )}
+        >
+          <DialogHeader>
+            <DialogTitle>
+              {ventana === 'comparador'
+                ? 'Comparar opciones'
+                : ventana === 'casetas'
+                  ? 'Casetas de la ruta'
+                  : 'Desglose de la ruta'}
+            </DialogTitle>
+            <DialogDescription>
+              {ventana === 'comparador'
+                ? 'Lo que cotizó el viajero contra la ruta que se muestra.'
+                : ventana === 'casetas'
+                  ? 'Haz clic en el nombre de una caseta para verla en el mapa.'
+                  : 'Transporte, hospedaje y traslados elegidos, con su precio.'}
+            </DialogDescription>
+          </DialogHeader>
+          {ventana === 'desglose' && comparacion ? (
+            <div data-testid="opciones-comparacion">
+              <DetalleOpciones
+                solicitud={solicitud}
+                opcionesVista={comparacion.opciones}
+                onSolicitudActualizada={onSolicitudActualizada}
+              />
+            </div>
+          ) : null}
+          {ventana === 'casetas' && comparacion ? (
+            <CasetasRuta calculo={comparacion.calculo} extremos={extremos} />
+          ) : null}
+          {ventana === 'comparador' && versionAutorizada ? (
+            <ComparadorRutas
+              opcionesOriginales={opcionesOriginales}
+              opcionesPropuestas={versionAutorizada.opciones}
+              totalOriginal={totalDeOpcionesElegidas(opcionesOriginales).suma}
+              totalPropuesto={totalDeOpcionesElegidas(versionAutorizada.opciones).suma}
+            />
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </Tabs>
   );
 }
 
-function RutaCalculada({ calculo }: { calculo: CalculoViaje }) {
+function RutaCalculada({ calculo, extremos }: { calculo: CalculoViaje; extremos: ExtremosTramo[] }) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
@@ -1657,7 +1741,8 @@ function RutaCalculada({ calculo }: { calculo: CalculoViaje }) {
                   <ul className="mt-1 space-y-0.5 text-muted-foreground">
                     {tramo.casetas.map((caseta, j) => (
                       <li key={`${caseta.nombre}-${j}`}>
-                        {caseta.nombre} · km {caseta.km}
+                        <CasetaUbicable nombre={caseta.nombre} km={caseta.km} extremos={extremos[i] ?? null} />
+                        {' '}· km {caseta.km}
                         {caseta.costo != null ? ` · ${mxn(caseta.costo)}` : ''}
                         {caseta.direccion ? ` · ${caseta.direccion}` : ''}
                       </li>
@@ -1839,6 +1924,12 @@ function esCapturaAutomaticaAplicable(opcion: SolicitudOpcion): boolean {
   return true;
 }
 
+function mensajeDeteccion(mensaje: string | undefined): string {
+  return mensaje && !/[a-z]:\\|lefarma\.frontend/i.test(mensaje)
+    ? mensaje
+    : 'No se pudo detectar el precio; puedes capturarlo manualmente.';
+}
+
 function EstadoDeteccion({ opcion }: { opcion: SolicitudOpcion }) {
   if (!opcion.fue_elegida) return null;
   const estado = opcion.datos?.deteccion_estado;
@@ -1852,8 +1943,7 @@ function EstadoDeteccion({ opcion }: { opcion: SolicitudOpcion }) {
   if (estado === 'sin_opcion' || estado === 'error') {
     return (
       <p className="text-[10px] leading-snug text-amber-700">
-        {opcion.datos?.deteccion_mensaje
-          ?? 'No se pudo detectar el precio; puedes capturarlo manualmente.'}
+        {mensajeDeteccion(opcion.datos?.deteccion_mensaje)}
       </p>
     );
   }
@@ -2460,33 +2550,44 @@ function DetalleOpciones({
   );
 }
 
-function CasetasRuta({ calculo }: { calculo: CalculoViaje }) {
-  const conCasetas = calculo.tramos.filter((t) => t.casetas.length > 0);
-  if (conCasetas.length === 0) return null;
-  const plazas = conCasetas.flatMap((t) => t.casetas);
+function CasetasRuta({ calculo, extremos }: { calculo: CalculoViaje; extremos: ExtremosTramo[] }) {
+  const tramos = calculo.tramos
+    .map((tramo, indice) => ({ ...tramo, extremos: extremos[indice] ?? null }))
+    .filter((tramo) => tramo.casetas.length > 0);
+  if (tramos.length === 0) return null;
+  const plazas = tramos.flatMap((tramo) => tramo.casetas);
   const total = plazas.reduce((suma, caseta) => suma + (caseta.costo ?? 0), 0);
   const hayCosto = plazas.some((caseta) => caseta.costo != null);
 
   return (
-    <div className="rounded-lg border bg-card p-3 text-sm shadow-[0_2px_10px_rgba(15,23,42,0.10)]">
-      <p className="text-xs text-muted-foreground">Casetas de la ruta</p>
-      <p className="text-lg font-semibold">
-        {plazas.length} plaza{plazas.length === 1 ? '' : 's'}
-        {hayCosto ? ` · ${mxn(total)}` : ''}
+    <div data-testid="casetas-ruta" className="space-y-3 rounded-2xl border border-slate-200/80 bg-card p-4 text-sm shadow-sm">
+      <div className="flex items-baseline justify-between gap-3">
+        <p className="font-semibold">
+          {plazas.length} caseta{plazas.length === 1 ? '' : 's'}
+        </p>
+        {hayCosto ? <p className="text-lg font-semibold tabular-nums">{mxn(total)}</p> : null}
+      </div>
+      {tramos.map((tramo, i) => (
+        <section key={`${tramo.de}-${tramo.a}-${i}`} className="space-y-1">
+          <h4 className="text-xs font-medium text-muted-foreground">{tramo.de} → {tramo.a}</h4>
+          <ul className="divide-y divide-border/60">
+            {tramo.casetas.map((caseta, j) => (
+              <li key={`${caseta.nombre}-${j}`} className="flex items-baseline justify-between gap-3 py-1.5">
+                <span className="min-w-0">
+                  <CasetaUbicable nombre={caseta.nombre} km={caseta.km} extremos={tramo.extremos} />
+                  <span className="text-xs text-muted-foreground"> · km {caseta.km}</span>
+                </span>
+                <span className="shrink-0 font-medium tabular-nums">
+                  {caseta.costo != null ? mxn(caseta.costo) : 'Sin tarifa'}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      <p className="text-xs text-muted-foreground">
+        Tarifas de la SCT. No se suman al total de la ruta.
       </p>
-      <details className="mt-1 text-xs">
-        <summary className="cursor-pointer text-muted-foreground">Ver plazas</summary>
-        <ul className="mt-1 space-y-0.5 text-muted-foreground">
-          {conCasetas.map((tramo, i) => (
-            <li key={`${tramo.de}-${tramo.a}-${i}`}>
-              <span className="font-medium text-foreground">{tramo.de} → {tramo.a}:</span>{' '}
-              {tramo.casetas
-                .map((caseta) => `${caseta.nombre} (km ${caseta.km}${caseta.costo != null ? `, ${mxn(caseta.costo)}` : ''})`)
-                .join(' · ')}
-            </li>
-          ))}
-        </ul>
-      </details>
     </div>
   );
 }

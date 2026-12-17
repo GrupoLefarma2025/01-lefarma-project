@@ -1,4 +1,4 @@
-import type { PuntoSeleccion } from '../types/costosRuta.types';
+import type { CoordenadaRuta, PuntoSeleccion } from '../types/costosRuta.types';
 
 export interface ResumenDestino {
   id?: string | number;
@@ -88,6 +88,23 @@ export function resumenDesdeDatos(datos: unknown): ResumenViajeDatos | null {
     },
     rango: { inicio: texto(rango?.inicio) ?? null, fin: texto(rango?.fin) ?? null },
   };
+}
+
+export function extremosDeTramos(
+  resumen: ResumenViajeDatos | null,
+): { origen: CoordenadaRuta; destino: CoordenadaRuta }[] {
+  if (!resumen) return [];
+  const { origen, destinos, retorno } = resumen;
+  const puntos = [
+    origen.punto,
+    ...destinos
+      .filter((destino) => destino.debeEstarFecha && destino.debeEstarHora)
+      .map((destino) => destino.punto),
+    retorno.destino === 'origen' ? origen.punto : retorno.punto,
+  ]
+    .filter((punto): punto is PuntoSeleccion => punto !== null)
+    .map((punto) => ({ lat: punto.latitud, lng: punto.longitud }));
+  return puntos.slice(1).map((destino, indice) => ({ origen: puntos[indice], destino }));
 }
 
 export function contarPuntos(datos: unknown): number {

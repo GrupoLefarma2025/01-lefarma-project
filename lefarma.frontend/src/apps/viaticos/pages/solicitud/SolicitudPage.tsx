@@ -1,11 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { folderTabClassName } from '@/components/ui/folder-tab';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { Info, Plus, UserRound } from 'lucide-react';
+import { Info, Plus, Trash2, TriangleAlert, UserRound } from 'lucide-react';
 import { Label } from '@/components/ui/label';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
@@ -215,6 +225,7 @@ export function SolicitudPage() {
   const cancelarRenombreRef = useRef(false);
   const [retorno, setRetorno] = useState<RetornoV2>({ necesario: true, llegadaRequeridaFecha: '', llegadaRequeridaHora: '', destino: 'origen', punto: null });
   const [enviando, setEnviando] = useState(false);
+  const [confirmarGuardado, setConfirmarGuardado] = useState(false);
   const [solicitudEditando, setSolicitudEditando] = useState<{ id: number; folio: string | null } | null>(null);
   const [cargandoBorrador, setCargandoBorrador] = useState(false);
 
@@ -393,6 +404,29 @@ export function SolicitudPage() {
     if (!puedeAvanzar) return;
     setDestinos((actual) => [...actual, nuevoDestino()]);
     setIndiceActual(destinos.length);
+  }
+
+  function quitarDestino(indice: number) {
+    const quitado = destinos[indice];
+    if (!quitado || destinos.length <= 1) return;
+    cancelarRenombre();
+    setDestinos((actual) => actual.filter((d) => d.id !== quitado.id));
+    marcarRecalculo(indice);
+    setIndiceActual(Math.max(0, Math.min(indice, destinos.length - 2)));
+    toast(`Destino ${indice + 1} eliminado: ${etiquetaDestino(quitado)}.`, {
+      action: {
+        label: 'Deshacer',
+        onClick: () => {
+          setDestinos((actual) => (
+            actual.some((d) => d.id === quitado.id)
+              ? actual
+              : [...actual.slice(0, indice), quitado, ...actual.slice(indice)]
+          ));
+          marcarRecalculo(indice);
+          setIndiceActual(indice);
+        },
+      },
+    });
   }
 
   function abrirRenombre(indice: number) {
@@ -898,6 +932,17 @@ export function SolicitudPage() {
                   >
                     <Plus className="h-4 w-4" aria-hidden /> Agregar
                   </Button>
+                  {destinos.length > 1 ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="ml-auto h-9 gap-1.5 px-3 text-sm text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      onClick={() => quitarDestino(indiceActual)}
+                    >
+                      <Trash2 className="h-4 w-4" aria-hidden /> Eliminar destino {indiceActual + 1}
+                    </Button>
+                  ) : null}
                 </div>
                 {destinoActual ? (
                   <DestinoEditor
@@ -1005,7 +1050,7 @@ export function SolicitudPage() {
               </Tooltip>
             </TooltipProvider>
           ) : paso === PASOS.length ? (
-            <Button type="button" disabled={enviando || !pasoValido(paso)} onClick={guardarBorrador} className="active:scale-[0.97]">
+            <Button type="button" disabled={enviando || !pasoValido(paso)} onClick={() => setConfirmarGuardado(true)} className="active:scale-[0.97]">
               {enviando ? 'Guardando…' : solicitudEditando ? 'Guardar cambios' : 'Guardar borrador'}
             </Button>
           ) : (
@@ -1016,6 +1061,31 @@ export function SolicitudPage() {
         </div>
       </CardContent>
       </Card>
+
+      <AlertDialog open={confirmarGuardado} onOpenChange={setConfirmarGuardado}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{solicitudEditando ? 'Guardar cambios del borrador' : 'Guardar y enviar a borrador'}</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-3 text-sm text-muted-foreground">
+                <p className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-100 px-3 py-2 font-medium text-amber-900">
+                  <TriangleAlert className="h-4 w-4 shrink-0" aria-hidden />
+                  Se guarda como borrador: todavía falta autorizarla.
+                </p>
+                <p>
+                  Después, en Mis viajes, calcula la ruta y envíala para que la revisen y autoricen.
+                </p>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Seguir editando</AlertDialogCancel>
+            <AlertDialogAction onClick={() => { void guardarBorrador(); }}>
+              {solicitudEditando ? 'Guardar cambios' : 'Guardar y enviar a borrador'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

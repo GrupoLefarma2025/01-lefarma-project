@@ -2,15 +2,17 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, RefreshCw, Wallet, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { toast } from 'sonner';
 import { toApiError } from '@/utils/errors';
 import { aprobacionesApi } from '../../services/aprobaciones.api';
+import { comidaDesdeSnapshot } from '../../services/calculoViaje';
 import { solicitudesApi } from '../../services/solicitudes.api';
 import { CalculosViajeModal } from '../../components/CalculosViajeModal';
 import { EditarCostosDialog } from '../../components/EditarCostosDialog';
 import type { PropuestaRuta, PropuestaVersion, Solicitud } from '../../types/solicitud.types';
 import { VistaDetalle } from '../mis-viajes/MisViajesPage';
-import { opcionesDePropuesta } from '../mis-viajes/viajes.helpers';
+import { leerOpcionesOriginales, opcionesDePropuesta } from '../mis-viajes/viajes.helpers';
 import { ConfirmarAutorizacionDialog } from './ConfirmarAutorizacionDialog';
 import { RechazarSolicitudDialog } from './RechazarSolicitudDialog';
 import {
@@ -102,6 +104,12 @@ export function RevisarSolicitudDialog({
     };
   }, [versionActual]);
 
+  const opcionesNoElegidas = useMemo(
+    () => (detalle ? leerOpcionesOriginales(detalle.datos) ?? detalle.opciones : [])
+      .filter((opcion) => !opcion.fue_elegida),
+    [detalle],
+  );
+
   const registrarPropuesta = useCallback(
     async (nueva: PropuestaRuta, origen: 'recalculo' | 'costos') => {
       if (idSolicitud === null) return;
@@ -192,16 +200,26 @@ export function RevisarSolicitudDialog({
 
   const acciones = detalle ? (
     <>
-      <Button
-        type="button"
-        size="lg"
-        className="h-12 w-full gap-2 text-base sm:w-auto"
-        onClick={() => {
-          setCalculosAbiertos(true);
-        }}
-      >
-        <RefreshCw className="h-5 w-5" aria-hidden /> Recalcular viaje
-      </Button>
+      <TooltipProvider delayDuration={150}>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              type="button"
+              size="lg"
+              className="h-12 w-full gap-2 text-base sm:w-auto"
+              onClick={() => {
+                setCalculosAbiertos(true);
+              }}
+            >
+              <RefreshCw className="h-5 w-5" aria-hidden /> Recalcular viaje
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent className="max-w-xs text-sm">
+            Genera nuevas opciones de viaje si las propuestas no te convencen. Puedes recalcular solo la
+            ida, solo el regreso o solo los puntos intermedios.
+          </TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
       <Button
         type="button"
         size="lg"
@@ -278,6 +296,10 @@ export function RevisarSolicitudDialog({
         onConfirmar={() => {
           void autorizar();
         }}
+        onCapturarPrecio={() => {
+          setConfirmando(false);
+          setCostosAbiertos(true);
+        }}
       />
 
       <RechazarSolicitudDialog
@@ -299,6 +321,8 @@ export function RevisarSolicitudDialog({
           onOpenChange={setCalculosAbiertos}
           onEnviado={() => setCalculosAbiertos(false)}
           modo="autorizar"
+          vigente={versionActual}
+          opcionesNoElegidas={opcionesNoElegidas}
           onPropuesta={(nueva) => {
             void registrarPropuesta(nueva, 'recalculo');
           }}
@@ -309,6 +333,8 @@ export function RevisarSolicitudDialog({
         <EditarCostosDialog
           calculo={versionBase.calculo}
           opciones={versionBase.opciones}
+          opcionesNoElegidas={opcionesNoElegidas}
+          comida={comidaDesdeSnapshot(detalle?.datos)}
           onOpenChange={(abierto) => {
             if (!abierto) setCostosAbiertos(false);
           }}

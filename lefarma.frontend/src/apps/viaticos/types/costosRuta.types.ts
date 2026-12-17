@@ -6,11 +6,14 @@ export interface PuntoSeleccion {
   municipio?: string;
 }
 
+export type ModoBusqueda = 'avion' | 'bus' | 'renta' | 'otros';
+
 export interface CostosRutaOpciones {
   respetarHorarioLaboral: boolean;
   calcularHoteles: boolean;
   calcularViajesIntermedios: boolean;
   compartirViaje: boolean;
+  modos?: ModoBusqueda[];
 }
 
 export interface CostosRutaRequest {
@@ -171,10 +174,35 @@ export interface CostosRutaPropuesta {
   fuentes: string[];
 }
 
+export interface CoordenadaRuta {
+  lat: number;
+  lng: number;
+}
+
+export interface TrazoRuta {
+  tramos: { km: number; horas: number; estimado: boolean; puntos: [number, number][] }[];
+}
+
+export interface UbicacionCasetaPayload {
+  nombre: string;
+  km: number;
+  kmTotal?: number | null;
+  origen: CoordenadaRuta;
+  destino: CoordenadaRuta;
+}
+
+export interface UbicacionCaseta {
+  lat: number;
+  lng: number;
+  aproximada: boolean;
+  fuente: string;
+}
+
 export interface CostosRutaRutaTramo {
   de: string;
   a: string;
   km: number;
+  estimado?: boolean;
   grafica?: number[][];
   litros: number;
   gasolina: {
@@ -212,6 +240,8 @@ export interface CostosRutaCasetaDisponibilidad {
   tiempoTotal: string | null;
   peajeTotal: number | null;
   fuente: string;
+  poblacionOrigen?: string | null;
+  poblacionDestino?: string | null;
 }
 
 export interface CostosRutaResultado {

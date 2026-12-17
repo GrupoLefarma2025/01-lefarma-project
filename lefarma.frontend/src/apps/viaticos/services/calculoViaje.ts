@@ -4,6 +4,7 @@ import type {
   CostosRutaOferta,
   CostosRutaRequest,
   CostosRutaResponse,
+  ModoBusqueda,
   PuntoSeleccion,
 } from '../types/costosRuta.types';
 import type {
@@ -12,6 +13,7 @@ import type {
   ParadaCalculada,
   ResumenCostosRuta,
   Solicitud,
+  TramoCalculado,
 } from '../types/solicitud.types';
 import { hidratarSolicitud } from './solicitudDraft';
 
@@ -162,6 +164,7 @@ function leerCalculo(datos: unknown, clave: 'calculo' | 'calculo_autorizado'): C
               .filter((c): c is string => c !== null),
             costo: numero(n.costo),
             url_compra: texto(n.url_compra),
+            ...(n.fase === 'ida' || n.fase === 'regreso' ? { fase: n.fase as 'ida' | 'regreso' } : {}),
           })),
         segmentos: (Array.isArray(rutaBruta.segmentos) ? rutaBruta.segmentos : [])
           .filter((s): s is Record<string, unknown> => typeof s === 'object' && s !== null)
@@ -635,6 +638,11 @@ export function comidaDesdeSnapshot(datos: unknown): number | null {
   return typeof comida === 'number' && Number.isFinite(comida) ? comida : null;
 }
 
+export function comidasDeSolicitud(datos: unknown): number | null {
+  const gastos = (datos as { gastos?: { comidas?: unknown } | null } | null | undefined)?.gastos;
+  return comidaDesdeSnapshot(datos) ?? comidaDesdeSnapshot({ comida: gastos?.comidas });
+}
+
 export function resumenCostosRuta(
   calculo: CalculoViaje,
   opciones: OpcionCotizacion[],
@@ -713,16 +721,12 @@ export function construirCalculo(
         : null
       : (oferta?.aTiempo ?? null);
 
-    const casetasMotor = (persona?.casetas ?? [])
-      .filter(
-        (c) => c.deMunicipio === tramo.desde.punto.municipio && c.aMunicipio === tramo.hasta.punto.municipio,
-      )
-      .map((c) => ({
-        nombre: c.nombre,
-        km: c.km,
-        direccion: c.direccion || c.carretera,
-        costo: c.tarifa,
-      }));
+    const casetasMotor = (persona?.casetas ?? []).map((c) => ({
+      nombre: c.nombre,
+      km: c.km,
+      direccion: c.direccion || c.carretera,
+      costo: c.tarifa,
+    }));
 
     return {
       de: tramo.desde.nombre,
@@ -743,20 +747,37 @@ export function construirCalculo(
     };
   });
 
-  const kmTotal = calculados.reduce((suma, t) => suma + (t.km ?? 0), 0);
-  const minutosTotal = calculados.reduce(
-    (suma, t) => suma + (t.duracion_con_margen ? minutosConMargen(t.duracion ?? '') ?? 0 : 0),
-    0,
-  );
-
   return {
     generado_en: new Date().toISOString(),
     margen: MARGEN_CARRO,
     modo_transporte: modoTransporte,
-    km_total: calculados.some((t) => t.km !== null) ? Math.round(kmTotal * 10) / 10 : null,
-    horas_total: minutosTotal > 0 ? duracionTexto(minutosTotal) : null,
+    ...totalesDeTramos(calculados),
     tramos: calculados,
   };
+}
+
+function totalesDeTramos(tramos: TramoCalculado[]): Pick<CalculoViaje, 'km_total' | 'horas_total'> {
+  const kmTotal = tramos.reduce((suma, t) => suma + (t.km ?? 0), 0);
+  const minutosTotal = tramos.reduce(
+    (suma, t) => suma + (t.duracion_con_margen ? minutosConMargen(t.duracion ?? '') ?? 0 : 0),
+    0,
+  );
+  return {
+    km_total: tramos.some((t) => t.km !== null) ? Math.round(kmTotal * 10) / 10 : null,
+    horas_total: minutosTotal > 0 ? duracionTexto(minutosTotal) : null,
+  };
+}
+
+export function conservarTramos(
+  calculo: CalculoViaje,
+  vigente: CalculoViaje,
+  conservados: number[],
+): CalculoViaje {
+  if (conservados.length === 0) return calculo;
+  const tramos = calculo.tramos.map((tramo, indice) => (
+    conservados.includes(indice) ? vigente.tramos[indice] ?? tramo : tramo
+  ));
+  return { ...calculo, ...totalesDeTramos(tramos), tramos };
 }
 
 export function aplicarHotelesAlCalculo(
@@ -810,18 +831,7 @@ export function aplicarHotelesAlCalculo(
     };
   });
 
-  const kmTotal = tramos.reduce((suma, t) => suma + (t.km ?? 0), 0);
-  const minutosTotal = tramos.reduce(
-    (suma, t) => suma + (t.duracion_con_margen ? minutosConMargen(t.duracion ?? '') ?? 0 : 0),
-    0,
-  );
-
-  return {
-    ...calculo,
-    km_total: tramos.some((t) => t.km !== null) ? Math.round(kmTotal * 10) / 10 : null,
-    horas_total: minutosTotal > 0 ? duracionTexto(minutosTotal) : null,
-    tramos,
-  };
+  return { ...calculo, ...totalesDeTramos(tramos), tramos };
 }
 
 const esFecha = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v);
@@ -949,6 +959,15 @@ function requestConLugares(solicitud: Solicitud, lugares: CostosRutaLugarInput[]
       },
     ],
   };
+}
+
+export const MODOS_BUSQUEDA: ModoBusqueda[] = ['avion', 'bus', 'renta', 'otros'];
+
+export function conModos(
+  request: CostosRutaRequest,
+  modos: ModoBusqueda[] | undefined,
+): CostosRutaRequest {
+  return modos ? { ...request, opciones: { ...request.opciones, modos } } : request;
 }
 
 export function construirRequestTramo(solicitud: Solicitud, tramo: TramoViaje): CostosRutaRequest {
